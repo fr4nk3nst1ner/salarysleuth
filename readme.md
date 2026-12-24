@@ -13,7 +13,7 @@ salarysleuth [-description job_characteristic] [-city location] [-title title_ke
 * `-city location` - City name to search for jobs, or 'United States' for nationwide search
 * `-title title_keyword` - Optional: Keyword to search for in job titles
 * `-pages num_pages` - Number of pages to scrape (default: 1)
-* `-source source_name` - Source to scrape (linkedin, greenhouse, lever, monster, indeed). If not specified, searches LinkedIn.
+* `-source source_name` - Source to scrape (linkedin, greenhouse, lever, monster, indeed, thejobsapi-demo, thejobsapi). If not specified, searches LinkedIn.
 * `-remote` - Only show remote positions (includes jobs with "remote", "work from home", or "United States" location)
 * `-internships` - Only show jobs with "intern" or "internship" in the title
 * `-top-pay` - Only show jobs from companies listed in levels.fyi's top paying companies list
@@ -25,6 +25,28 @@ salarysleuth [-description job_characteristic] [-city location] [-title title_ke
 * `-examples` - Display usage examples for the tool
 * `-silence` or `-nobanner` - Silence the banner
 * `-help` - Displays the help menu
+
+## Optional US job searches
+
+Try with free sample jobs from The [Jobs API](https://thejobsapi.com/):
+
+```bash
+salarysleuth -source thejobsapi-demo -description Engineer -no-levels
+```
+
+The shared sample of 500 US jobs refreshes daily at midnight UTC. This mode
+uses `-description` as a title search and never sends a key. Use `-city`
+for a US city or `-remote` for remote jobs.
+
+To connect your account, set `THEJOBSAPI_KEY` in your environment and select
+`-source thejobsapi` for full-text searches. A [free 14-day trial](https://thejobsapi.com/sign-up)
+is available. Both modes fetch one page of up to 25 postings unless you
+specify `-pages`. Account requests and returned jobs count toward your plan.
+These sources do not support `-proxy`.
+
+Standard output preserves the advertised currency and pay period. Omit
+`-no-levels` to also look up company compensation. Table mode still shows
+only companies with Levels.fyi data.
 
 ## Examples
 - Search for remote jobs across the United States that mention "OSCP" in the job description:

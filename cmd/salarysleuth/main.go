@@ -51,7 +51,7 @@ func main() {
 	city := flag.String("city", "", "City to search in")
 	titleKeyword := flag.String("title", "", "Title keyword to filter by")
 	pages := flag.Int("pages", 10, "Number of pages to scrape")
-	source := flag.String("source", "", "Source to scrape (linkedin, greenhouse, lever, monster, indeed). If not specified, searches all sources.")
+	source := flag.String("source", "", "Source to scrape (linkedin, greenhouse, lever, monster, indeed, thejobsapi-demo, thejobsapi). If not specified, searches all sources.")
 	remoteOnly := flag.Bool("remote", false, "Only show remote positions")
 	internshipsOnly := flag.Bool("internships", false, "Only show internship positions")
 	topPayOnly := flag.Bool("top-pay", false, "Only show jobs from top paying companies according to levels.fyi")
@@ -110,7 +110,7 @@ func main() {
 	var sourcesToSearch []string
 	if *source != "" {
 		if !utils.IsValidSource(*source) {
-			log.Fatal("Invalid source. Must be one of: linkedin, greenhouse, lever, monster, indeed")
+			log.Fatal("Invalid source. Must be one of: linkedin, greenhouse, lever, monster, indeed, thejobsapi-demo, thejobsapi")
 		}
 		sourcesToSearch = []string{*source}
 	} else {
@@ -129,6 +129,18 @@ func main() {
 		}
 
 		switch strings.ToLower(src) {
+		case "thejobsapi-demo", "thejobsapi":
+			if *proxyURL != "" {
+				log.Fatal("The Jobs API does not support -proxy")
+			}
+			// Opt-in sources should not spend the scraper default of ten pages.
+			limit := 1
+			flag.Visit(func(f *flag.Flag) {
+				if f.Name == "pages" {
+					limit = *pages
+				}
+			})
+			results, err = scraper.SearchTheJobsAPI(strings.ToLower(src), *description, *city, *titleKeyword, *remoteOnly, *internshipsOnly, *topPayOnly, limit)
 		case "linkedin":
 			results, err = scraper.ScrapeLinkedIn(*description, *city, *titleKeyword, *remoteOnly, *internshipsOnly, *topPayOnly, *pages, *debug, *proxyURL, progress)
 		case "greenhouse":
@@ -204,7 +216,11 @@ func main() {
 	}
 
 	// Print results
-	fmt.Printf("\nFound %d jobs with salary information\n\n", len(allResults))
+	if strings.EqualFold(*source, "thejobsapi") || strings.EqualFold(*source, "thejobsapi-demo") {
+		fmt.Printf("\nFound %d jobs\n\n", len(allResults))
+	} else {
+		fmt.Printf("\nFound %d jobs with salary information\n\n", len(allResults))
+	}
 
 	if *table {
 		// Filter jobs with Levels.fyi salary data only
@@ -245,7 +261,12 @@ func main() {
 			fmt.Printf("Company: %s\n", job.Company)
 			fmt.Printf("Title: %s\n", job.Title)
 			fmt.Printf("Location: %s\n", job.Location)
-			fmt.Printf("Salary Range: %s\n", ui.ColorizeSalary(job.SalaryRange))
+			if job.Source == "thejobsapi" || job.Source == "thejobsapi-demo" {
+				// ColorizeSalary collapses a range to a single dollar figure.
+				fmt.Printf("Salary Range: %s\n", job.SalaryRange)
+			} else {
+				fmt.Printf("Salary Range: %s\n", ui.ColorizeSalary(job.SalaryRange))
+			}
 			if !*noLevels && job.LevelSalary != "" && job.LevelSalary != "No Data" {
 				fmt.Printf("Levels.fyi Average: %s\n", ui.ColorizeSalary(job.LevelSalary))
 			}
