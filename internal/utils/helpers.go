@@ -242,6 +242,8 @@ func formatNumberWithCommas(n int) string {
 // IsValidSource checks if the source is supported
 func IsValidSource(source string) bool {
 	validSources := map[string]bool{
+		"thejobsapi":      true,
+		"thejobsapi-demo": true,
 		"greenhouse": true,
 		"lever":      true,
 		"linkedin":   true,
