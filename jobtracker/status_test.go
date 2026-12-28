@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -76,12 +78,31 @@ func TestPhase1RefreshStatusReportsCompletedFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := httptest.NewRecorder()
-	handleRefreshStatus(response, httptest.NewRequest("GET", "/api/refresh/status", nil))
+	if err := saveUsersUnsafe(&UserStoreData{Users: map[string]User{"boss": {Username: "boss", Role: "admin", PasswordHash: "x"}, "guest": {Username: "guest", Role: "user", PasswordHash: "x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	as := func(name, role string) *http.Request {
+		request := httptest.NewRequest("GET", "/api/refresh/status", nil)
+		if name != "" {
+			token := createSession(name, role)
+			t.Cleanup(func() { deleteSession(token) })
+			request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		}
+		return request
+	}
+	for name, request := range map[string]*http.Request{"visitor": as("", ""), "user": as("guest", "user")} {
+		response := httptest.NewRecorder()
+		handleRefreshStatus(response, request)
+		if strings.Contains(response.Body.String(), "lever") {
+			t.Fatalf("%s can see source details: %s", name, response.Body)
+		}
+	}
+	handleRefreshStatus(response, as("boss", "admin"))
 	var data map[string]interface{}
 	if err := json.Unmarshal(response.Body.Bytes(), &data); err != nil {
 		t.Fatal(err)
 	}
-	if data["status"] != "partial" || data["source_summary"] == nil {
+	if data["status"] != "partial" || data["source_summary"] != "lever: failed; saved jobs retained" {
 		t.Fatalf("completed refresh outcome hidden: %s", response.Body.String())
 	}
 }
@@ -96,5 +117,36 @@ func TestPhase1RefreshCompletionPersistsOutcomeWithoutCooldown(t *testing.T) {
 	state := loadRefreshState()
 	if state.Status != "partial" || state.SourceSummary == "" || !state.LastRefresh.IsZero() || !canRefreshToday() {
 		t.Fatalf("incomplete refresh consumed cooldown or hid outcome: %+v", state)
+	}
+}
+
+func TestSourceHealthIsOnlyForAdmins(t *testing.T) {
+	phase1Data(t)
+	store := JobStore{Jobs: []Job{{ID: "a", Title: "Tester"}}, Sources: map[string]SourceHealth{"lever": {Status: "partial", Warnings: []sourceWarning{{Code: "board_removed", Board: "synthetic-board"}}}}}
+	if err := saveJobStore(store); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveUsersUnsafe(&UserStoreData{Users: map[string]User{"boss": {Username: "boss", Role: "admin", PasswordHash: "x"}, "guest": {Username: "guest", Role: "user", PasswordHash: "x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, public := range []http.HandlerFunc{handleIndex, handleAPIJobs} {
+		response := httptest.NewRecorder()
+		public(response, httptest.NewRequest("GET", "/", nil))
+		if !strings.Contains(response.Body.String(), "Tester") || strings.Contains(response.Body.String(), "synthetic-board") {
+			t.Fatal("job list missing, or source details shown to everyone")
+		}
+	}
+	for name, want := range map[string]int{"": 401, "guest": 403, "boss": 200} {
+		request := httptest.NewRequest("GET", "/api/admin/sources", nil)
+		if name != "" {
+			token := createSession(name, "")
+			defer deleteSession(token)
+			request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		}
+		response := httptest.NewRecorder()
+		requireAdmin(handleAdminSources)(response, request)
+		if response.Code != want || strings.Contains(response.Body.String(), "synthetic-board") != (want == 200) {
+			t.Errorf("%q: %d %s", name, response.Code, response.Body)
+		}
 	}
 }

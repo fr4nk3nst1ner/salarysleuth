@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"html"
 	"log"
 	"os"
 	"os/exec"
@@ -373,10 +372,6 @@ func scanStatus(health map[string]SourceHealth, jobs int) string {
 		return "partial"
 	}
 	return "failed"
-}
-
-func sourceNotice(store JobStore) string {
-	return `<p id="source-health" role="status">` + html.EscapeString(sourceSummary(store)) + `</p>`
 }
 
 func writeJobStore(store JobStore) error {

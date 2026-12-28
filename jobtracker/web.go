@@ -114,6 +114,7 @@ func startWebServer() {
 	http.HandleFunc("/api/refresh", requireAdmin(handleRefresh))
 	http.HandleFunc("/api/admin/tokens", requireAdmin(handleAdminTokens))
 	http.HandleFunc("/api/admin/users", requireAdmin(handleAdminUsers))
+	http.HandleFunc("/api/admin/sources", requireAdmin(handleAdminSources))
 	http.HandleFunc("/api/admin/history", requireAdmin(handleAdminHistory))
 
 	addr := webListenAddress()
@@ -205,23 +206,33 @@ func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
 	sanitizedConfig := sanitizeConfigForPublic(cfg)
 
 	response := struct {
-		LastUpdated   time.Time               `json:"last_updated"`
-		Jobs          []TaggedJob             `json:"jobs"`
-		Config        map[string]interface{}  `json:"config"`
-		Sources       map[string]SourceHealth `json:"sources"`
-		SourceSummary string                  `json:"source_summary"`
+		LastUpdated time.Time              `json:"last_updated"`
+		Jobs        []TaggedJob            `json:"jobs"`
+		Config      map[string]interface{} `json:"config"`
 	}{
-		LastUpdated:   store.LastUpdated,
-		Jobs:          taggedJobs,
-		Config:        sanitizedConfig,
-		Sources:       store.Sources,
-		SourceSummary: sourceSummary(store),
+		LastUpdated: store.LastUpdated,
+		Jobs:        taggedJobs,
+		Config:      sanitizedConfig,
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	// Remove wildcard CORS for better security
 	// If you need CORS, set specific domain: w.Header().Set("Access-Control-Allow-Origin", "https://yourdomain.com")
 	json.NewEncoder(w).Encode(response)
+}
+
+// handleAdminSources reports how the last scan of each job site went.
+func handleAdminSources(w http.ResponseWriter, r *http.Request) {
+	store, err := readJobStore()
+	if err != nil {
+		jsonError(w, "Saved jobs unavailable; restore jobs.json before refreshing", http.StatusServiceUnavailable)
+		return
+	}
+	if store.Sources == nil {
+		store.Sources = map[string]SourceHealth{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(store.Sources)
 }
 
 func handleRefreshStatus(w http.ResponseWriter, r *http.Request) {
@@ -262,6 +273,9 @@ func handleRefreshStatus(w http.ResponseWriter, r *http.Request) {
 		response.Message = fmt.Sprintf("Jobs have already been updated today. Next refresh available after midnight.")
 	} else {
 		response.Message = "Ready to refresh"
+	}
+	if user := authenticateRequest(r); isAuthEnabled() && (user == nil || user.Role != "admin") {
+		response.SourceSummary = "" // This endpoint is public; source details are for admins.
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -855,7 +869,6 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
 	html := generateInteractiveHTML(taggedJobs, store.LastUpdated, cfg)
-	html = strings.Replace(html, "<body>", "<body>"+sourceNotice(store), 1)
 	w.Write([]byte(html))
 }
 
@@ -947,15 +960,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.logo span { color: var(--text-primary); }
 		.tagline { color: var(--text-secondary); font-size: 1rem; }
 
-		#source-health {
-			max-width: 1400px;
-			margin: 0 auto;
-			padding: 0.75rem 1.5rem 0;
-			color: var(--text-secondary);
-			font-size: 0.8rem;
-			text-align: center;
-			overflow-wrap: anywhere;
-		}
+		.source-row { padding: 0.5rem 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+		.source-row strong { text-transform: capitalize; }
+		.source-row .source-ok { color: var(--accent-primary); }
+		.source-row .source-problem { color: var(--warning); }
+		.source-row details { margin-top: 0.25rem; color: var(--text-secondary); }
+		.source-row summary { cursor: pointer; }
 
 		.filters-panel {
 			background: var(--bg-secondary);
@@ -2127,6 +2137,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		<div id="admin-panel" class="admin-panel hidden">
 			<h2 onclick="toggleAdminPanel()">&#9881; Admin Panel</h2>
 			<div class="admin-section">
+				<h3>Job Sources</h3>
+				<div id="sources-list"><p class="auth-hint">Loading...</p></div>
+			</div>
+			<div class="admin-section">
 				<h3>Generate Registration Token</h3>
 				<div class="token-form">
 					<select id="token-role" class="admin-select">
@@ -2539,7 +2553,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					if (!data.is_refreshing) {
 						clearInterval(refreshPollingInterval);
 						refreshPollingInterval = null;
-						updateSourceHealth(data);
+						loadSourceHealth();
 						var outcome = scanPresentation(data, 'Refresh');
 						showToast(outcome.type, outcome.title, outcome.message, 6000);
 						if (data.status === 'success') {
@@ -2828,11 +2842,31 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			try { return !!runID && localStorage.getItem('closedSearch') === runID; } catch (err) { return false; }
 		}
 
-		// Describes the default jobs, so only a refresh changes it. A custom search
-		// reports its sources in its own status message.
-		function updateSourceHealth(data) {
-			var notice = document.getElementById('source-health');
-			if (notice && data.source_summary) notice.textContent = data.source_summary;
+		function loadSourceHealth() {
+			return fetch('/api/admin/sources', { credentials: 'same-origin' })
+				.then(alertReply)
+				.then(renderSourceHealth)
+				.catch(function(err) { showLoadFailure('sources-list', err); });
+		}
+
+		function renderSourceHealth(sources) {
+			var labels = { success: 'OK', partial: 'Incomplete', failed: 'Failed', canceled: 'Canceled' };
+			var names = Object.keys(sources || {}).sort();
+			document.getElementById('sources-list').innerHTML = names.map(function(name) {
+				var source = sources[name];
+				var ok = source.status === 'success';
+				var last = new Date(source.last_success);
+				var text = '<strong>' + escapeHtml(name) + '</strong>: <span class="' + (ok ? 'source-ok' : 'source-problem') + '">' + escapeHtml(labels[source.status] || 'Unknown') + '</span>';
+				text += last.getFullYear() > 1 ? ', last complete scan ' + escapeHtml(last.toLocaleString()) : ', no complete scan yet';
+				if (!ok) text += '. Its saved jobs are kept and may be out of date.';
+				var boards = function(removed) {
+					return (source.warnings || []).filter(function(w) { return (w.code === 'board_removed') === removed; }).map(function(w) { return w.board; });
+				};
+				var list = function(title, found) {
+					return found.length ? '<details><summary>' + title + ' (' + found.length + ')</summary>' + escapeHtml(found.join(', ')) + '</details>' : '';
+				};
+				return '<div class="source-row">' + text + list('Company boards not found', boards(false)) + list('Companies no longer scanned, saved jobs kept', boards(true)) + '</div>';
+			}).join('') || '<p class="auth-hint">No scan recorded yet.</p>';
 		}
 
 		function scanPresentation(data, kind) {
@@ -3146,6 +3180,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function loadAdminData() {
+			loadSourceHealth();
 			fetch('/api/admin/tokens', { credentials: 'same-origin' })
 				.then(alertReply)
 				.then(function(tokens) { renderTokens(tokens || []); })
