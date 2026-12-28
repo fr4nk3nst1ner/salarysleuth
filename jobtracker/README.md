@@ -61,6 +61,23 @@ Authenticated native installs otherwise bind all interfaces; set
 and put the app behind HTTPS. The supplied Compose file publishes only host
 loopback. Health checks report liveness, not authentication or fresh jobs.
 
+Visitors who aren't signed in can read, filter and text-search the listed jobs.
+Saving jobs, history, alerts and new searches need an account; refresh and Admin
+need an admin.
+
+Failed sign-ins are logged with their address and limited to 10 per address and
+50 per account in 15 minutes (30 per IPv6 /48 network). The account limit doesn't
+apply to an address that signed in to that account in the last 30 days. Someone
+guessing from many addresses can still block sign-in from new addresses. Counts
+and remembered addresses clear on restart; people signed in are not affected. Behind a reverse proxy, set `WEB_BEHIND_PROXY=true`
+so visitors are counted separately, but only if the proxy replaces any
+`X-Real-Ip` a visitor sends. The session cookie is HTTPS-only when the
+connection is HTTPS or the proxy sends `X-Forwarded-Proto: https`.
+
+Passwords are stored with PBKDF2-HMAC-SHA256. Accounts from older versions are
+upgraded at their next sign-in, and **older versions can't read an upgraded
+password**: if you go back, restore `users.json` from a backup made before.
+
 Deleting an account removes its alert settings/schedules, invalidates sessions
 and cancels its custom searches. Work already issued may finish before deletion
 acknowledges; later notification batches and stale writes are rejected. An
@@ -134,6 +151,11 @@ image, data and configuration. The image default is web, and it also supports
 changes; `restart` alone keeps the old binary. Do not run overlapping default
 writers against this JSON storage.
 
+The container starts as root only to hand `data/` to an ordinary user, then runs
+the tracker and scraper as that user: the owner of `data/`, or ID 10001 if that
+is root. `config.yaml` must be readable by that user (`chmod 644`). Memory is
+limited to 1 GB.
+
 Pull requests build this setup and check its health, sign-in, stored data and
 backup/restore. They don't run a live scrape in Docker.
 
@@ -202,7 +224,7 @@ docker compose run --rm --no-deps -v ~/salarysleuth-backups:/backups scraper res
 docker compose up -d web
 ```
 
-On Linux, files written by the container, backups included, belong to root.
+On Linux, backups made in the container belong to root.
 
 To upgrade:
 

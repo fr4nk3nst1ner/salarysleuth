@@ -18,7 +18,7 @@ finish() {
     if [[ $status -ne 0 ]]; then docker compose logs --no-color --tail 50 || true; fi
     trap - EXIT
     docker compose down --volumes --remove-orphans >/dev/null 2>&1 || true
-    # Container-written files belong to root on Linux.
+    # Container-written files belong to another user on Linux.
     docker run --rm -v "$work:/work" --entrypoint /bin/sh "$image" -c 'rm -rf /work/jobtracker/data /work/backups' >/dev/null 2>&1 || true
     docker image rm "$image" >/dev/null 2>&1 || true
     rm -rf "$work" || true
@@ -46,6 +46,18 @@ sign_in
 [[ "$(saved)" == *smoke-kept* ]] || fail "saved job lost when the container was replaced"
 echo "ok: sign-in works and data survives a new container"
 
+# Files left by an older version belong to root; the tracker must take them over.
+in_web() { docker compose exec -T web "$@"; }
+docker compose exec -T -u 0 web sh -c 'chown -R 0:0 /app/data && chmod 600 /app/data/users.json'
+docker compose up -d --force-recreate --wait --wait-timeout 90 web
+sign_in
+[[ "$(saved)" == *smoke-kept* ]] || fail "tracker cannot read data left by an older version"
+status="$(in_web cat /proc/1/status)"
+[[ "$(awk '/^Uid:/{print $2}' <<<"$status")" != 0 ]] || fail "tracker runs as root"
+[[ "$(awk '/^CapEff:/{print $2}' <<<"$status")" == 0000000000000000 ]] || fail "tracker kept root powers"
+[[ "$(in_web cat /sys/fs/cgroup/memory.max)" == 1073741824 ]] || fail "memory limit is not applied"
+echo "ok: tracker runs without root and takes over older files"
+
 tool() { docker compose run --rm --no-deps -v "$work/backups:/backups" scraper "$@"; }
 if tool backup /not-mounted; then fail "backup into the container itself was accepted"; fi
 tool backup /backups
@@ -58,6 +70,11 @@ docker compose up -d --wait --wait-timeout 90 web
 sign_in
 [[ "$(saved)" == '["smoke-kept"]' ]] || fail "restore did not bring back the backup: $(saved)"
 echo "ok: backup and restore work in Docker"
+
+for _ in $(seq 10); do curl -s -o /dev/null -d '{"username":"smoke","password":"wrong"}' "$url/api/auth/login"; done
+[[ "$(curl -s -o /dev/null -w '%{http_code}' -d '{"username":"smoke","password":"wrong"}' "$url/api/auth/login")" == 429 ]] || fail "password guessing is not limited"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' "$url/")" == 200 ]] || fail "blocked sign-in also blocked the public page"
+echo "ok: repeated wrong passwords are refused"
 
 # The scraper must reach the bundled CLI and trust store without a live search.
 docker compose run --rm --no-deps --entrypoint /app/salarysleuth scraper -help >/dev/null 2>&1 || fail "CLI does not run in the image"
