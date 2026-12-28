@@ -1945,7 +1945,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				<label>Exclude Title Words</label>
 				<input type="text" id="filter-exclude-words" placeholder="e.g. account, senior, manager" oninput="userApplyFilters()" style="width:100%">
 			</div>
-			<div id="search-container" class="filter-group search-group hidden">
+			<div id="search-container" class="filter-group search-group">
 				<label>Search (Title / Keywords)</label>
 				<input type="text" id="search-input" placeholder="Search by title, company, or location..." oninput="userApplyFilters()">
 			</div>
@@ -2627,7 +2627,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function updateAuthUI() {
-			var searchContainer = document.getElementById('search-container');
 			var customSearchPanel = document.getElementById('custom-search-panel');
 			var refreshBtn = document.getElementById('refresh-btn');
 			var adminPanelBtn = document.getElementById('admin-panel-btn');
@@ -2642,7 +2641,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var clearResultsBtn = document.getElementById('clear-results-btn');
 			var restoreResultsBtn = document.getElementById('restore-results-btn');
 			if (isAuthenticated) {
-				searchContainer.classList.remove('hidden');
 				customSearchPanel.classList.remove('hidden');
 				historyBtn.classList.remove('hidden');
 				savedJobsBtn.classList.remove('hidden');
@@ -2665,7 +2663,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					adminHistoryBtn.classList.add('hidden');
 				}
 			} else {
-				searchContainer.classList.add('hidden');
 				customSearchPanel.classList.add('hidden');
 				refreshBtn.classList.add('hidden');
 				adminPanelBtn.classList.add('hidden');

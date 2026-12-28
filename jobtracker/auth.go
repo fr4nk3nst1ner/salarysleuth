@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -12,12 +13,19 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-const passwordHashIterations = 100000
+// Passwords use PBKDF2-HMAC-SHA256. Accounts made before that have a hash of
+// repeated SHA-256, which still works and is replaced at the next sign-in.
+const (
+	passwordScheme       = "pbkdf2-sha256"
+	passwordIterations   = 600000
+	oldPasswordHashLoops = 100000
+)
 
 type User struct {
 	Username     string    `json:"username"`
@@ -62,20 +70,31 @@ var (
 const sessionMaxAge = 24 * time.Hour
 const sessionCookieName = "session"
 
-// --- Password hashing (iterated SHA-256 with salt) ---
+// --- Password hashing ---
 
 func hashPassword(password string) (string, error) {
 	salt := make([]byte, 32)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	dk := deriveKey(password, salt)
-	return hex.EncodeToString(salt) + "$" + hex.EncodeToString(dk), nil
+	key, err := pbkdf2.Key(sha256.New, password, salt, passwordIterations, sha256.Size)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s$%d$%x$%x", passwordScheme, passwordIterations, salt, key), nil
 }
 
 func verifyPassword(password, stored string) bool {
-	parts := strings.SplitN(stored, "$", 2)
-	if len(parts) != 2 {
+	parts := strings.Split(stored, "$")
+	iterations := 0
+	switch {
+	case len(parts) == 4 && parts[0] == passwordScheme:
+		n, err := strconv.Atoi(parts[1])
+		if err != nil || n < 1 || n > 10*passwordIterations {
+			return false
+		}
+		iterations, parts = n, parts[2:]
+	case len(parts) != 2:
 		return false
 	}
 	salt, err := hex.DecodeString(parts[0])
@@ -83,23 +102,33 @@ func verifyPassword(password, stored string) bool {
 		return false
 	}
 	expected, err := hex.DecodeString(parts[1])
-	if err != nil {
+	if err != nil || len(expected) != sha256.Size {
 		return false
 	}
-	actual := deriveKey(password, salt)
+	var actual []byte
+	if iterations == 0 {
+		actual = oldPasswordKey(password, salt)
+	} else if actual, err = pbkdf2.Key(sha256.New, password, salt, iterations, sha256.Size); err != nil {
+		return false
+	}
 	return subtle.ConstantTimeCompare(expected, actual) == 1
 }
 
-func deriveKey(password string, salt []byte) []byte {
-	input := make([]byte, len(salt)+len(password))
-	copy(input, salt)
-	copy(input[len(salt):], password)
-	h := sha256.Sum256(input)
-	for i := 1; i < passwordHashIterations; i++ {
+func passwordNeedsUpgrade(stored string) bool {
+	return !strings.HasPrefix(stored, fmt.Sprintf("%s$%d$", passwordScheme, passwordIterations))
+}
+
+func oldPasswordKey(password string, salt []byte) []byte {
+	h := sha256.Sum256(append(append([]byte{}, salt...), password...))
+	for i := 1; i < oldPasswordHashLoops; i++ {
 		h = sha256.Sum256(h[:])
 	}
 	return h[:]
 }
+
+// Checked when an account doesn't exist, so the reply takes as long as for a
+// real one and doesn't reveal which usernames exist.
+var noAccountHash = fmt.Sprintf("%s$%d$%064x$%064x", passwordScheme, passwordIterations, 0, 0)
 
 // --- User store ---
 
@@ -397,7 +426,7 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		jsonError(w, "Invalid request", http.StatusBadRequest)
 		return
 	}
@@ -407,16 +436,69 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Serialize verification/session creation with account deletion, after body
-	// decoding so a slow request cannot hold the account lock.
+	address := clientAddress(r)
+	undo, wait := loginLimit.begin(address, req.Username, time.Now())
+	if wait > 0 {
+		minutes := int(wait/time.Minute) + 1
+		log.Printf("Sign-in blocked: too many failed attempts (from %s)", address)
+		w.Header().Set("Retry-After", strconv.Itoa(minutes*60))
+		jsonError(w, fmt.Sprintf("Too many failed sign-ins. Try again in %d min.", minutes), http.StatusTooManyRequests)
+		return
+	}
+
+	// Check the password without the account lock, since it is slow on purpose.
 	userStoreMu.RLock()
-	defer userStoreMu.RUnlock()
-	store := loadUsersUnsafe()
-	user, exists := store.Users[req.Username]
-	if !exists || !verifyPassword(req.Password, user.PasswordHash) {
+	user, exists := loadUsersUnsafe().Users[req.Username]
+	userStoreMu.RUnlock()
+	stored := user.PasswordHash
+	if !exists {
+		stored = noAccountHash
+	}
+	passwordChecks <- struct{}{}
+	valid := verifyPassword(req.Password, stored) && exists
+	upgraded := ""
+	if valid && passwordNeedsUpgrade(stored) {
+		var err error
+		if upgraded, err = hashPassword(req.Password); err != nil {
+			log.Printf("Could not upgrade the stored password for %s: %v", user.Username, err)
+		}
+	}
+	<-passwordChecks
+
+	// The account may have been deleted or changed meanwhile. Holding the lock
+	// also keeps deletion from missing the new session.
+	userStoreMu.Lock()
+	defer userStoreMu.Unlock()
+	if valid {
+		store, err := readUsersUnsafe()
+		if err != nil {
+			undo()
+			jsonError(w, "User storage unavailable; restore users.json from backup before signing in", http.StatusServiceUnavailable)
+			return
+		}
+		current, stillThere := store.Users[req.Username]
+		valid = stillThere && current.CreatedAt.Equal(user.CreatedAt) &&
+			(current.PasswordHash == stored || !passwordNeedsUpgrade(current.PasswordHash) && passwordNeedsUpgrade(stored))
+		user = current
+		if valid && upgraded != "" && current.PasswordHash == stored {
+			current.PasswordHash = upgraded
+			store.Users[req.Username] = current
+			if err := saveUsersUnsafe(store); err != nil { // The old hash still works.
+				log.Printf("Could not save the upgraded password for %s: %v", user.Username, err)
+			}
+		}
+	}
+	if !valid {
+		// People sometimes type a password as the username, so log only real names.
+		name := "unknown account"
+		if exists {
+			name = req.Username
+		}
+		log.Printf("Sign-in failed: %s (from %s)", name, address)
 		jsonError(w, "Invalid username or password", http.StatusUnauthorized)
 		return
 	}
+	undo()
 
 	token := createSession(user.Username, user.Role)
 	http.SetCookie(w, &http.Cookie{
@@ -424,6 +506,7 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   sentOverHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(sessionMaxAge.Seconds()),
 	})
@@ -447,6 +530,8 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   sentOverHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})
 	http.Redirect(w, r, "/", http.StatusFound)
@@ -730,7 +815,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		jsonError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
