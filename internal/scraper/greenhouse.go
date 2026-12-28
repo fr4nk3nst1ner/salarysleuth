@@ -67,53 +67,40 @@ var greenhouseCompanies = []string{
 	"pinterest",
 	"dropbox",
 	"instacart",
-	"doordash",
 	"lyft",
 	"stripe",
 	"coinbase",
 	"robinhood",
 	"figma",
-	"notion",
 	"airtable",
-	"canva",
 	"gitlab",
 	"twitch",
-	"snap",
-	"square",
 	"affirm",
 	"brex",
 	"ramp",
 	"chime",
 	"gusto",
-	"rippling",
 	"lattice",
 	"vercel",
-	"hashicorp",
 	"datadog",
 	"mongodb",
 	"elastic",
-	"confluent",
-	"snowflake",
 	"databricks",
-	"dbt",
-	"miro",
-	"loom",
 	"calendly",
-	"zapier",
 	"asana",
-	"monday",
-	"clickup",
-	"linear",
-	"retool",
 	"webflow",
-	"framer",
 }
+
+var removedGreenhouseBoards = []string{"doordash", "notion", "canva", "snap", "square", "rippling", "hashicorp", "confluent", "snowflake", "dbt", "miro", "loom", "zapier", "monday", "clickup", "linear", "retool", "framer"}
 
 // ScrapeGreenhouse scrapes job listings from Greenhouse job boards
 func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
 	httpClient, clientErr := sourceClient(proxyURL)
 	if clientErr != nil {
 		return nil, clientErr
+	}
+	for _, board := range removedGreenhouseBoards {
+		progress.Warnings = append(progress.Warnings, models.SourceWarning{Code: "board_removed", Board: board, Company: formatCompanyName(board)})
 	}
 	var results []models.SalaryInfo
 	completed, failed, missing, attempted := 0, 0, 0, 0

@@ -159,7 +159,11 @@ func main() {
 		results, err = searchSource(src, searchOptions{description: *description, city: *city, title: *titleKeyword, proxy: *proxyURL, remote: *remoteOnly, internships: *internshipsOnly, topPay: *topPayOnly, debug: *debug, pages: *pages}, progress)
 
 		for _, warning := range progress.Warnings {
-			fmt.Fprintf(os.Stderr, "Configuration warning (%s): board %s returned 404; saved jobs for %s are retained by the tracker.\n", src, warning.Board, warning.Company)
+			if warning.Code == "board_removed" {
+				fmt.Fprintf(os.Stderr, "Coverage exclusion (%s): board %s no longer scanned; saved jobs for %s are retained by the tracker.\n", src, warning.Board, warning.Company)
+			} else {
+				fmt.Fprintf(os.Stderr, "Configuration warning (%s): board %s returned 404; saved jobs for %s are retained by the tracker.\n", src, warning.Board, warning.Company)
+			}
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Source %s: %s (%v)\n", src, models.SourceStatus(err), err)

@@ -56,10 +56,8 @@ var leverCompanies = []string{
 	// Security-focused companies
 	"sophos",
 	"sysdig",
-	"secureframe",
 	"upguard",
 	"anomali",
-	"threatconnect",
 	"zimperium",
 	"coalfire",
 	"stackhawk",
@@ -67,7 +65,6 @@ var leverCompanies = []string{
 	"palantir",
 	"spotify",
 	"veeva",
-	"plaid",
 	"zoox",
 	"coupa",
 	"jumpcloud",
@@ -79,15 +76,19 @@ var leverCompanies = []string{
 	"greenlight",
 	"mindtickle",
 	"highspot",
-	"color",
 	"kabam",
 }
+
+var removedLeverBoards = []string{"secureframe", "threatconnect", "plaid", "color"}
 
 // ScrapeLever scrapes job listings from Lever's public API
 func ScrapeLever(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
 	httpClient, clientErr := sourceClient(proxyURL)
 	if clientErr != nil {
 		return nil, clientErr
+	}
+	for _, board := range removedLeverBoards {
+		progress.Warnings = append(progress.Warnings, models.SourceWarning{Code: "board_removed", Board: board, Company: formatLeverCompanyName(board)})
 	}
 	var results []models.SalaryInfo
 	completed, failed, missing, attempted := 0, 0, 0, 0

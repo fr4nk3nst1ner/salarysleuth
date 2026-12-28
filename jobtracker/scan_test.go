@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 		case "warning":
 			event.Status, event.Final = "success", true
 			event.Warnings = []sourceWarning{{Code: "board_not_found", Board: "missing-company", Company: "Missing Company"}}
+		case "removed":
+			event.Status, event.Final = "success", true
+			event.Warnings = []sourceWarning{{Code: "board_removed", Board: "notion", Company: "Notion"}}
 		}
 		json.NewEncoder(os.Stdout).Encode(event)
 		if mode == "canceled" {
