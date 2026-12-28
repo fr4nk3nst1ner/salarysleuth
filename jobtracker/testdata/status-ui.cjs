@@ -27,24 +27,46 @@ const context = {
   console
 };
 vm.createContext(context);
-for (const name of ['updateSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {
+for (const name of ['checkActiveSearch', 'rememberClosedSearch', 'wasSearchClosed', 'updateSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {
   vm.runInContext(shipped(name), context);
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
+  elements.set('source-health', { textContent: 'default jobs' });
   for (const status of ['partial', 'failed', 'canceled', 'success']) {
     displayed = undefined; toast = undefined;
     response = { run_id: 'test-run', status, is_searching: false, query: 'synthetic', results: [{ id: 'useful' }], source_summary: 'lever: ' + status };
     context.pollSearchStatus(); await tick();
     assert.equal(displayed.length, 1, status + ' keeps useful results');
-    assert.equal(elements.get('source-health').textContent, response.source_summary);
+    assert.equal(elements.get('source-health').textContent, 'default jobs', 'a search does not describe the default jobs');
+    assert.match(elements.get('search-status-msg').textContent, new RegExp('lever: ' + status), 'the search reports its own sources');
     assert.match(toast.title.toLowerCase(), new RegExp(status === 'success' ? 'complete' : status));
     assert.equal(toast.type === 'success', status === 'success');
   }
   response = { run_id: 'test-run', status: 'running', is_searching: true, partial_count: 1, partial_results: [{ id: 'early' }], source_summary: 'lever: failed', message: 'Waiting for other sources' };
   context.pollSearchStatus(); await tick();
   assert.equal(displayed[0].id, 'early');
-  assert.equal(elements.get('source-health').textContent, 'lever: failed');
+  assert.equal(elements.get('source-health').textContent, 'default jobs');
+  // On page load, an ended search must not hide the default jobs.
+  const store = new Map();
+  context.localStorage = { getItem: key => store.has(key) ? store.get(key) : null, setItem: (key, value) => store.set(key, value) };
+  const load = async data => { displayed = undefined; response = data; context.document.getElementById('jobs-container').innerHTML = 'default jobs'; context.checkActiveSearch(); await tick(); };
+  const ended = { run_id: 'ended', status: 'success', is_searching: false, query: 'synthetic', results: [{ id: 'found' }], source_summary: 'lever: success' };
+  for (const status of ['canceled', 'failed', 'success']) {
+    await load({ ...ended, status, results: [] });
+    assert.equal(elements.get('jobs-container').innerHTML, 'default jobs', status + ' search without results');
+  }
+  await load(ended);
+  assert.equal(displayed.length, 1, 'open results survive a reload');
+  context.rememberClosedSearch('ended');
+  await load(ended);
+  assert.equal(displayed, undefined, 'closed results stay closed');
+  await load({ ...ended, run_id: 'newer' });
+  assert.equal(displayed.length, 1, 'a newer search still shows');
+  delete context.localStorage;
+  await load(ended);
+  assert.equal(displayed.length, 1, 'works without browser storage');
+  context.activeSearchRunID = 'test-run';
   let resolveOld;
   context.fetch = () => new Promise(resolve => { resolveOld = resolve; });
   context.pollSearchStatus();
