@@ -38,6 +38,10 @@ func backupFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
+	// A valid username that looks like a folder set aside by a restore.
+	if err := saveUserSavedJobsUnsafe(&UserSavedJobs{Username: replacedPrefix + "bob", Jobs: []SavedJob{{JobID: "bob"}}}); err != nil {
+		t.Fatal(err)
+	}
 	ensureAlertsDir()
 	if err := saveUserAlerts("alice", UserAlertConfig{Schedules: []ScheduledScan{{ID: "one"}}}); err != nil {
 		t.Fatal(err)
@@ -76,7 +80,7 @@ func TestBackupRestoresEverything(t *testing.T) {
 	if info, _ := os.Stat(file); info.Mode().Perm() != 0600 {
 		t.Errorf("backup mode %v", info.Mode().Perm())
 	}
-	if len(before) != 11 || before["cron.log"] != nil || before[".store-123"] != nil || before["alice.json.bad"] == nil {
+	if len(before) != 12 || before["saved_jobs/"+replacedPrefix+"bob.json"] == nil || before["cron.log"] != nil || before[".store-123"] != nil || before["alice.json.bad"] == nil {
 		t.Errorf("unexpected backup contents: %d files", len(before))
 	}
 	// Later changes, a deletion and damage must all be undone by the restore.
@@ -130,7 +134,7 @@ func TestBackupRestoresIntoNewInstallation(t *testing.T) {
 
 func TestBackupRefusesBadSources(t *testing.T) {
 	folder := backupFixture(t)
-	for _, name := range []string{"users.json", "tokens.json", "jobs.json", "last_refresh.json", "saved_jobs/alice.json", "history/alice.json", "alerts/alice.json", "search_results/new.json"} {
+	for _, name := range []string{"users.json", "tokens.json", "jobs.json", "saved_jobs/alice.json", "history/alice.json", "alerts/alice.json", "search_results/new.json"} {
 		file := filepath.Join(config.DataDir, filepath.FromSlash(name))
 		good, err := os.ReadFile(file)
 		if err != nil {
@@ -313,4 +317,50 @@ func TestRestoreRefusesWhileTrackerRuns(t *testing.T) {
 	if err := runBackupCommand("a", "b", ""); err == nil {
 		t.Error("two commands accepted at once")
 	}
+}
+
+func TestBackupFollowsLinksButRestoreRefusesThem(t *testing.T) {
+	folder := backupFixture(t)
+	real := filepath.Join(t.TempDir(), "real.json")
+	link := userSavedJobsFile("linked")
+	os.WriteFile(real, []byte(`{"jobs":[]}`), 0600)
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	file, files, err := createBackup(folder, backupTime)
+	if err != nil || string(files["saved_jobs/linked.json"]) != `{"jobs":[]}` {
+		t.Fatalf("link not backed up: %v", err)
+	}
+	before := snapshot(t)
+	if _, _, err := restoreBackup(file, backupTime); err == nil || !strings.Contains(err.Error(), "link") || !sameFiles(before, snapshot(t)) {
+		t.Errorf("restore over a link: %v", err)
+	}
+	os.Remove(link)
+	if _, _, err := restoreBackup(file, backupTime); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestBackupWhileResultsAreBeingRemoved(t *testing.T) {
+	folder := backupFixture(t)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+				deleteSearchResults(saveSearchResults("churn", i))
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+	}()
+	for i := 0; i < 20; i++ {
+		if _, _, err := createBackup(folder, backupTime.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Error(err)
+		}
+	}
+	close(stop)
+	<-done
 }

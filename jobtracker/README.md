@@ -186,7 +186,8 @@ yourself. Nothing schedules or deletes backups for you.
 Restore checks the whole backup first, then moves your current data into
 `before-restore-<time>/` inside the data directory. Delete that folder once you
 have checked the result. If a step fails, your data is put back. If the restore is
-killed partway, the tracker refuses to start until you run it again. Restore
+killed partway, the tracker refuses to start until you run it again. A data
+directory containing links can be backed up, but not restored into. Restore
 refuses while a tracker answers on this machine's `WEB_PORT`; it can't see one on
 another port or in another container, or a running scrape. Accounts, passwords,
 invitations and enabled alert schedules return to their state in the backup.

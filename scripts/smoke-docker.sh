@@ -8,14 +8,19 @@ work="$(mktemp -d)"
 git -C "$root" archive HEAD | tar -x -C "$work"
 cd "$work/jobtracker"
 export COMPOSE_PROJECT_NAME="salarysleuth-smoke-$$"
+image="$COMPOSE_PROJECT_NAME:test" # Never replace the image a real setup uses.
+sed -i.bak "s|image: salarysleuth-tracker:local|image: $image|" docker-compose.yml
+grep -q "image: $image" docker-compose.yml
 url=http://127.0.0.1:9090
 password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 finish() {
     status=$?
     if [[ $status -ne 0 ]]; then docker compose logs --no-color --tail 50 || true; fi
+    trap - EXIT
     docker compose down --volumes --remove-orphans >/dev/null 2>&1 || true
     # Container-written files belong to root on Linux.
-    docker run --rm -v "$work:/work" --entrypoint /bin/sh salarysleuth-tracker:local -c 'rm -rf /work/jobtracker/data /work/backups' >/dev/null 2>&1 || true
+    docker run --rm -v "$work:/work" --entrypoint /bin/sh "$image" -c 'rm -rf /work/jobtracker/data /work/backups' >/dev/null 2>&1 || true
+    docker image rm "$image" >/dev/null 2>&1 || true
     rm -rf "$work" || true
     exit "$status"
 }
@@ -42,6 +47,7 @@ sign_in
 echo "ok: sign-in works and data survives a new container"
 
 tool() { docker compose run --rm --no-deps -v "$work/backups:/backups" scraper "$@"; }
+if tool backup /not-mounted; then fail "backup into the container itself was accepted"; fi
 tool backup /backups
 file="$(basename "$(ls "$work"/backups/salarysleuth-*.tar.gz)")"
 tool check-backup "/backups/$file"

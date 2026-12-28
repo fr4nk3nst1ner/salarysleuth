@@ -115,7 +115,8 @@ func readUserAlertsUnsafe(username string) (UserAlertConfig, error) {
 	if err != nil {
 		return cfg, fmt.Errorf("read alert settings: %w", err)
 	}
-	return cfg, decodeAlerts(data, &cfg)
+	err = decodeAlerts(data, &cfg)
+	return cfg, err
 }
 
 func decodeAlerts(data []byte, cfg *UserAlertConfig) error {

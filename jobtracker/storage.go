@@ -80,7 +80,20 @@ func writeStore(path string, data []byte) error {
 	if err = file.Close(); err != nil {
 		return err
 	}
-	return storeRename(file.Name(), path)
+	if err = storeRename(file.Name(), path); err != nil {
+		return err
+	}
+	syncFolder(dir)
+	return nil
+}
+
+// syncFolder makes a rename survive a power cut. Best effort: some systems
+// can't sync a folder, and the file itself is already saved.
+func syncFolder(dir string) {
+	if folder, err := os.Open(dir); err == nil {
+		folder.Sync()
+		folder.Close()
+	}
 }
 
 // storeError reports a storage failure without exposing paths or file contents.

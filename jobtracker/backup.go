@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -85,13 +86,19 @@ func runBackupCommand(backupTo, checkFile, restoreFile string) error {
 }
 
 // skipInBackup leaves out temporary files, logs and data set aside by a restore.
+// name is relative to the data directory. Restores only use its top level, where
+// user files, whatever their owner is called, never are.
 func skipInBackup(name string) bool {
-	for _, prefix := range []string{".store-", ".jobs-", ".alerts-", ".restore-", replacedPrefix} {
-		if strings.HasPrefix(name, prefix) {
+	folder, base := path.Split(name)
+	if folder == "" && (strings.HasPrefix(base, replacedPrefix) || strings.HasPrefix(base, ".restore-")) {
+		return true
+	}
+	for _, prefix := range []string{".store-", ".jobs-", ".alerts-"} {
+		if strings.HasPrefix(base, prefix) {
 			return true
 		}
 	}
-	return strings.HasSuffix(name, ".log")
+	return strings.HasSuffix(base, ".log")
 }
 
 func collectData(root string) (map[string][]byte, error) {
@@ -103,10 +110,10 @@ func collectData(root string) (map[string][]byte, error) {
 			return err
 		}
 		for _, entry := range entries {
-			if skipInBackup(entry.Name()) {
+			name := path.Join(relative, entry.Name())
+			if skipInBackup(name) {
 				continue
 			}
-			name := path.Join(relative, entry.Name())
 			full := filepath.Join(root, filepath.FromSlash(name))
 			info, err := os.Stat(full) // Follows links, so the backup holds the data itself.
 			if err != nil {
@@ -144,8 +151,6 @@ func checkData(files map[string][]byte) error {
 			err = decodeStore(data, "tokens", &TokenStoreData{})
 		case name == "jobs.json":
 			err = decodeStore(data, "jobs", &JobStore{})
-		case name == "last_refresh.json":
-			err = json.Unmarshal(data, &RefreshState{})
 		case !strings.HasSuffix(base, ".json"):
 		case folder == "saved_jobs/":
 			err = decodeStore(data, "jobs", &UserSavedJobs{})
@@ -199,6 +204,14 @@ func createBackup(folder string, now time.Time) (string, map[string][]byte, erro
 		return "", nil, err
 	}
 	files, err := collectData(config.DataDir)
+	// A running tracker may remove an old search result while its folder is read.
+	for try := 0; try < 20 && os.IsNotExist(err); try++ {
+		time.Sleep(50 * time.Millisecond)
+		files, err = collectData(config.DataDir)
+	}
+	if err == nil {
+		err = restoreInterrupted() // One may have started meanwhile.
+	}
 	if err != nil {
 		return "", nil, fmt.Errorf("cannot read the data directory: %w", err)
 	}
@@ -249,7 +262,11 @@ func createBackup(folder string, now time.Time) (string, map[string][]byte, erro
 	if _, _, err := readBackup(temporary.Name()); err != nil {
 		return "", nil, fmt.Errorf("the new backup failed its check: %w", err)
 	}
-	return target, files, os.Rename(temporary.Name(), target)
+	if err := os.Rename(temporary.Name(), target); err != nil {
+		return "", nil, err
+	}
+	syncFolder(folder)
+	return target, files, nil
 }
 
 func writeArchive(out io.Writer, info backupInfo, files map[string][]byte) error {
@@ -352,8 +369,10 @@ func safeBackupPath(name string) bool {
 	if name == "" || path.Clean(name) != name || strings.Contains(name, "\\") {
 		return false
 	}
-	for _, part := range strings.Split(name, "/") {
-		if part == "" || part == "." || part == ".." || skipInBackup(part) {
+	parts := strings.Split(name, "/")
+	for i, part := range parts {
+		// Check each parent folder too: a backup never enters a skipped one.
+		if part == "" || part == "." || part == ".." || skipInBackup(strings.Join(parts[:i+1], "/")) {
 			return false
 		}
 	}
@@ -369,6 +388,9 @@ func restoreBackup(file string, now time.Time) (string, map[string][]byte, error
 	}
 	root := config.DataDir
 	if err := os.MkdirAll(root, 0700); err != nil {
+		return "", nil, err
+	}
+	if err := refuseLinks(root); err != nil {
 		return "", nil, err
 	}
 	staging := filepath.Join(root, restoreStaging)
@@ -436,13 +458,33 @@ func restoreBackup(file string, now time.Time) (string, map[string][]byte, error
 		}
 		return "", nil, fmt.Errorf("restore failed and your data was put back: %w", err)
 	}
+	syncFolder(replaced)
+	syncFolder(root)
 	if err := os.Remove(marker); err != nil {
 		return "", nil, err
 	}
+	syncFolder(root)
 	if os.Remove(replaced) == nil { // Succeeds only when there was nothing to keep.
 		replaced = ""
 	}
 	return replaced, files, nil
+}
+
+// refuseLinks stops a restore that would move a link: a relative one would stop
+// working in the before-restore folder.
+func refuseLinks(root string) error {
+	return filepath.Walk(root, func(full string, info os.FileInfo, err error) error {
+		if err != nil || full == root {
+			return err
+		}
+		if name := info.Name(); info.IsDir() && filepath.Dir(full) == root && skipInBackup(name) {
+			return filepath.SkipDir
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("nothing was changed: %s is a link. Replace it with the file it points to, then restore", full)
+		}
+		return nil
+	})
 }
 
 // restoreInterrupted stops the tracker from starting on half-restored data,
@@ -456,14 +498,20 @@ func restoreInterrupted() error {
 
 func refuseWhileRunning() error {
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}}
-	response, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/health", config.WebPort))
-	if err != nil {
-		return nil
+	hosts := []string{"127.0.0.1"}
+	if host := os.Getenv("WEB_BIND_HOST"); host != "" {
+		hosts = append(hosts, host)
 	}
-	defer response.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-	if response.StatusCode == http.StatusOK && string(bytes.TrimSpace(body)) == "OK" {
-		return fmt.Errorf("the tracker is running on port %d. Stop it and any scheduled scrape, then restore", config.WebPort)
+	for _, host := range hosts {
+		response, err := client.Get("http://" + net.JoinHostPort(host, fmt.Sprint(config.WebPort)) + "/health")
+		if err != nil {
+			continue
+		}
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+		response.Body.Close()
+		if response.StatusCode == http.StatusOK && string(bytes.TrimSpace(body)) == "OK" {
+			return fmt.Errorf("the tracker is running on port %d. Stop it and any scheduled scrape, then restore", config.WebPort)
+		}
 	}
 	return nil
 }
