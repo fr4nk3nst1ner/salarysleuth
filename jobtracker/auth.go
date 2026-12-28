@@ -131,32 +131,22 @@ func saveUsersUnsafe(store *UserStoreData) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(userStoreFile(), data, 0600)
+	return writeStore(userStoreFile(), data)
 }
 
 // --- Token store ---
 
 func tokenStoreFile() string { return filepath.Join(config.DataDir, "tokens.json") }
 
-func loadTokens() *TokenStoreData {
-	tokenStoreMu.RLock()
-	defer tokenStoreMu.RUnlock()
-	return loadTokensUnsafe()
-}
-
-func loadTokensUnsafe() *TokenStoreData {
-	data, err := os.ReadFile(tokenStoreFile())
-	if err != nil {
-		return &TokenStoreData{Tokens: make(map[string]RegistrationToken)}
-	}
+func readTokensUnsafe() (*TokenStoreData, error) {
 	var store TokenStoreData
-	if err := json.Unmarshal(data, &store); err != nil {
-		return &TokenStoreData{Tokens: make(map[string]RegistrationToken)}
+	if _, err := readStore(tokenStoreFile(), "tokens", &store); err != nil {
+		return nil, err
 	}
 	if store.Tokens == nil {
 		store.Tokens = make(map[string]RegistrationToken)
 	}
-	return &store
+	return &store, nil
 }
 
 func saveTokensUnsafe(store *TokenStoreData) error {
@@ -164,7 +154,7 @@ func saveTokensUnsafe(store *TokenStoreData) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(tokenStoreFile(), data, 0600)
+	return writeStore(tokenStoreFile(), data)
 }
 
 // --- Session management ---
@@ -763,7 +753,11 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 
 	tokenStoreMu.Lock()
 	defer tokenStoreMu.Unlock()
-	ts := loadTokensUnsafe()
+	ts, err := readTokensUnsafe()
+	if err != nil {
+		storeError(w, "invitations", err)
+		return
+	}
 	regToken, exists := ts.Tokens[req.Token]
 	if !exists || regToken.Used || time.Now().After(regToken.ExpiresAt) {
 		jsonError(w, "Invalid or expired registration token", http.StatusBadRequest)
@@ -771,7 +765,14 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	userStoreMu.Lock()
 	defer userStoreMu.Unlock()
-	us := loadUsersUnsafe()
+	us, err := readUsersUnsafe()
+	if os.IsNotExist(err) { // Open mode: the first invited account creates the file.
+		us, err = &UserStoreData{Users: make(map[string]User)}, nil
+	}
+	if err != nil {
+		jsonError(w, "User storage unavailable; restore users.json from backup before signing in", http.StatusServiceUnavailable)
+		return
+	}
 	if _, exists := us.Users[req.Username]; exists {
 		jsonError(w, "Username already taken", http.StatusConflict)
 		return
@@ -818,7 +819,13 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 func handleAdminTokens(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		store := loadTokens()
+		tokenStoreMu.RLock()
+		store, err := readTokensUnsafe()
+		tokenStoreMu.RUnlock()
+		if err != nil {
+			storeError(w, "invitations", err)
+			return
+		}
 		type info struct {
 			Token     string    `json:"token"`
 			Role      string    `json:"role"`
@@ -863,14 +870,21 @@ func handleAdminTokens(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer userStoreMu.RUnlock()
-		store := loadTokensUnsafe()
+		store, err := readTokensUnsafe()
+		if err != nil {
+			storeError(w, "invitations", err)
+			return
+		}
 		store.Tokens[tokenStr] = RegistrationToken{
 			Token: tokenStr, Role: req.Role,
 			CreatedBy: r.Header.Get("X-Auth-User"),
 			CreatedAt: time.Now(),
 			ExpiresAt: time.Now().Add(time.Duration(req.ExpiresIn) * time.Hour),
 		}
-		saveTokensUnsafe(store)
+		if err := saveTokensUnsafe(store); err != nil {
+			storeError(w, "invitations", err)
+			return
+		}
 
 		log.Printf("Registration token created by %s (role: %s)", r.Header.Get("X-Auth-User"), req.Role)
 		w.Header().Set("Content-Type", "application/json")
@@ -890,13 +904,20 @@ func handleAdminTokens(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer userStoreMu.RUnlock()
-		store := loadTokensUnsafe()
+		store, err := readTokensUnsafe()
+		if err != nil {
+			storeError(w, "invitations", err)
+			return
+		}
 		if _, exists := store.Tokens[req.Token]; !exists {
 			jsonError(w, "Token not found", http.StatusNotFound)
 			return
 		}
 		delete(store.Tokens, req.Token)
-		saveTokensUnsafe(store)
+		if err := saveTokensUnsafe(store); err != nil {
+			storeError(w, "invitations", err)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"success": "Token deleted"})
 

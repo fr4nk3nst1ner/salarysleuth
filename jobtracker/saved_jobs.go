@@ -2,8 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"log"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -36,45 +34,34 @@ func userSavedJobsFile(username string) string {
 	return filepath.Join(savedJobsDir(), username+".json")
 }
 
-func ensureSavedJobsDir() {
-	os.MkdirAll(savedJobsDir(), 0700)
-}
-
-func loadUserSavedJobs(username string) *UserSavedJobs {
-	savedJobsMu.RLock()
-	defer savedJobsMu.RUnlock()
-	return loadUserSavedJobsUnsafe(username)
-}
-
-func loadUserSavedJobsUnsafe(username string) *UserSavedJobs {
-	data, err := os.ReadFile(userSavedJobsFile(username))
-	if err != nil {
-		return &UserSavedJobs{Username: username, Jobs: []SavedJob{}}
+func readSavedJobsUnsafe(username string) (*UserSavedJobs, error) {
+	saved := UserSavedJobs{}
+	if _, err := readStore(userSavedJobsFile(username), "jobs", &saved); err != nil {
+		return nil, err
 	}
-	var saved UserSavedJobs
-	if err := json.Unmarshal(data, &saved); err != nil {
-		return &UserSavedJobs{Username: username, Jobs: []SavedJob{}}
-	}
+	saved.Username = username
 	if saved.Jobs == nil {
 		saved.Jobs = []SavedJob{}
 	}
-	return &saved
+	return &saved, nil
 }
 
 func saveUserSavedJobsUnsafe(data *UserSavedJobs) error {
-	ensureSavedJobsDir()
 	out, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(userSavedJobsFile(data.Username), out, 0600)
+	return writeStore(userSavedJobsFile(data.Username), out)
 }
 
 func addSavedJob(username string, job SavedJob) (bool, error) {
 	savedJobsMu.Lock()
 	defer savedJobsMu.Unlock()
 
-	store := loadUserSavedJobsUnsafe(username)
+	store, err := readSavedJobsUnsafe(username)
+	if err != nil {
+		return false, err
+	}
 	for _, j := range store.Jobs {
 		if j.JobID == job.JobID {
 			return false, nil // already saved
@@ -87,11 +74,14 @@ func addSavedJob(username string, job SavedJob) (bool, error) {
 	return true, nil
 }
 
-func removeSavedJob(username, jobID string) bool {
+func removeSavedJob(username, jobID string) (bool, error) {
 	savedJobsMu.Lock()
 	defer savedJobsMu.Unlock()
 
-	store := loadUserSavedJobsUnsafe(username)
+	store, err := readSavedJobsUnsafe(username)
+	if err != nil {
+		return false, err
+	}
 	found := false
 	filtered := make([]SavedJob, 0, len(store.Jobs))
 	for _, j := range store.Jobs {
@@ -102,32 +92,26 @@ func removeSavedJob(username, jobID string) bool {
 		filtered = append(filtered, j)
 	}
 	if !found {
-		return false
+		return false, nil
 	}
 	store.Jobs = filtered
 	if err := saveUserSavedJobsUnsafe(store); err != nil {
-		log.Printf("Failed to save jobs for %s: %v", username, err)
-		return false
+		return false, err
 	}
-	return true
+	return true, nil
 }
 
-func getUserSavedJobIDs(username string) map[string]bool {
-	store := loadUserSavedJobs(username)
-	ids := make(map[string]bool, len(store.Jobs))
-	for _, j := range store.Jobs {
-		ids[j.JobID] = true
+// readSavedJobs returns the newest saved job first.
+func readSavedJobs(username string) ([]SavedJob, error) {
+	savedJobsMu.RLock()
+	defer savedJobsMu.RUnlock()
+	store, err := readSavedJobsUnsafe(username)
+	if err != nil {
+		return nil, err
 	}
-	return ids
-}
-
-func getUserSavedJobsList(username string) []SavedJob {
-	store := loadUserSavedJobs(username)
-	// Return newest saved first
-	jobs := make([]SavedJob, len(store.Jobs))
-	copy(jobs, store.Jobs)
+	jobs := store.Jobs
 	for i, j := 0, len(jobs)-1; i < j; i, j = i+1, j-1 {
 		jobs[i], jobs[j] = jobs[j], jobs[i]
 	}
-	return jobs
+	return jobs, nil
 }

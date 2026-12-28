@@ -172,35 +172,12 @@ func mutateUserAlerts(username string, owner UserAlertConfig, edit alertEdit, ch
 	return current, nil
 }
 
-var alertRename = os.Rename
-
 func writeUserAlertsUnsafe(username string, cfg UserAlertConfig) error {
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal alerts: %v", err)
 	}
-	if err := os.MkdirAll(alertsDir(), 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(alertsDir(), ".alerts-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err = file.Chmod(0600); err != nil {
-		return err
-	}
-	if _, err = file.Write(data); err != nil {
-		return err
-	}
-	if err = file.Sync(); err != nil {
-		return err
-	}
-	if err = file.Close(); err != nil {
-		return err
-	}
-	return alertRename(file.Name(), userAlertFile(username))
+	return writeStore(userAlertFile(username), data)
 }
 
 func loadAllUserAlerts() map[string]UserAlertConfig {
