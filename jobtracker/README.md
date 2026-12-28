@@ -65,6 +65,9 @@ Visitors who aren't signed in can read, filter and text-search the listed jobs.
 Saving jobs, history, alerts and new searches need an account; refresh and Admin
 need an admin.
 
+The Admin panel's Job Sources list shows how the last scan of each job site went.
+Only admins can see it.
+
 Failed sign-ins are logged with their address and limited to 10 per address and
 50 per account in 15 minutes (30 per IPv6 /48 network). The account limit doesn't
 apply to an address that signed in to that account in the last 30 days. Someone

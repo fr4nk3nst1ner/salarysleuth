@@ -9,7 +9,7 @@ function shipped(name) {
   assert(start >= 0, name + ' exists');
   return source.slice(start, source.indexOf('\n\t\t}', start) + '\n\t\t}'.length);
 }
-const names = ['alertReply', 'alertFailed', 'showLoadFailure', 'loadSavedJobIDs', 'toggleSaveJob', 'unsaveJob', 'loadSavedJobsList', 'loadHistory', 'loadAdminHistoryData', 'clearHistory', 'loadHistoryResults', 'deleteToken', 'loadAdminData'];
+const names = ['alertReply', 'alertFailed', 'showLoadFailure', 'loadSavedJobIDs', 'toggleSaveJob', 'unsaveJob', 'loadSavedJobsList', 'loadHistory', 'loadAdminHistoryData', 'clearHistory', 'loadHistoryResults', 'deleteToken', 'loadSourceHealth', 'loadAdminData'];
 async function run(call, status, body) {
   const toasts = [], rendered = [], elements = {};
   const context = {
@@ -19,7 +19,7 @@ async function run(call, status, body) {
     confirm: () => true, applyFilters() {}, viewingSearchResults: false, savedJobIDs: { one: true },
     document: { getElementById: id => elements[id] = elements[id] || { innerHTML: 'before', textContent: 'before', classList: { remove() {}, add() {} } } },
   };
-  for (const name of ['renderSavedJobsList', 'renderHistory', 'renderAdminHistory', 'renderTokens', 'renderUsers']) context[name] = () => rendered.push(name);
+  for (const name of ['renderSavedJobsList', 'renderHistory', 'renderAdminHistory', 'renderTokens', 'renderUsers', 'renderSourceHealth']) context[name] = () => rendered.push(name);
   vm.createContext(context);
   for (const name of names) vm.runInContext(shipped(name), context);
   const changes = [];
@@ -50,6 +50,7 @@ async function run(call, status, body) {
     ['history-list', c => c.loadHistory()],
     ['admin-history-list', c => c.loadAdminHistoryData()],
     ['tokens-list', c => c.loadAdminData()],
+    ['sources-list', c => c.loadAdminData()],
   ]) {
     const { elements, rendered } = await run(call, 500, failure);
     assert.match(elements[list].innerHTML, /Your file is &lt;damaged>/, list + ' shows the escaped reason');

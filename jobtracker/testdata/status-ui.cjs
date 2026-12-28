@@ -10,7 +10,7 @@ function shipped(name) {
   return source.slice(start, end);
 }
 const elements = new Map();
-let response, displayed, toast, reloads = 0;
+let response, displayed, toast, reloads = 0, healthLoads = 0, expectedLoads = 0;
 const context = {
   document: { getElementById(id) {
     if (!elements.has(id)) elements.set(id, { textContent: '', innerHTML: '', style: {}, classList: { add() {}, remove() {} } });
@@ -19,27 +19,26 @@ const context = {
   fetch: async () => ({ json: async () => response }),
   showSearchResults: results => { displayed = results; },
   showToast: (type, title, message) => { toast = { type, title, message }; },
+  loadSourceHealth() { healthLoads++; },
   resetSearchUI() {}, checkRefreshStatus() {}, clearInterval() {},
   setTimeout() { reloads++; }, location: { reload() {} },
-  escapeHtml: text => text,
   activeSearchRunID: 'test-run', searchRequestSequence: 0,
   searchPollingInterval: 1, refreshPollingInterval: 1, lastPartialCount: 0,
   console, viewingSearchResults: false, allJobs: [], latestSearchRunID: null,
   toggleSearchFilters() {}, applyFilters() {}, setInterval: () => 1,
 };
 vm.createContext(context);
-for (const name of ['checkActiveSearch', 'closeSearchResults', 'runCustomSearch', 'revealPanel', 'rememberClosedSearch', 'wasSearchClosed', 'updateSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {
+for (const name of ['escapeHtml', 'checkActiveSearch', 'closeSearchResults', 'runCustomSearch', 'revealPanel', 'rememberClosedSearch', 'wasSearchClosed', 'renderSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {
   vm.runInContext(shipped(name), context);
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
-  elements.set('source-health', { textContent: 'default jobs' });
   for (const status of ['partial', 'failed', 'canceled', 'success']) {
     displayed = undefined; toast = undefined;
     response = { run_id: 'test-run', status, is_searching: false, query: 'synthetic', results: [{ id: 'useful' }], source_summary: 'lever: ' + status };
     context.pollSearchStatus(); await tick();
     assert.equal(displayed.length, 1, status + ' keeps useful results');
-    assert.equal(elements.get('source-health').textContent, 'default jobs', 'a search does not describe the default jobs');
+    assert.equal(healthLoads, 0, 'a search does not describe the default jobs');
     assert.match(elements.get('search-status-msg').textContent, new RegExp('lever: ' + status), 'the search reports its own sources');
     assert.match(toast.title.toLowerCase(), new RegExp(status === 'success' ? 'complete' : status));
     assert.equal(toast.type === 'success', status === 'success');
@@ -47,7 +46,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   response = { run_id: 'test-run', status: 'running', is_searching: true, partial_count: 1, partial_results: [{ id: 'early' }], sources: { lever: { status: 'failed' }, linkedin: { status: 'success' } }, message: 'Waiting for other sources' };
   context.pollSearchStatus(); await tick();
   assert.equal(displayed[0].id, 'early');
-  assert.equal(elements.get('source-health').textContent, 'default jobs');
+  assert.equal(healthLoads, 0);
   assert.equal(elements.get('search-status-msg').textContent, 'Waiting for other sources lever: failed.', 'a failed source shows during the search');
   // On page load, an ended search must not hide the default jobs.
   const store = new Map();
@@ -124,7 +123,18 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     context.pollRefreshStatus(); await tick();
     assert.equal(toast.type === 'success', status === 'success');
     assert.equal(reloads > before, status === 'success', 'degraded outcome stays visible');
-    assert.equal(elements.get('source-health').textContent, response.source_summary);
+    assert.equal(healthLoads, ++expectedLoads, 'a finished refresh updates the Admin panel');
   }
+  context.renderSourceHealth({
+    linkedin: { status: 'success', last_success: '2026-12-28T16:48:14-06:00' },
+    lever: { status: 'partial', last_success: '0001-01-01T00:00:00Z', warnings: [{ code: 'board_removed', board: 'gone' }, { code: 'missing', board: '<b>lost</b>' }] },
+  });
+  const health = elements.get('sources-list').innerHTML;
+  assert.match(health, /lever<\/strong>: <span class="source-problem">Incomplete<\/span>, no complete scan yet/);
+  assert.match(health, /linkedin<\/strong>: <span class="source-ok">OK<\/span>, last complete scan .*2026/);
+  assert.match(health, /no longer scanned, saved jobs kept \(1\)<\/summary>gone</);
+  assert.match(health, /not found \(1\)<\/summary>&lt;b&gt;lost/);
+  context.renderSourceHealth({});
+  assert.match(elements.get('sources-list').innerHTML, /No scan recorded yet/);
   console.log('PASS shipped search/refresh polling: health, partial results, completion labels');
 })().catch(error => { console.error(error); process.exitCode = 1; });
