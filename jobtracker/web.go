@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -600,18 +601,19 @@ func handleAlertsConfig(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		if req.BotToken != "" {
-			cfg.Telegram.BotToken = req.BotToken
-		}
-		if req.ChatID != "" {
-			cfg.Telegram.ChatID = req.ChatID
-		}
-		cfg.Telegram.Enabled = req.Enabled
-		cfg.Telegram.Verified = false
-
-		if err := saveUserAlerts(username, cfg); err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(map[string]string{"error": "Failed to save"})
+		_, err := mutateUserAlerts(username, cfg, alertEdit{telegram: true}, func(current *UserAlertConfig) error {
+			if req.BotToken != "" {
+				current.Telegram.BotToken = req.BotToken
+			}
+			if req.ChatID != "" {
+				current.Telegram.ChatID = req.ChatID
+			}
+			current.Telegram.Enabled = req.Enabled
+			current.Telegram.Verified = false
+			return nil
+		})
+		if err != nil {
+			alertMutationError(w, err)
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]interface{}{"success": true})
@@ -641,19 +643,24 @@ func handleTestTelegram(w http.ResponseWriter, r *http.Request) {
 	}
 
 	testMsg := "🧪 *SalarySleuth Test*\n\nTelegram integration is working\\! You will receive job alerts here\\."
-	err := withAlertOwner(username, cfg, func() error { return telegramAlertSender(cfg.Telegram.BotToken, cfg.Telegram.ChatID, testMsg) })
+	sendErr := sendCurrentAlert(username, cfg, testMsg, true)
 
 	w.Header().Set("Content-Type", "application/json")
+	// Verifying keeps the destination, so it cancels nothing.
+	_, err := mutateUserAlerts(username, cfg, alertEdit{}, func(current *UserAlertConfig) error {
+		if current.Revision != cfg.Revision {
+			return errAlertSettingsChanged
+		}
+		if sendErr != nil {
+			return &alertHTTPError{http.StatusBadRequest, "Test failed; check Telegram settings and try again"}
+		}
+		current.Telegram.Verified = true
+		current.Telegram.Enabled = true
+		return nil
+	})
 	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("Test failed: %v", err)})
+		alertMutationError(w, err)
 		return
-	}
-
-	cfg.Telegram.Verified = true
-	cfg.Telegram.Enabled = true
-	if err := saveUserAlerts(username, cfg); err != nil {
-		log.Printf("Failed to save verified state for %s: %v", username, err)
 	}
 
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "message": "Test message sent! Check your Telegram."})
@@ -700,45 +707,40 @@ func handleSchedules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if !cfg.Telegram.Verified {
-			w.WriteHeader(http.StatusBadRequest)
-			json.NewEncoder(w).Encode(map[string]string{"error": "Configure and verify Telegram first"})
-			return
-		}
-
-		if sched.ID == "" && len(cfg.Schedules) >= 10 {
-			w.WriteHeader(http.StatusBadRequest)
-			json.NewEncoder(w).Encode(map[string]string{"error": "Maximum 10 schedules allowed"})
-			return
-		}
-
-		if sched.ID == "" {
-			sched.ID = generateEntryID()
-			sched.CreatedAt = time.Now().Format(time.RFC3339)
-			sched.Enabled = true
-			cfg.Schedules = append(cfg.Schedules, sched)
-		} else {
-			found := false
-			for i, s := range cfg.Schedules {
-				if s.ID == sched.ID {
-					sched.CreatedAt = s.CreatedAt
-					sched.LastRun = s.LastRun
-					sched.LastResult = s.LastResult
-					cfg.Schedules[i] = sched
-					found = true
-					break
+		cfg, err := mutateUserAlerts(username, cfg, alertEdit{scheduleID: sched.ID}, func(current *UserAlertConfig) error {
+			if !current.Telegram.Verified {
+				return &alertHTTPError{http.StatusBadRequest, "Configure and verify Telegram first"}
+			}
+			if sched.ID == "" && len(current.Schedules) >= 10 {
+				return &alertHTTPError{http.StatusBadRequest, "Maximum 10 schedules allowed"}
+			}
+			sched.Revision = generateEntryID()
+			if sched.ID == "" {
+				sched.ID = generateEntryID()
+				sched.CreatedAt = time.Now().Format(time.RFC3339)
+				sched.Enabled = true
+				current.Schedules = append(current.Schedules, sched)
+			} else {
+				found := false
+				for i, s := range current.Schedules {
+					if s.ID == sched.ID {
+						sched.CreatedAt = s.CreatedAt
+						sched.LastRun = s.LastRun
+						sched.LastResult = s.LastResult
+						current.Schedules[i] = sched
+						found = true
+						break
+					}
+				}
+				if !found {
+					return &alertHTTPError{http.StatusNotFound, "Schedule not found"}
 				}
 			}
-			if !found {
-				w.WriteHeader(http.StatusNotFound)
-				json.NewEncoder(w).Encode(map[string]string{"error": "Schedule not found"})
-				return
-			}
-		}
 
-		if err := saveUserAlerts(username, cfg); err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(map[string]string{"error": "Failed to save"})
+			return nil
+		})
+		if err != nil {
+			alertMutationError(w, err)
 			return
 		}
 
@@ -768,21 +770,41 @@ func handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	newSchedules := make([]ScheduledScan, 0)
-	for _, s := range cfg.Schedules {
-		if s.ID != req.ID {
-			newSchedules = append(newSchedules, s)
+	cfg, err := mutateUserAlerts(username, cfg, alertEdit{scheduleID: req.ID}, func(current *UserAlertConfig) error {
+		newSchedules := make([]ScheduledScan, 0)
+		for _, s := range current.Schedules {
+			if s.ID != req.ID {
+				newSchedules = append(newSchedules, s)
+			}
 		}
-	}
-	cfg.Schedules = newSchedules
+		current.Schedules = newSchedules
+		return nil
+	})
 
 	w.Header().Set("Content-Type", "application/json")
-	if err := saveUserAlerts(username, cfg); err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Failed to save"})
+	if err != nil {
+		alertMutationError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "schedules": cfg.Schedules})
+}
+
+type alertHTTPError struct {
+	status  int
+	message string
+}
+
+func (e *alertHTTPError) Error() string { return e.message }
+func alertMutationError(w http.ResponseWriter, err error) {
+	var client *alertHTTPError
+	switch {
+	case errors.Is(err, errAlertSettingsChanged):
+		jsonError(w, errAlertSettingsChanged.Error(), http.StatusConflict)
+	case errors.As(err, &client):
+		jsonError(w, client.message, client.status)
+	default:
+		jsonError(w, "Cannot save alert settings; check file access and try again", http.StatusInternalServerError)
+	}
 }
 
 func handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -3374,7 +3396,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		function loadAlertsConfig() {
 			fetch('/api/alerts/config', { credentials: 'same-origin' })
-				.then(function(res) { return res.json(); })
+				.then(function(res) { return res.json().then(function(data) {
+					if (!res.ok || data.error) { throw new Error(data.error || 'Cannot load alert settings'); }
+					return data;
+				}); })
 				.then(function(data) {
 					var tg = data.telegram || {};
 					var status = document.getElementById('tg-status');
@@ -3395,7 +3420,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					}
 					renderSchedules(data.schedules || []);
 				})
-				.catch(function() {});
+				.catch(function(err) {
+					document.getElementById('tg-status').textContent = err.message || 'Cannot load alert settings';
+					showToast('error', 'Settings unavailable', err.message || 'Cannot load alert settings');
+				});
 		}
 
 		function saveTelegramConfig() {
@@ -3456,6 +3484,17 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			document.getElementById('sched-custom-days').style.display = freq === 'custom' ? 'flex' : 'none';
 		}
 
+		function alertReply(res) {
+			return res.json().catch(function() { return {}; }).then(function(data) {
+				if (!res.ok || (data && data.error)) { throw new Error((data && data.error) || 'Request failed'); }
+				return data;
+			});
+		}
+
+		function alertFailed(title, err) {
+			showToast('error', title, (err && err.message) || 'Request failed');
+		}
+
 		function addSchedule() {
 			var name = document.getElementById('sched-name').value.trim();
 			var type = document.getElementById('sched-type').value;
@@ -3491,17 +3530,14 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(body)
 			})
-			.then(function(res) { return res.json(); })
+			.then(alertReply)
 			.then(function(data) {
-				if (data.success) {
-					showToast('success', 'Added', 'Schedule created');
-					document.getElementById('sched-name').value = '';
-					document.getElementById('sched-query').value = '';
-					renderSchedules(data.schedules || []);
-				} else {
-					showToast('error', 'Error', data.error || 'Failed to create');
-				}
-			});
+				showToast('success', 'Added', 'Schedule created');
+				document.getElementById('sched-name').value = '';
+				document.getElementById('sched-query').value = '';
+				renderSchedules(data.schedules || []);
+			})
+			.catch(function(err) { alertFailed('Schedule not added', err); });
 		}
 
 		function renderSchedules(schedules) {
@@ -3545,11 +3581,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		function toggleSchedule(id, enabled) {
 			fetch('/api/alerts/schedules', { credentials: 'same-origin' })
-				.then(function(res) { return res.json(); })
+				.then(alertReply)
 				.then(function(schedules) {
 					var sched = null;
 					(schedules || []).forEach(function(s) { if (s.id === id) sched = s; });
-					if (!sched) return;
+					if (!sched) throw new Error('Schedule not found; reload the page');
 					sched.enabled = enabled;
 					return fetch('/api/alerts/schedules', {
 						method: 'POST', credentials: 'same-origin',
@@ -3557,13 +3593,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						body: JSON.stringify(sched)
 					});
 				})
-				.then(function(res) { return res.json(); })
+				.then(alertReply)
 				.then(function(data) {
-					if (data && data.success) {
-						renderSchedules(data.schedules || []);
-						showToast('success', 'Updated', 'Schedule ' + (enabled ? 'enabled' : 'disabled'));
-					}
-				});
+					renderSchedules(data.schedules || []);
+					showToast('success', 'Updated', 'Schedule ' + (enabled ? 'enabled' : 'disabled'));
+				})
+				.catch(function(err) { alertFailed('Schedule not ' + (enabled ? 'enabled' : 'disabled'), err); });
 		}
 
 		function deleteSchedule(id) {
@@ -3573,13 +3608,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ id: id })
 			})
-			.then(function(res) { return res.json(); })
+			.then(alertReply)
 			.then(function(data) {
-				if (data.success) {
-					renderSchedules(data.schedules || []);
-					showToast('success', 'Deleted', 'Schedule removed');
-				}
-			});
+				renderSchedules(data.schedules || []);
+				showToast('success', 'Deleted', 'Schedule removed');
+			})
+			.catch(function(err) { alertFailed('Schedule not deleted', err); });
 		}
 
 		checkAuth();
