@@ -5,7 +5,7 @@ optional Telegram schedules. Build and upgrade its CLI and tracker together.
 
 ## Native setup
 
-Install Go 1.24.1 or newer and Bash (checked with Go 1.27.5). From a fresh clone:
+Install a current patched Go release and Bash (checked with Go 1.27.5, also used for release builds and Docker images). The scraper's dependencies require Go 1.26.0 for compatibility; that minimum is not a recommendation to use an old unpatched compiler. This builds both the scraper and tracker. From a fresh clone:
 
 ```bash
 cd salarysleuth/jobtracker

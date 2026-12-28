@@ -95,7 +95,7 @@ docker run --rm salarysleuth -help
 ![Alt Text](https://github.com/fr4nk3nst1ner/salarysleuth/blob/main/resources/salarysleuth_3.gif)
 
 ## Requirements
-* Go 1.24.1 or newer (checked with Go 1.27.5); vendored dependencies are included.
+* Go 1.26.0 is the dependency compatibility minimum. Use a current patched Go release (checked with Go 1.27.5, also used for release builds and Docker images); vendored dependencies are included.
 
 ## Installation
 ```bash
@@ -126,6 +126,26 @@ Title and internship filters apply independently of `-remote` on every source,
 including partial streamed results. City searches require LinkedIn explicitly.
 The tool makes external requests when you search; `-help` and `-examples`
 only show usage.
+
+## Security checks
+
+CI runs govulncheck v1.11.0 separately for each Go module. A clean scan is green;
+reachable vulnerability findings fail with a "Vulnerabilities found" annotation.
+A scanner crash, missing executable, install failure, or database error fails the
+job. "Scan incomplete" means the result is unknown and needs attention. Neither
+case is allowed to pass silently, and both modules run independently of the Go checks.
+To run the same scan locally after installing that pinned govulncheck version:
+
+```bash
+bash scripts/check-vulnerabilities.sh .
+bash scripts/check-vulnerabilities.sh jobtracker
+```
+
+The script uses text output: govulncheck's JSON/SARIF modes return success even
+when they report findings. Exit 0 means clean, exit 3 means findings in this
+pinned version, and other nonzero exits mean the scan did not complete.
+See [govulncheck's exit-code documentation](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck#hdr-Exit_codes)
+and the [pinned scanner's exit definitions](https://go.googlesource.com/vuln/+/refs/tags/v1.11.0/internal/scan/errors.go).
 
 ## To Do
 
