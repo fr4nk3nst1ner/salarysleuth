@@ -85,7 +85,10 @@ var leverCompanies = []string{
 
 // ScrapeLever scrapes job listings from Lever's public API
 func ScrapeLever(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
-	httpClient := sourceClient(proxyURL)
+	httpClient, clientErr := sourceClient(proxyURL)
+	if clientErr != nil {
+		return nil, clientErr
+	}
 	var results []models.SalaryInfo
 	completed, failed, missing, attempted := 0, 0, 0, 0
 

@@ -54,6 +54,16 @@ func TestPhase1ClientPolling(t *testing.T) {
 	}
 }
 
+func TestPhase2ClientSafety(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node is needed to execute shipped dashboard safety regression")
+	}
+	if output, err := exec.Command(node, "testdata/safety-ui.cjs").CombinedOutput(); err != nil {
+		t.Fatalf("dashboard safety: %v\n%s", err, output)
+	}
+}
+
 func TestPhase1RefreshStatusReportsCompletedFailure(t *testing.T) {
 	phase1Data(t)
 	previousFile := refreshStateFile

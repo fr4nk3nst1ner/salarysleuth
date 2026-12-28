@@ -1,14 +1,15 @@
 package client
 
 import (
+	"compress/gzip"
 	"crypto/tls"
 	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
-	"compress/gzip"
 )
 
 const (
@@ -22,72 +23,41 @@ var userAgents = []string{
 	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.1.1 Safari/605.1.15",
 }
 
-// CreateProxyHTTPClient creates an HTTP client with proxy support
-func CreateProxyHTTPClient(proxyURL string) *http.Client {
-	if proxyURL == "" {
-		return CreateHTTPClient("")
-	}
-
-	proxy, err := url.Parse(proxyURL)
-	if err != nil {
-		return CreateHTTPClient("")
-	}
-
-	transport := &http.Transport{
-		Proxy:           http.ProxyURL(proxy),
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true,
-			MinVersion:         tls.VersionTLS12,
-		},
-		MaxIdleConns:        100,
-		IdleConnTimeout:     90 * time.Second,
-		DisableCompression:  false,
-		MaxIdleConnsPerHost: 10,
-		ForceAttemptHTTP2:   true,
-	}
-
-	return &http.Client{
-		Transport: transport,
-		Timeout:   timeout,
-	}
+// CreateProxyHTTPClient validates an explicit HTTP(S) or SOCKS proxy and verifies TLS.
+func CreateProxyHTTPClient(proxyURL string) (*http.Client, error) {
+	return CreateHTTPClient(proxyURL)
 }
 
-// CreateHTTPClient creates a standard HTTP client
-func CreateHTTPClient(proxyURL string) *http.Client {
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true,
-			MinVersion:         tls.VersionTLS12,
-		},
-		MaxIdleConns:        100,
-		IdleConnTimeout:     90 * time.Second,
-		DisableCompression:  false,
-		MaxIdleConnsPerHost: 10,
-		ForceAttemptHTTP2:   true,
+// CreateHTTPClient uses the operating system trust store; there is no insecure fallback.
+func CreateHTTPClient(proxyURL string) (*http.Client, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	if proxyURL != "" {
+		proxy, err := url.Parse(proxyURL)
+		if err != nil || proxy.Hostname() == "" || (proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5" && proxy.Scheme != "socks5h") || (proxy.Path != "" && proxy.Path != "/") || proxy.RawQuery != "" || proxy.Fragment != "" {
+			return nil, fmt.Errorf("invalid proxy: use an absolute http(s)://host:port or socks5(h)://host:port URL")
+		}
+		transport.Proxy = http.ProxyURL(proxy)
 	}
-
-	return &http.Client{
-		Transport: transport,
-		Timeout:   timeout,
-	}
+	return &http.Client{Transport: transport, Timeout: timeout}, nil
 }
 
 // GetRandomHeaders returns a set of randomized HTTP headers that closely mimic a real browser
 func GetRandomHeaders() http.Header {
 	headers := http.Header{}
-	
+
 	// Get random user agent
 	userAgent := userAgents[rand.Intn(len(userAgents))]
 	headers.Set("User-Agent", userAgent)
-	
+
 	// Common headers
 	headers.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
 	headers.Set("Accept-Language", "en-US,en;q=0.9")
-	headers.Set("Accept-Encoding", "gzip, deflate, br")
+	headers.Set("Accept-Encoding", "gzip")
 	headers.Set("Connection", "keep-alive")
 	headers.Set("DNT", "1")
 	headers.Set("Upgrade-Insecure-Requests", "1")
-	
+
 	// Add random viewport and screen dimensions
 	width := 1200 + rand.Intn(400)
 	height := 800 + rand.Intn(400)
@@ -111,16 +81,18 @@ func ReadResponseBody(resp *http.Response) ([]byte, error) {
 	var reader io.ReadCloser
 	var err error
 
-	switch resp.Header.Get("Content-Encoding") {
+	switch strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values("Content-Encoding"), ","))) {
 	case "gzip":
 		reader, err = gzip.NewReader(resp.Body)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create gzip reader: %v", err)
 		}
 		defer reader.Close()
-	default:
+	case "", "identity":
 		reader = resp.Body
+	default:
+		return nil, fmt.Errorf("unsupported response content encoding")
 	}
 
 	return io.ReadAll(reader)
-} 
+}

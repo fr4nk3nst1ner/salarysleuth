@@ -771,6 +771,9 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppConfig) string {
+	if jobs == nil {
+		jobs = []TaggedJob{}
+	}
 	// Convert jobs to JSON for JavaScript
 	jobsJSON, _ := json.Marshal(jobs)
 	configJSON, _ := json.Marshal(sanitizeConfigForPublic(cfg))
@@ -2221,17 +2224,17 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var tagsHTML = '';
 			tags.categories.forEach(function(cat) {
 				var catConfig = appConfig.Filters && appConfig.Filters.Categories && appConfig.Filters.Categories[cat];
-				tagsHTML += '<span class="badge badge-category">' + (catConfig && catConfig.DisplayName ? catConfig.DisplayName : cat) + '</span>';
+				tagsHTML += '<span class="badge badge-category">' + escapeHtml(catConfig && catConfig.DisplayName ? catConfig.DisplayName : cat) + '</span>';
 			});
 			
 			if (tags.level) {
 				var levelConfig = appConfig.Filters && appConfig.Filters.Levels && appConfig.Filters.Levels[tags.level];
-				tagsHTML += '<span class="badge badge-level">' + (levelConfig && levelConfig.DisplayName ? levelConfig.DisplayName : tags.level) + '</span>';
+				tagsHTML += '<span class="badge badge-level">' + escapeHtml(levelConfig && levelConfig.DisplayName ? levelConfig.DisplayName : tags.level) + '</span>';
 			}
 			
 			tags.certifications.forEach(function(cert) {
 				var certConfig = appConfig.Filters && appConfig.Filters.Certifications && appConfig.Filters.Certifications[cert];
-				tagsHTML += '<span class="badge badge-cert">' + (certConfig && certConfig.DisplayName ? certConfig.DisplayName : cert) + '</span>';
+				tagsHTML += '<span class="badge badge-cert">' + escapeHtml(certConfig && certConfig.DisplayName ? certConfig.DisplayName : cert) + '</span>';
 			});
 			
 			if (tags.is_remote) {
@@ -2247,7 +2250,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				salaryHTML = '<div class="salary-info">';
 				if (job.level_salary) {
 					var levelsUrl = 'https://www.levels.fyi/companies/' + encodeURIComponent(job.company.toLowerCase().replace(/\s+/g, '-')) + '/salaries/';
-					salaryHTML += '<span class="salary-badge levels">💰 ' + escapeHtml(job.level_salary) + ' <small>(<a href="' + levelsUrl + '" target="_blank" rel="noopener" class="levels-link">Levels.fyi</a>)</small></span>';
+					salaryHTML += '<span class="salary-badge levels">💰 ' + escapeHtml(job.level_salary) + ' <small>(<a href="' + escapeHtml(levelsUrl) + '" target="_blank" rel="noopener" class="levels-link">Levels.fyi</a>)</small></span>';
 				}
 				if (job.salary_range) {
 					salaryHTML += '<span class="salary-badge posting">💵 ' + escapeHtml(job.salary_range) + ' <small>(Posted)</small></span>';
@@ -2263,12 +2266,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				+ 'data-company="' + escapeHtml(job.company) + '" '
 				+ 'data-title="' + escapeHtml(job.title) + '" '
 				+ 'data-location="' + escapeHtml(job.location) + '" '
-				+ 'data-url="' + escapeHtml(job.url) + '" '
+				+ 'data-url="' + escapeHtml(safeJobURL(job.url)) + '" '
 				+ 'data-source="' + escapeHtml(job.source) + '" '
 				+ 'data-salary="' + escapeHtml(salaryStr) + '"';
 
 			var saveBtn = isAuthenticated
-				? '<button class="save-btn' + (isSaved ? ' saved' : '') + '" id="save-btn-' + escapeHtml(job.id) + '" onclick="toggleSaveJob(this)" ' + saveDataAttr + '>'
+				? '<button class="save-btn' + (isSaved ? ' saved' : '') + '" id="save-btn-' + escapeHtml(job.id) + '" data-action="save" ' + saveDataAttr + '>'
 					+ (isSaved ? '&#9733; Saved' : '&#9734; Save')
 					+ '</button>'
 				: '';
@@ -2285,10 +2288,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				salaryHTML +
 				'<div class="job-meta">' +
 					'<span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> ' + escapeHtml(job.location) + '</span>' +
-					'<span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> ' + job.source + '</span>' +
+					'<span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> ' + escapeHtml(job.source) + '</span>' +
 				'</div>' +
 				'<div class="job-actions">' +
-					'<a href="' + job.url + '" target="_blank" rel="noopener noreferrer" class="apply-btn">' +
+					'<a ' + jobLinkAttributes(job.url) + ' target="_blank" rel="noopener noreferrer" class="apply-btn">' +
 						'Apply Now ' +
 						'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>' +
 					'</a>' +
@@ -2298,12 +2301,43 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function escapeHtml(text) {
-			if (!text) return '';
-			var div = document.createElement('div');
-			div.textContent = text;
-			return div.innerHTML;
+			if (text === null || text === undefined) return '';
+			return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 		}
 
+		function safeJobURL(value) {
+			if (typeof value !== 'string' || !/^https?:\/\//i.test(value) || /[\u0000-\u0020\u007f]/.test(value)) return '';
+			try {
+				var url = new URL(value);
+				if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return '';
+				return url.href;
+			} catch (_) { return ''; }
+		}
+
+		function jobLinkAttributes(value) {
+			var url = safeJobURL(value);
+			return url ? 'href="' + escapeHtml(url) + '"' : 'aria-disabled="true" tabindex="-1"';
+		}
+
+		function handleDashboardAction(event) {
+			var button = event.target.closest('[data-action]');
+			if (!button) return;
+			var data = button.dataset;
+			switch (data.action) {
+				case 'save': toggleSaveJob(button); break;
+				case 'unsave': unsaveJob(data.id); break;
+				case 'delete-token': deleteToken(data.id); break;
+				case 'delete-user': deleteUser(data.id); break;
+				case 'history': loadHistoryResults(data.id, data.query); break;
+				case 'replay': replayFilter(data.filters); break;
+				case 'toggle-schedule': toggleSchedule(data.id, data.enabled === 'true'); break;
+				case 'delete-schedule': deleteSchedule(data.id); break;
+				case 'close-toast': closeToast(button.parentElement); break;
+				default: return;
+			}
+			event.preventDefault();
+		}
+		document.addEventListener('click', handleDashboardAction);
 	function resetFilters() {
 		document.getElementById('filter-category').value = '';
 		document.getElementById('filter-level').value = '';
@@ -2339,10 +2373,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			toast.innerHTML = 
 				'<span class="toast-icon">' + icons[type] + '</span>' +
 				'<div class="toast-content">' +
-					'<div class="toast-title">' + title + '</div>' +
-					'<div class="toast-message">' + message + '</div>' +
+					'<div class="toast-title">' + escapeHtml(title) + '</div>' +
+					'<div class="toast-message">' + escapeHtml(message) + '</div>' +
 				'</div>' +
-				'<button class="toast-close" onclick="closeToast(this.parentElement)">&times;</button>';
+				'<button class="toast-close" data-action="close-toast">&times;</button>';
 			
 			container.appendChild(toast);
 			
@@ -2914,8 +2948,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					'</div>' +
 					(salaryHtml ? '<div style="margin-bottom:0.5rem">' + salaryHtml + '</div>' : '') +
 					'<div class="saved-job-actions">' +
-						'<a href="' + escapeHtml(job.url) + '" target="_blank" rel="noopener noreferrer" class="btn-sm" style="text-decoration:none">View Listing</a>' +
-						'<button class="btn-sm btn-danger" onclick="unsaveJob(\'' + escapeHtml(job.job_id) + '\')">Remove</button>' +
+						'<a ' + jobLinkAttributes(job.url) + ' target="_blank" rel="noopener noreferrer" class="btn-sm" style="text-decoration:none">View Listing</a>' +
+						'<button class="btn-sm btn-danger" data-action="unsave" data-id="' + escapeHtml(job.job_id) + '">Remove</button>' +
 					'</div>' +
 				'</div>';
 			});
@@ -3004,11 +3038,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					: '<span class="badge-status-active">Active</span>';
 				var rc = t.role === 'admin' ? 'badge-role-admin' : 'badge-role-user';
 				h += '<tr><td><code>' + escapeHtml(t.token.substring(0,12)) + '...</code></td>'
-					+ '<td><span class="' + rc + '">' + t.role + '</span></td>'
+					+ '<td><span class="' + rc + '">' + escapeHtml(t.role) + '</span></td>'
 					+ '<td>' + escapeHtml(t.created_by) + '</td>'
 					+ '<td>' + new Date(t.expires_at).toLocaleDateString() + '</td>'
 					+ '<td>' + st + '</td>'
-					+ '<td><button class="btn-sm btn-danger" onclick="deleteToken(\'' + t.token + '\')">Del</button></td></tr>';
+					+ '<td><button class="btn-sm btn-danger" data-action="delete-token" data-id="' + escapeHtml(t.token) + '">Del</button></td></tr>';
 			});
 			c.innerHTML = h + '</tbody></table>';
 		}
@@ -3019,9 +3053,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var h = '<table class="admin-table"><thead><tr><th>Username</th><th>Role</th><th>Created</th><th>By</th><th></th></tr></thead><tbody>';
 			users.forEach(function(u) {
 				var rc = u.role === 'admin' ? 'badge-role-admin' : 'badge-role-user';
-				var del = u.username === currentUser ? '' : '<button class="btn-sm btn-danger" onclick="deleteUser(\'' + escapeHtml(u.username) + '\')">Del</button>';
+				var del = u.username === currentUser ? '' : '<button class="btn-sm btn-danger" data-action="delete-user" data-id="' + escapeHtml(u.username) + '">Del</button>';
 				h += '<tr><td>' + escapeHtml(u.username) + '</td>'
-					+ '<td><span class="' + rc + '">' + u.role + '</span></td>'
+					+ '<td><span class="' + rc + '">' + escapeHtml(u.role) + '</span></td>'
 					+ '<td>' + new Date(u.created_at).toLocaleDateString() + '</td>'
 					+ '<td>' + escapeHtml(u.created_by) + '</td>'
 					+ '<td>' + del + '</td></tr>';
@@ -3181,15 +3215,15 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				var f = entry.filters || {};
 				if (f.category) {
 					var catConf = appConfig.Filters && appConfig.Filters.Categories && appConfig.Filters.Categories[f.category];
-					parts.push(catConf && catConf.DisplayName ? catConf.DisplayName : f.category);
+					parts.push(escapeHtml(catConf && catConf.DisplayName ? catConf.DisplayName : f.category));
 				}
 				if (f.level) {
 					var lvlConf = appConfig.Filters && appConfig.Filters.Levels && appConfig.Filters.Levels[f.level];
-					parts.push(lvlConf && lvlConf.DisplayName ? lvlConf.DisplayName : f.level);
+					parts.push(escapeHtml(lvlConf && lvlConf.DisplayName ? lvlConf.DisplayName : f.level));
 				}
 				if (f.certification) {
 					var certConf = appConfig.Filters && appConfig.Filters.Certifications && appConfig.Filters.Certifications[f.certification];
-					parts.push(certConf && certConf.DisplayName ? certConf.DisplayName : f.certification);
+					parts.push(escapeHtml(certConf && certConf.DisplayName ? certConf.DisplayName : f.certification));
 				}
 				if (f.search_text) {
 					parts.push('"' + escapeHtml(f.search_text) + '"');
@@ -3203,9 +3237,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var timeStr = formatHistoryTime(entry.timestamp);
 			var hasResults = isCustomSearch && entry.results_file && entry.result_count > 0;
 			var clickable = hasResults ? ' history-clickable' : '';
-			var onclick = hasResults ? ' onclick="loadHistoryResults(\'' + escapeHtml(entry.id) + '\', \'' + escapeHtml(entry.query) + '\')"' : '';
+			var action = hasResults ? ' data-action="history" data-id="' + escapeHtml(entry.id) + '" data-query="' + escapeHtml(entry.query) + '"' : '';
 
-			return '<div class="history-entry' + clickable + '"' + onclick + '>' +
+			return '<div class="history-entry' + clickable + '"' + action + '>' +
 				'<div class="history-icon ' + iconClass + '">' + iconChar + '</div>' +
 				'<div class="history-details">' +
 					'<div class="history-summary">' + summary + '</div>' +
@@ -3214,8 +3248,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						(hasResults ? '<span class="history-view-hint">Click to view results</span>' : '') +
 					'</div>' +
 				'</div>' +
-				'<div class="history-result-count">' + entry.result_count + ' results</div>' +
-				(isCustomSearch ? '' : '<button class="history-replay" onclick=\'replayFilter(' + JSON.stringify(JSON.stringify(entry.filters || {})) + ')\'>Replay</button>') +
+				'<div class="history-result-count">' + escapeHtml(entry.result_count) + ' results</div>' +
+				(isCustomSearch ? '' : '<button class="history-replay" data-action="replay" data-filters="' + escapeHtml(JSON.stringify(entry.filters || {})) + '">Replay</button>') +
 			'</div>';
 		}
 
@@ -3463,12 +3497,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:0.6rem 0.75rem;background:var(--bg-card);border:1px solid var(--border-color);border-radius:6px;margin-bottom:0.5rem">';
 				html += '<div style="flex:1">';
 				html += '<div style="font-weight:600;font-size:0.9rem;color:var(--text-primary)">' + statusIcon + ' ' + escapeHtml(s.name) + '</div>';
-				html += '<div style="font-size:0.8rem;color:var(--text-secondary)">' + typeLabel + ' · ' + freqStr + ' at ' + timeStr + '</div>';
+				html += '<div style="font-size:0.8rem;color:var(--text-secondary)">' + typeLabel + ' · ' + escapeHtml(freqStr) + ' at ' + escapeHtml(timeStr) + '</div>';
 				if (lastInfo) html += '<div>' + lastInfo + '</div>';
 				html += '</div>';
 				html += '<div style="display:flex;gap:0.4rem">';
-				html += '<button onclick="toggleSchedule(\'' + s.id + '\',' + !s.enabled + ')" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem">' + (s.enabled ? 'Disable' : 'Enable') + '</button>';
-				html += '<button onclick="deleteSchedule(\'' + s.id + '\')" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem;border-color:var(--error);color:var(--error)">Delete</button>';
+				html += '<button data-action="toggle-schedule" data-id="' + escapeHtml(s.id) + '" data-enabled="' + !s.enabled + '" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem">' + (s.enabled ? 'Disable' : 'Enable') + '</button>';
+				html += '<button data-action="delete-schedule" data-id="' + escapeHtml(s.id) + '" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem;border-color:var(--error);color:var(--error)">Delete</button>';
 				html += '</div>';
 				html += '</div>';
 			});
@@ -3526,9 +3560,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 </html>`
 
 	// Replace placeholders
-	html = strings.Replace(html, "{{LAST_UPDATED}}", lastUpdatedStr, 1)
-	html = strings.Replace(html, "{{ALL_JOBS}}", jobsStr, 1)
-	html = strings.Replace(html, "{{APP_CONFIG}}", configStr, 1)
+	html = strings.NewReplacer("{{LAST_UPDATED}}", lastUpdatedStr, "{{ALL_JOBS}}", jobsStr, "{{APP_CONFIG}}", configStr).Replace(html)
 
 	return html
 }

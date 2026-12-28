@@ -18,7 +18,7 @@ func fixtureResponse(code int, body string) *http.Response {
 
 func offlineSources(t *testing.T, transport fixtureTransport) {
 	previousClient, previousSleep := sourceClient, sourceSleep
-	sourceClient = func(string) *http.Client { return &http.Client{Transport: transport} }
+	sourceClient = func(string) (*http.Client, error) { return &http.Client{Transport: transport}, nil }
 	sourceSleep = func(time.Duration) {}
 	t.Cleanup(func() { sourceClient = previousClient; sourceSleep = previousSleep })
 }

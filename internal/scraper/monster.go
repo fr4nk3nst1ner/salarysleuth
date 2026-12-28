@@ -27,7 +27,10 @@ const (
 // Note: Monster uses bot protection (CAPTCHA) which may block automated requests.
 // This scraper attempts HTML parsing but may return empty results if blocked.
 func ScrapeMonster(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
-	httpClient := sourceClient(proxyURL)
+	httpClient, clientErr := sourceClient(proxyURL)
+	if clientErr != nil {
+		return nil, clientErr
+	}
 	var results []models.SalaryInfo
 	completed, failed := 0, 0
 
