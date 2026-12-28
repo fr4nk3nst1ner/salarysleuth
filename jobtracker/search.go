@@ -311,6 +311,10 @@ func handleCancelSearch(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "A run_id is required", http.StatusBadRequest)
 		return
 	}
+	if !lockRequestAccount(w, r) {
+		return
+	}
+	defer userStoreMu.RUnlock()
 	if !searches.cancelRun(owner, request.RunID) {
 		jsonError(w, "Search run not found", http.StatusNotFound)
 		return
@@ -328,6 +332,10 @@ func handleSearchStatus(w http.ResponseWriter, r *http.Request) {
 	if owner == "" {
 		return
 	}
+	if !lockRequestAccount(w, r) {
+		return
+	}
+	defer userStoreMu.RUnlock()
 	response, found := searches.snapshot(owner, r.URL.Query().Get("run_id"))
 	if !found {
 		jsonError(w, "Search run not found", http.StatusNotFound)

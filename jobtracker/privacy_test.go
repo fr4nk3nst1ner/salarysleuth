@@ -37,6 +37,10 @@ func startTestRun(t *testing.T, owner, query string) *searchRun {
 	return run
 }
 func TestPhase2ForeignUserCannotReadSearch(t *testing.T) {
+	phase1Data(t)
+	if err := saveUsersUnsafe(&UserStoreData{Users: map[string]User{"bob": {Username: "bob", Role: "user", PasswordHash: "synthetic-unused"}}}); err != nil {
+		t.Fatal(err)
+	}
 	isolatedSearches(t)
 	run := startTestRun(t, "alice", "alice-private-query")
 	for _, suffix := range []string{"", "?run_id=" + run.id} {

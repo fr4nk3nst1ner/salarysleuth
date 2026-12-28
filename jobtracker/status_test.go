@@ -10,6 +10,10 @@ import (
 )
 
 func TestPhase1SearchStatusPreservesIncompleteResults(t *testing.T) {
+	phase1Data(t)
+	if err := saveUsersUnsafe(&UserStoreData{Users: map[string]User{"synthetic": {Username: "synthetic", Role: "user", PasswordHash: "synthetic-unused"}}}); err != nil {
+		t.Fatal(err)
+	}
 	previous := searches
 	searches = newSearchRegistry()
 	t.Cleanup(func() { searches = previous })
@@ -25,10 +29,7 @@ func TestPhase1SearchStatusPreservesIncompleteResults(t *testing.T) {
 				searches.cancelRun("synthetic", run.id)
 			}
 			searches.finish(run.id)
-			response := httptest.NewRecorder()
-			request := httptest.NewRequest("GET", "/api/search/status", nil)
-			request.Header.Set("X-Auth-User", "synthetic")
-			handleSearchStatus(response, request)
+			response := searchRequest(handleSearchStatus, "GET", "/api/search/status", "synthetic", "")
 			var data struct {
 				Status  string      `json:"status"`
 				Results []TaggedJob `json:"results"`
