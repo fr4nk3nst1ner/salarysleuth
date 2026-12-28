@@ -128,6 +128,8 @@ func sendTelegramMessage(text string) error {
 	return sendTelegramMessageWithCreds(config.TelegramBotToken, config.TelegramChatID, text)
 }
 
+var telegramHTTPClient = &http.Client{Timeout: 30 * time.Second}
+
 func sendTelegramMessageWithCreds(botToken, chatID, text string) error {
 	url := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", botToken)
 
@@ -142,9 +144,9 @@ func sendTelegramMessageWithCreds(botToken, chatID, text string) error {
 		return fmt.Errorf("failed to marshal message: %v", err)
 	}
 
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	resp, err := telegramHTTPClient.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		return fmt.Errorf("failed to send request: %v", err)
+		return fmt.Errorf("failed to send Telegram request")
 	}
 	defer resp.Body.Close()
 
@@ -152,9 +154,9 @@ func sendTelegramMessageWithCreds(botToken, chatID, text string) error {
 		msg.ParseMode = ""
 		msg.Text = stripMarkdown(text)
 		jsonData, _ = json.Marshal(msg)
-		resp2, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+		resp2, err := telegramHTTPClient.Post(url, "application/json", bytes.NewBuffer(jsonData))
 		if err != nil {
-			return fmt.Errorf("failed to send request (retry): %v", err)
+			return fmt.Errorf("failed to retry Telegram request")
 		}
 		defer resp2.Body.Close()
 		if resp2.StatusCode != http.StatusOK {

@@ -89,6 +89,9 @@ func shouldRunNow(sched ScheduledScan, now time.Time) bool {
 }
 
 func executeScheduledScan(username string, cfg UserAlertConfig, schedIdx int) {
+	if err := withAlertOwner(username, cfg, func() error { return nil }); err != nil {
+		return
+	}
 	sched := cfg.Schedules[schedIdx]
 	var jobs []Job
 	var err error
@@ -116,13 +119,14 @@ func executeScheduledScan(username string, cfg UserAlertConfig, schedIdx int) {
 	cfg.Schedules[schedIdx].LastResult = resultMsg
 	if err := saveUserAlerts(username, cfg); err != nil {
 		log.Printf("Scheduler: failed to save state for %s: %v", username, err)
+		return
 	}
 
 	if len(jobs) > 0 {
 		if err != nil {
 			sched.Name += " (incomplete scan: " + err.Error() + ")"
 		}
-		if err := sendUserTelegramJobAlert(cfg.Telegram, sched.Name, jobs); err != nil {
+		if err := sendOwnedTelegramJobAlert(username, cfg, sched.Name, jobs); err != nil {
 			log.Printf("Scheduler: failed to send alert to %s: %v", username, err)
 		} else {
 			log.Printf("Scheduler: sent %d jobs to %s for '%s'", len(jobs), username, sched.Name)
@@ -131,7 +135,7 @@ func executeScheduledScan(username string, cfg UserAlertConfig, schedIdx int) {
 		noResultMsg := fmt.Sprintf("📋 *SalarySleuth Schedule*\n\n*%s*\n\nNo new jobs found this scan\\.\n\n📅 %s",
 			escapeMarkdown(sched.Name),
 			escapeMarkdown(time.Now().Format("Jan 2, 2006 3:04 PM")))
-		_ = sendUserTelegramNotification(cfg.Telegram, noResultMsg)
+		_ = sendOwnedTelegramNotification(username, cfg, noResultMsg)
 	}
 }
 

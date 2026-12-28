@@ -19,6 +19,7 @@ const (
 
 type searchRun struct {
 	id, owner, query           string
+	accountCreatedAt           time.Time
 	done                       chan struct{}
 	ctx                        context.Context
 	cancel                     context.CancelFunc
@@ -156,6 +157,16 @@ func (s *searchRegistry) revokeOwner(owner string) {
 	}
 }
 
+func (s *searchRegistry) revokeRun(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run := s.runs[id]; run != nil {
+		run.revoked = true
+		run.canceled = true
+		run.cancel()
+	}
+}
+
 func (s *searchRegistry) snapshot(owner, id string) (map[string]interface{}, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -221,6 +232,12 @@ func executeCustomSearch(run *searchRun) {
 		}(source)
 	}
 	workers.Wait()
+	userStoreMu.RLock()
+	defer userStoreMu.RUnlock()
+	identity, exists := accountIdentityUnsafe(run.owner)
+	if !exists || !identity.Equal(run.accountCreatedAt) {
+		searches.revokeRun(run.id)
+	}
 	results, keepHistory := searches.finish(run.id)
 	if !keepHistory {
 		return
@@ -261,11 +278,18 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "Search query must be 3 to 100 characters", http.StatusBadRequest)
 		return
 	}
+	userStoreMu.RLock()
+	defer userStoreMu.RUnlock()
+	if !requestAccountValidUnsafe(r) {
+		jsonError(w, "Account no longer active", http.StatusUnauthorized)
+		return
+	}
 	run, err := searches.start(owner, request.Query)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusTooManyRequests)
 		return
 	}
+	run.accountCreatedAt = r.Context().Value(requestAccountKey{}).(User).CreatedAt
 	go executeCustomSearch(run)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "run_id": run.id, "message": "Search started for: " + run.query})

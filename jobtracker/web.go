@@ -369,6 +369,10 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 			Filters:     req.Filters,
 			ResultCount: req.ResultCount,
 		}
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
 		addHistoryEntry(username, entry)
 
 		w.Header().Set("Content-Type", "application/json")
@@ -388,6 +392,10 @@ func handleClearHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	username := r.Header.Get("X-Auth-User")
+	if !lockRequestAccount(w, r) {
+		return
+	}
+	defer userStoreMu.RUnlock()
 	if err := clearUserHistory(username); err != nil {
 		jsonError(w, "Failed to clear history", http.StatusInternalServerError)
 		return
@@ -490,6 +498,10 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.SavedAt = time.Now()
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
 		added, err := addSavedJob(username, req)
 		if err != nil {
 			jsonError(w, "Failed to save job", http.StatusInternalServerError)
@@ -517,6 +529,10 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "Invalid request", http.StatusBadRequest)
 			return
 		}
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
 		removed := removeSavedJob(username, req.JobID)
 		w.Header().Set("Content-Type", "application/json")
 		if removed {
@@ -552,7 +568,10 @@ func handleAlertsConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	if r.Method == http.MethodGet {
-		cfg := loadUserAlerts(username)
+		cfg, ok := loadRequestAlerts(w, r)
+		if !ok {
+			return
+		}
 		safe := map[string]interface{}{
 			"telegram": map[string]interface{}{
 				"enabled":    cfg.Telegram.Enabled,
@@ -577,7 +596,10 @@ func handleAlertsConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		cfg := loadUserAlerts(username)
+		cfg, ok := loadRequestAlerts(w, r)
+		if !ok {
+			return
+		}
 		if req.BotToken != "" {
 			cfg.Telegram.BotToken = req.BotToken
 		}
@@ -606,7 +628,10 @@ func handleTestTelegram(w http.ResponseWriter, r *http.Request) {
 	}
 
 	username := r.Header.Get("X-Auth-User")
-	cfg := loadUserAlerts(username)
+	cfg, ok := loadRequestAlerts(w, r)
+	if !ok {
+		return
+	}
 
 	if cfg.Telegram.BotToken == "" || cfg.Telegram.ChatID == "" {
 		w.Header().Set("Content-Type", "application/json")
@@ -616,7 +641,7 @@ func handleTestTelegram(w http.ResponseWriter, r *http.Request) {
 	}
 
 	testMsg := "🧪 *SalarySleuth Test*\n\nTelegram integration is working\\! You will receive job alerts here\\."
-	err := sendTelegramMessageWithCreds(cfg.Telegram.BotToken, cfg.Telegram.ChatID, testMsg)
+	err := withAlertOwner(username, cfg, func() error { return telegramAlertSender(cfg.Telegram.BotToken, cfg.Telegram.ChatID, testMsg) })
 
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
@@ -639,7 +664,10 @@ func handleSchedules(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	if r.Method == http.MethodGet {
-		cfg := loadUserAlerts(username)
+		cfg, ok := loadRequestAlerts(w, r)
+		if !ok {
+			return
+		}
 		json.NewEncoder(w).Encode(cfg.Schedules)
 		return
 	}
@@ -667,7 +695,10 @@ func handleSchedules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		cfg := loadUserAlerts(username)
+		cfg, ok := loadRequestAlerts(w, r)
+		if !ok {
+			return
+		}
 
 		if !cfg.Telegram.Verified {
 			w.WriteHeader(http.StatusBadRequest)
@@ -675,7 +706,7 @@ func handleSchedules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if len(cfg.Schedules) >= 10 {
+		if sched.ID == "" && len(cfg.Schedules) >= 10 {
 			w.WriteHeader(http.StatusBadRequest)
 			json.NewEncoder(w).Encode(map[string]string{"error": "Maximum 10 schedules allowed"})
 			return
@@ -733,7 +764,10 @@ func handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cfg := loadUserAlerts(username)
+	cfg, ok := loadRequestAlerts(w, r)
+	if !ok {
+		return
+	}
 	newSchedules := make([]ScheduledScan, 0)
 	for _, s := range cfg.Schedules {
 		if s.ID != req.ID {

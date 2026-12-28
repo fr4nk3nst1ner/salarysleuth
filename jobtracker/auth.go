@@ -219,11 +219,14 @@ func isAuthEnabled() bool {
 }
 
 func authenticateRequest(r *http.Request) *User {
+	// Match deletion's lock order so a session and its account are one snapshot.
+	userStoreMu.RLock()
+	defer userStoreMu.RUnlock()
 	cookie, err := r.Cookie(sessionCookieName)
 	if err == nil && cookie.Value != "" {
 		sess := getSession(cookie.Value)
 		if sess != nil {
-			store := loadUsers()
+			store := loadUsersUnsafe()
 			if user, exists := store.Users[sess.Username]; exists {
 				return &user
 			}
@@ -251,7 +254,7 @@ func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 		if !isAuthEnabled() {
 			r.Header.Set("X-Auth-User", "anonymous")
 			r.Header.Set("X-Auth-Role", "admin")
-			next(w, r)
+			next(w, withRequestAccount(r, User{Username: "anonymous", Role: "admin"}))
 			return
 		}
 		user := authenticateRequest(r)
@@ -263,7 +266,7 @@ func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		r.Header.Set("X-Auth-User", user.Username)
 		r.Header.Set("X-Auth-Role", user.Role)
-		next(w, r)
+		next(w, withRequestAccount(r, *user))
 	}
 }
 
@@ -275,7 +278,7 @@ func requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 		if !isAuthEnabled() {
 			r.Header.Set("X-Auth-User", "anonymous")
 			r.Header.Set("X-Auth-Role", "admin")
-			next(w, r)
+			next(w, withRequestAccount(r, User{Username: "anonymous", Role: "admin"}))
 			return
 		}
 		user := authenticateRequest(r)
@@ -293,7 +296,7 @@ func requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 		}
 		r.Header.Set("X-Auth-User", user.Username)
 		r.Header.Set("X-Auth-Role", user.Role)
-		next(w, r)
+		next(w, withRequestAccount(r, *user))
 	}
 }
 
@@ -414,7 +417,11 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	store := loadUsers()
+	// Serialize verification/session creation with account deletion, after body
+	// decoding so a slow request cannot hold the account lock.
+	userStoreMu.RLock()
+	defer userStoreMu.RUnlock()
+	store := loadUsersUnsafe()
 	user, exists := store.Users[req.Username]
 	if !exists || !verifyPassword(req.Password, user.PasswordHash) {
 		jsonError(w, "Invalid username or password", http.StatusUnauthorized)
@@ -755,19 +762,13 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tokenStoreMu.Lock()
+	defer tokenStoreMu.Unlock()
 	ts := loadTokensUnsafe()
 	regToken, exists := ts.Tokens[req.Token]
 	if !exists || regToken.Used || time.Now().After(regToken.ExpiresAt) {
-		tokenStoreMu.Unlock()
 		jsonError(w, "Invalid or expired registration token", http.StatusBadRequest)
 		return
 	}
-	regToken.Used = true
-	regToken.UsedBy = req.Username
-	ts.Tokens[req.Token] = regToken
-	saveTokensUnsafe(ts)
-	tokenStoreMu.Unlock()
-
 	userStoreMu.Lock()
 	defer userStoreMu.Unlock()
 	us := loadUsersUnsafe()
@@ -790,6 +791,17 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := saveUsersUnsafe(us); err != nil {
 		jsonError(w, "Failed to create user", http.StatusInternalServerError)
+		return
+	}
+	regToken.Used = true
+	regToken.UsedBy = req.Username
+	ts.Tokens[req.Token] = regToken
+	if err := saveTokensUnsafe(ts); err != nil {
+		delete(us.Users, req.Username)
+		if rollbackErr := saveUsersUnsafe(us); rollbackErr != nil {
+			log.Printf("Registration rollback failed; restore user storage from backup")
+		}
+		jsonError(w, "Failed to record invitation; contact administrator before retrying", http.StatusInternalServerError)
 		return
 	}
 
@@ -847,6 +859,10 @@ func handleAdminTokens(w http.ResponseWriter, r *http.Request) {
 
 		tokenStoreMu.Lock()
 		defer tokenStoreMu.Unlock()
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
 		store := loadTokensUnsafe()
 		store.Tokens[tokenStr] = RegistrationToken{
 			Token: tokenStr, Role: req.Role,
@@ -870,6 +886,10 @@ func handleAdminTokens(w http.ResponseWriter, r *http.Request) {
 		json.NewDecoder(r.Body).Decode(&req)
 		tokenStoreMu.Lock()
 		defer tokenStoreMu.Unlock()
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
 		store := loadTokensUnsafe()
 		if _, exists := store.Tokens[req.Token]; !exists {
 			jsonError(w, "Token not found", http.StatusNotFound)
@@ -921,6 +941,10 @@ func handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 		defer userStoreMu.Unlock()
 		store := loadUsersUnsafe()
 		target, exists := store.Users[req.Username]
+		if !requestAccountValidUnsafe(r) {
+			jsonError(w, "Account no longer active", http.StatusUnauthorized)
+			return
+		}
 		if !exists {
 			jsonError(w, "User not found", http.StatusNotFound)
 			return
@@ -938,7 +962,25 @@ func handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		delete(store.Users, req.Username)
-		saveUsersUnsafe(store)
+		if err := saveUsersUnsafe(store); err != nil {
+			jsonError(w, "Failed to delete user", http.StatusInternalServerError)
+			return
+		}
+		searches.revokeOwner(req.Username)
+		sessionMu.Lock()
+		for token, session := range sessions {
+			if session.Username == req.Username {
+				delete(sessions, token)
+			}
+		}
+		sessionMu.Unlock()
+		alertsMu.Lock()
+		err := os.Remove(userAlertFile(req.Username))
+		alertsMu.Unlock()
+		if err != nil && !os.IsNotExist(err) {
+			jsonError(w, "User deleted; alert file cleanup failed", http.StatusInternalServerError)
+			return
+		}
 
 		log.Printf("User %s deleted by %s", req.Username, currentUser)
 		w.Header().Set("Content-Type", "application/json")

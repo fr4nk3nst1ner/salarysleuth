@@ -19,6 +19,10 @@ func isolatedSearches(t *testing.T) {
 func searchRequest(handler http.HandlerFunc, method, path, owner, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Header.Set("X-Auth-User", owner)
+	userStoreMu.RLock()
+	identity, _ := accountIdentityUnsafe(owner)
+	userStoreMu.RUnlock()
+	r = withRequestAccount(r, User{Username: owner, CreatedAt: identity})
 	w := httptest.NewRecorder()
 	handler(w, r)
 	return w

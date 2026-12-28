@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -221,8 +222,18 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 		}
 	}
 
-	// Check levels (take the first match)
-	for levelID, level := range cfg.Filters.Levels {
+	// Executive, management, senior IC, mid, junior; other custom levels follow by ID.
+	levelIDs := []string{"executive", "management", "senior", "mid", "junior"}
+	var custom []string
+	for id := range cfg.Filters.Levels {
+		if id != "executive" && id != "management" && id != "senior" && id != "mid" && id != "junior" {
+			custom = append(custom, id)
+		}
+	}
+	sort.Strings(custom)
+	levelIDs = append(levelIDs, custom...)
+	for _, levelID := range levelIDs {
+		level := cfg.Filters.Levels[levelID]
 		for _, kw := range level.Keywords {
 			if strings.Contains(titleLower, strings.ToLower(kw)) {
 				tags.Level = levelID

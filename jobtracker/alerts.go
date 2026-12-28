@@ -34,8 +34,10 @@ type ScheduledScan struct {
 }
 
 type UserAlertConfig struct {
-	Telegram  TelegramAlertConfig `json:"telegram"`
-	Schedules []ScheduledScan     `json:"schedules"`
+	Telegram               TelegramAlertConfig `json:"telegram"`
+	Schedules              []ScheduledScan     `json:"schedules"`
+	ownerCreatedAt         time.Time
+	ownerBound, ownerValid bool
 }
 
 var alertsMu sync.RWMutex
@@ -55,23 +57,32 @@ func userAlertFile(username string) string {
 }
 
 func loadUserAlerts(username string) UserAlertConfig {
+	userStoreMu.RLock()
+	defer userStoreMu.RUnlock()
 	alertsMu.RLock()
 	defer alertsMu.RUnlock()
 
 	data, err := os.ReadFile(userAlertFile(username))
-	if err != nil {
-		return UserAlertConfig{}
-	}
-
 	var cfg UserAlertConfig
+	bindAlertOwnerUnsafe(username, &cfg)
+	if err != nil || !cfg.ownerValid {
+		return cfg
+	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		log.Printf("Failed to parse alerts for %s: %v", username, err)
-		return UserAlertConfig{}
+		empty := UserAlertConfig{}
+		bindAlertOwnerUnsafe(username, &empty)
+		return empty
 	}
 	return cfg
 }
 
 func saveUserAlerts(username string, cfg UserAlertConfig) error {
+	userStoreMu.RLock()
+	defer userStoreMu.RUnlock()
+	if !alertOwnerValidUnsafe(username, cfg) {
+		return fmt.Errorf("account no longer active")
+	}
 	alertsMu.Lock()
 	defer alertsMu.Unlock()
 
@@ -83,6 +94,8 @@ func saveUserAlerts(username string, cfg UserAlertConfig) error {
 }
 
 func loadAllUserAlerts() map[string]UserAlertConfig {
+	userStoreMu.RLock()
+	defer userStoreMu.RUnlock()
 	alertsMu.RLock()
 	defer alertsMu.RUnlock()
 
@@ -109,23 +122,29 @@ func loadAllUserAlerts() map[string]UserAlertConfig {
 		if err := json.Unmarshal(data, &cfg); err != nil {
 			continue
 		}
+		bindAlertOwnerUnsafe(username, &cfg)
+		if !cfg.ownerValid {
+			continue
+		}
 		result[username] = cfg
 	}
 	return result
 }
 
+var telegramAlertSender = sendTelegramMessageWithCreds
+
 func sendUserTelegramNotification(tg TelegramAlertConfig, text string) error {
 	if !tg.Enabled || tg.BotToken == "" || tg.ChatID == "" {
 		return fmt.Errorf("telegram not configured")
 	}
-	return sendTelegramMessageWithCreds(tg.BotToken, tg.ChatID, text)
+	return telegramAlertSender(tg.BotToken, tg.ChatID, text)
 }
 
 func notifySubscribedUsers(scanName string, jobs []Job) {
 	allAlerts := loadAllUserAlerts()
 	for username, cfg := range allAlerts {
 		if cfg.Telegram.Enabled && cfg.Telegram.Verified && cfg.Telegram.BotToken != "" && cfg.Telegram.ChatID != "" {
-			if err := sendUserTelegramJobAlert(cfg.Telegram, scanName, jobs); err != nil {
+			if err := sendOwnedTelegramJobAlert(username, cfg, scanName, jobs); err != nil {
 				log.Printf("Failed to notify %s via Telegram: %v", username, err)
 			} else {
 				log.Printf("Sent Telegram alert to %s (%d jobs)", username, len(jobs))
@@ -134,7 +153,11 @@ func notifySubscribedUsers(scanName string, jobs []Job) {
 	}
 }
 
-func sendUserTelegramJobAlert(tg TelegramAlertConfig, scanName string, jobs []Job) error {
+func sendUserTelegramJobAlert(tg TelegramAlertConfig, scanName string, jobs []Job, senders ...func(TelegramAlertConfig, string) error) error {
+	send := sendUserTelegramNotification
+	if len(senders) > 0 {
+		send = senders[0]
+	}
 	if len(jobs) == 0 {
 		return nil
 	}
@@ -174,7 +197,7 @@ func sendUserTelegramJobAlert(tg TelegramAlertConfig, scanName string, jobs []Jo
 			msg += fmt.Sprintf("📅 %s", escapeMarkdown(time.Now().Format("Jan 2, 2006 3:04 PM")))
 		}
 
-		if err := sendUserTelegramNotification(tg, msg); err != nil {
+		if err := send(tg, msg); err != nil {
 			return err
 		}
 
