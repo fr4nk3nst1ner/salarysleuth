@@ -2,7 +2,7 @@
 # SalarySleuth Job Tracker - Native Scraper Script
 # Runs the scraper natively on the host and processes results
 
-set -e
+set -eo pipefail
 
 # Configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,7 +38,7 @@ SALARYSLEUTH_BIN="$PROJECT_ROOT/salarysleuth"
 if [ ! -f "$SALARYSLEUTH_BIN" ]; then
     log "Building salarysleuth executable..."
     cd "$PROJECT_ROOT"
-    go build -o "$SALARYSLEUTH_BIN" ./cmd/salarysleuth/main.go
+    go build -o "$SALARYSLEUTH_BIN" ./cmd/salarysleuth
     if [ $? -ne 0 ]; then
         log "ERROR: Failed to build salarysleuth executable"
         exit 1

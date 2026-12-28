@@ -1,0 +1,393 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"html"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+var scanSources = []string{"linkedin", "greenhouse", "lever"}
+
+type sourceWarning struct {
+	Code    string `json:"code"`
+	Board   string `json:"board"`
+	Company string `json:"company"`
+}
+
+type SourceHealth struct {
+	Status      string          `json:"status"`
+	LastAttempt time.Time       `json:"last_attempt"`
+	LastSuccess time.Time       `json:"last_success,omitempty"`
+	Warnings    []sourceWarning `json:"warnings,omitempty"`
+}
+
+type sourceOutcome struct {
+	Version  int             `json:"version"`
+	Source   string          `json:"source"`
+	Status   string          `json:"status"`
+	Jobs     []Job           `json:"jobs"`
+	Final    bool            `json:"final"`
+	Warnings []sourceWarning `json:"warnings,omitempty"`
+}
+
+type scanFailure struct{ Outcomes []sourceOutcome }
+
+func (e *scanFailure) Error() string {
+	var messages []string
+	for _, o := range e.Outcomes {
+		if o.Status != "success" {
+			messages = append(messages, o.Source+": "+o.Status)
+		}
+	}
+	return "Incomplete scan (saved jobs retained): " + strings.Join(messages, ", ")
+}
+
+func outcomeError(outcomes []sourceOutcome) error {
+	for _, o := range outcomes {
+		if o.Status != "success" {
+			return &scanFailure{Outcomes: outcomes}
+		}
+	}
+	return nil
+}
+
+func scanSource(ctx context.Context, query string, pages int, source string) sourceOutcome {
+	result := sourceOutcome{Source: source, Status: "failed", Final: true}
+	executable := findSalarySleuthExecutable()
+	if executable == "" {
+		return result
+	}
+	command := exec.CommandContext(ctx, executable, "-nobanner", "-json", "-pages", fmt.Sprint(pages), "-source", source, "-description", query)
+	output, runErr := command.Output()
+	scanner := bufio.NewScanner(strings.NewReader(string(output)))
+	scanner.Buffer(make([]byte, 4096), 16*1024*1024)
+	validFinal, invalid := false, false
+	for scanner.Scan() {
+		var event sourceOutcome
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(scanner.Bytes(), &fields) != nil || fields["jobs"] == nil {
+			invalid = true
+			continue
+		}
+		if json.Unmarshal(scanner.Bytes(), &event) != nil || event.Version != 1 || event.Source != source {
+			invalid = true
+			continue
+		}
+		switch event.Status {
+		case "success", "partial", "failed", "canceled":
+		default:
+			invalid = true
+			continue
+		}
+		for _, warning := range event.Warnings {
+			if warning.Code != "board_not_found" || strings.TrimSpace(warning.Board) == "" || strings.TrimSpace(warning.Company) == "" {
+				invalid = true
+			}
+		}
+		result = event
+		validFinal = event.Final
+	}
+	if scanner.Err() != nil {
+		invalid = true
+	}
+	if (runErr != nil && (!validFinal || result.Status == "success")) || !validFinal || invalid {
+		result.Status = "failed"
+		if len(result.Jobs) > 0 {
+			result.Status = "partial"
+		}
+	}
+	if ctx.Err() == context.Canceled {
+		result.Status = "canceled"
+	}
+	result.Source = source
+	result.Final = true
+	for _, warning := range result.Warnings {
+		log.Printf("Configuration warning (%s): board %s returned 404; saved jobs for %s retained", source, warning.Board, warning.Company)
+	}
+	now := time.Now()
+	for i := range result.Jobs {
+		result.Jobs[i].Source = source
+		result.Jobs[i].ID = generateJobID(result.Jobs[i])
+		result.Jobs[i].FirstSeen = now
+		result.Jobs[i].LastSeen = now
+	}
+	return result
+}
+
+func scanAll(ctx context.Context, query string, pages int) []sourceOutcome {
+	results := make(chan sourceOutcome, len(scanSources))
+	for _, source := range scanSources {
+		go func(source string) {
+			sourceCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			defer cancel()
+			results <- scanSource(sourceCtx, query, pages, source)
+		}(source)
+	}
+	bySource := make(map[string]sourceOutcome)
+	for range scanSources {
+		r := <-results
+		bySource[r.Source] = r
+	}
+	var outcomes []sourceOutcome
+	for _, source := range scanSources {
+		outcomes = append(outcomes, bySource[source])
+	}
+	return outcomes
+}
+
+func outcomeJobs(outcomes []sourceOutcome) []Job {
+	var jobs []Job
+	for _, o := range outcomes {
+		jobs = append(jobs, o.Jobs...)
+	}
+	return jobs
+}
+
+// Only final successful coverage grants permission to retire a source's old jobs.
+func mergeSourceResults(before JobStore, outcomes []sourceOutcome) ([]Job, JobStore) {
+	observed := outcomeJobs(outcomes)
+	newJobs, after := processJobs(observed, before)
+	seen := make(map[string]bool)
+	for _, j := range observed {
+		seen[j.ID] = true
+	}
+	complete := make(map[string]bool)
+	retained := make(map[string][]sourceWarning)
+	if after.Sources == nil {
+		after.Sources = make(map[string]SourceHealth)
+	}
+	now := time.Now()
+	anySuccess := false
+	for _, o := range outcomes {
+		success := o.Final && o.Status == "success"
+		complete[o.Source] = success
+		retained[o.Source] = o.Warnings
+		health := after.Sources[o.Source]
+		health.Status = o.Status
+		health.Warnings = append([]sourceWarning(nil), o.Warnings...)
+		health.LastAttempt = now
+		if success {
+			health.LastSuccess = now
+			anySuccess = true
+		}
+		after.Sources[o.Source] = health
+	}
+	kept := make([]Job, 0, len(after.Jobs))
+	for _, j := range after.Jobs {
+		if !complete[j.Source] || seen[j.ID] || retainedForMissingBoard(j, retained[j.Source]) {
+			kept = append(kept, j)
+		}
+	}
+	after.Jobs = kept
+	after.LastUpdated = before.LastUpdated
+	if anySuccess {
+		after.LastUpdated = now
+	}
+	return newJobs, after
+}
+
+func retainedForMissingBoard(job Job, warnings []sourceWarning) bool {
+	company := strings.ToLower(strings.Join(strings.Fields(job.Company), " "))
+	for _, warning := range warnings {
+		// Existing scraper snapshots use these same display names. Legacy jobs
+		// with no company identity cannot safely be assigned to a covered board.
+		if company == "" || company == strings.ToLower(strings.Join(strings.Fields(warning.Company), " ")) {
+			return true
+		}
+	}
+	return false
+}
+
+func mergeSourceWarnings(previous, current []sourceWarning) []sourceWarning {
+	var merged []sourceWarning
+	seen := make(map[string]bool)
+	for _, warnings := range [][]sourceWarning{previous, current} {
+		for _, warning := range warnings {
+			key := warning.Code + ":" + warning.Board
+			if !seen[key] {
+				merged = append(merged, warning)
+				seen[key] = true
+			}
+		}
+	}
+	return merged
+}
+
+func refreshJobs(ctx context.Context) ([]Job, JobStore, error) {
+	return refreshWith(ctx, scanAll, 3, 5*time.Second)
+}
+
+func refreshWith(ctx context.Context, scan func(context.Context, string, int) []sourceOutcome, passes int, pause time.Duration) ([]Job, JobStore, error) {
+	aggregate := make(map[string]sourceOutcome)
+	jobsBySource := make(map[string]map[string]Job)
+	for pass := 0; pass < passes; pass++ {
+		for _, r := range scan(ctx, config.Description, config.Pages) {
+			previous, exists := aggregate[r.Source]
+			r.Warnings = mergeSourceWarnings(previous.Warnings, r.Warnings)
+			// A failed/partial pass cannot be hidden by a later successful pass.
+			if exists && previous.Status != "success" {
+				r.Status = previous.Status
+			}
+			if jobsBySource[r.Source] == nil {
+				jobsBySource[r.Source] = make(map[string]Job)
+			}
+			for _, j := range r.Jobs {
+				jobsBySource[r.Source][j.ID] = j
+			}
+			r.Jobs = nil
+			aggregate[r.Source] = r
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		if pass+1 < passes {
+			select {
+			case <-ctx.Done():
+			case <-time.After(pause):
+			}
+		}
+	}
+	var outcomes []sourceOutcome
+	for _, source := range scanSources {
+		r, exists := aggregate[source]
+		if !exists {
+			r = sourceOutcome{Source: source, Status: "failed", Final: true}
+		}
+		if ctx.Err() == context.Canceled {
+			r.Status = "canceled"
+		}
+		for _, j := range jobsBySource[source] {
+			r.Jobs = append(r.Jobs, j)
+		}
+		r.Jobs = filterOffsecJobs(r.Jobs)
+		outcomes = append(outcomes, r)
+	}
+	before, err := readJobStore()
+	if err != nil {
+		return nil, JobStore{}, err
+	}
+	newJobs, after := mergeSourceResults(before, outcomes)
+	if err := saveJobStore(after); err != nil {
+		return nil, before, err
+	}
+	return newJobs, after, outcomeError(outcomes)
+}
+
+func readJobStore() (JobStore, error) {
+	data, err := os.ReadFile(filepath.Join(config.DataDir, "jobs.json"))
+	if os.IsNotExist(err) {
+		return JobStore{Jobs: []Job{}}, nil
+	}
+	if err != nil {
+		return JobStore{}, fmt.Errorf("cannot read saved jobs: %w", err)
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil || fields["jobs"] == nil {
+		return JobStore{}, fmt.Errorf("saved jobs are invalid; restore jobs.json before refreshing")
+	}
+	var store JobStore
+	if err := json.Unmarshal(data, &store); err != nil {
+		return JobStore{}, fmt.Errorf("saved jobs are invalid; restore jobs.json before refreshing")
+	}
+	return store, nil
+}
+
+func sourceSummary(store JobStore) string {
+	if len(store.Sources) == 0 {
+		return "Source health unknown (older snapshot); saved jobs retained until successful coverage."
+	}
+	var sources []string
+	for name := range store.Sources {
+		sources = append(sources, name)
+	}
+	sort.Strings(sources)
+	var messages []string
+	for _, name := range sources {
+		h := store.Sources[name]
+		message := name + ": " + h.Status
+		if h.Status != "success" {
+			message += " — stale; saved jobs retained"
+		}
+		if !h.LastSuccess.IsZero() {
+			message += "; last success " + h.LastSuccess.Format(time.RFC3339)
+		}
+		if len(h.Warnings) > 0 {
+			var boards []string
+			for _, warning := range h.Warnings {
+				boards = append(boards, warning.Board)
+			}
+			message += "; configuration warning: missing boards " + strings.Join(boards, ", ") + "; their saved jobs retained"
+		}
+		messages = append(messages, message)
+	}
+	return strings.Join(messages, " | ")
+}
+
+// Aggregate coverage without confusing a healthy empty search with missing data.
+func scanStatus(health map[string]SourceHealth, jobs int) string {
+	if len(health) == 0 {
+		return "unknown"
+	}
+	succeeded, canceled, partial := 0, 0, false
+	for _, state := range health {
+		if state.Status == "success" {
+			succeeded++
+		}
+		if state.Status == "canceled" {
+			canceled++
+		}
+		if state.Status == "partial" {
+			partial = true
+		}
+	}
+	if succeeded == len(health) {
+		return "success"
+	}
+	if canceled == len(health) {
+		return "canceled"
+	}
+	if succeeded > 0 || partial || jobs > 0 {
+		return "partial"
+	}
+	return "failed"
+}
+
+func sourceNotice(store JobStore) string {
+	return `<p id="source-health" role="status">` + html.EscapeString(sourceSummary(store)) + `</p>`
+}
+
+func writeJobStore(store JobStore) error {
+	data, err := json.MarshalIndent(store, "", "  ")
+	if err != nil {
+		return err
+	}
+	temporary, err := os.CreateTemp(config.DataDir, ".jobs-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temporary.Name())
+	if _, err = temporary.Write(data); err != nil {
+		temporary.Close()
+		return err
+	}
+	if err = temporary.Sync(); err != nil {
+		temporary.Close()
+		return err
+	}
+	if err = temporary.Close(); err != nil {
+		return err
+	}
+	if err = os.Chmod(temporary.Name(), 0644); err != nil {
+		return err
+	}
+	return os.Rename(temporary.Name(), filepath.Join(config.DataDir, "jobs.json"))
+}

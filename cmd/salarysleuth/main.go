@@ -4,9 +4,11 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"strings"
-	"sort"
 	"os"
+	"os/signal"
+	"sort"
+	"strings"
+	"syscall"
 
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/models"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/scraper"
@@ -19,33 +21,34 @@ func printExamples() {
 	fmt.Println("\n📋 SalarySleuth Usage Examples 📋")
 	fmt.Println("\n1. Search for remote jobs across the United States that mention \"OSCP\" in the job description:")
 	fmt.Println("   salarysleuth -description \"OSCP\" -remote")
-	
+
 	fmt.Println("\n2. Search only for internships that include \"Software Engineer\" in the title:")
 	fmt.Println("   salarysleuth -description \"Software Engineer\" -internships")
-	
+
 	fmt.Println("\n3. Search for jobs in \"San Francisco, CA\" that mention \"Metasploit\" in the job title, and silence the banner:")
 	fmt.Println("   salarysleuth -description \"Metasploit\" -city \"San Francisco, CA\" -silence")
-	
+
 	fmt.Println("\n4. Search for jobs at top paying tech companies that mention \"Python\":")
 	fmt.Println("   salarysleuth -description \"Python\" -top-pay")
-	
+
 	fmt.Println("\n5. Display the list of top paying companies according to levels.fyi:")
 	fmt.Println("   salarysleuth -top-paying-companies")
-	
+
 	fmt.Println("\n6. Search for \"Software Engineer\" jobs across multiple pages with a proxy:")
 	fmt.Println("   salarysleuth -description \"Software Engineer\" -pages 3 -proxy http://localhost:8080")
-	
+
 	fmt.Println("\n7. Search for jobs on Indeed and display results in table format:")
 	fmt.Println("   salarysleuth -description \"DevOps\" -source indeed -table")
-	
+
 	fmt.Println("\n8. Search for jobs and display URLs as clickable hyperlinks (requires terminal support):")
 	fmt.Println("   salarysleuth -description \"Security Engineer\" -hyperlink")
-	
+
 	fmt.Println("\nFor more information, visit: https://github.com/fr4nk3nst1ner/salarysleuth")
 	os.Exit(0)
 }
 
 func main() {
+	machine := flag.Bool("json", false, "Stream versioned per-source JSON outcomes and cumulative jobs")
 	// Command line flags
 	description := flag.String("description", "", "Job description to search for")
 	city := flag.String("city", "", "City to search in")
@@ -61,16 +64,34 @@ func main() {
 	noLevels := flag.Bool("no-levels", false, "Skip fetching salary data from Levels.fyi")
 	topPayingCompanies := flag.Bool("top-paying-companies", false, "Show the list of top paying companies from Levels.fyi")
 	examples := flag.Bool("examples", false, "Show usage examples")
-	
+
 	// Banner control flags (two aliases for the same functionality)
 	silence := flag.Bool("silence", false, "Silence the banner")
 	noBanner := flag.Bool("nobanner", false, "Silence the banner (alias for -silence)")
-	
+
 	// URL display flag
 	hyperlink := flag.Bool("hyperlink", false, "Display job URLs as clickable terminal hyperlinks (requires terminal support)")
 
 	flag.Parse()
 
+	if *pages < 1 {
+		log.Fatal("Pages must be at least 1")
+	}
+	if *machine && (*examples || *topPayingCompanies) {
+		log.Fatal("-json requires a job search")
+	}
+	if *machine {
+		*silence = true
+		*debug = false
+	}
+	stream := &resultStream{out: os.Stdout}
+	if *machine {
+		interrupts := make(chan os.Signal, 1)
+		signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
+		defer signal.Stop(interrupts)
+		go func() { <-interrupts; stream.cancel(); os.Exit(130) }()
+	}
+	degraded := false
 	// Display banner (skip if either -silence or -nobanner is set)
 	ui.PrintBanner(*silence || *noBanner)
 
@@ -116,11 +137,16 @@ func main() {
 	} else {
 		// Search all reliable sources when none specified
 		sourcesToSearch = []string{"linkedin", "greenhouse", "lever"}
-		fmt.Println("Searching all sources: LinkedIn, Greenhouse, Lever")
+		fmt.Fprintln(os.Stderr, "Searching all sources: LinkedIn, Greenhouse, Lever")
 	}
 
 	// Search each source
 	for _, src := range sourcesToSearch {
+		progress.Warnings = nil
+		if *machine {
+			stream.emit(src, "partial", nil, false)
+			progress.OnResults = func(jobs []models.SalaryInfo) { stream.emit(src, "partial", jobs, false, progress.Warnings...) }
+		}
 		var results []models.SalaryInfo
 		var err error
 
@@ -134,7 +160,7 @@ func main() {
 		case "greenhouse":
 			results, err = scraper.ScrapeGreenhouse(*description, *pages, *debug, *proxyURL, progress, *topPayOnly)
 			// Filter for remote jobs in post-processing
-			if *remoteOnly && err == nil {
+			if *remoteOnly {
 				var filteredResults []models.SalaryInfo
 				for _, job := range results {
 					if utils.IsValidJob(job.Title, job.Location, *titleKeyword, true, *internshipsOnly, *topPayOnly, job.Company) {
@@ -181,14 +207,31 @@ func main() {
 			}
 		}
 
+		for _, warning := range progress.Warnings {
+			fmt.Fprintf(os.Stderr, "Configuration warning (%s): board %s returned 404; saved jobs for %s are retained by the tracker.\n", src, warning.Board, warning.Company)
+		}
 		if err != nil {
-			fmt.Printf("Error searching %s: %v\n", src, err)
-			continue
+			fmt.Fprintf(os.Stderr, "Source %s: %s (%v)\n", src, models.SourceStatus(err), err)
+			degraded = true
 		}
 
+		if *machine {
+			if len(results) > 0 && !*noLevels {
+				utils.ProcessWithLevelsFyi(results, false)
+			}
+			stream.emit(src, models.SourceStatus(err), results, true, progress.Warnings...)
+		} else if err == nil {
+			fmt.Fprintf(os.Stderr, "Source %s: success (%d jobs)\n", src, len(results))
+		}
 		allResults = append(allResults, results...)
 	}
 
+	if *machine {
+		if degraded {
+			os.Exit(1)
+		}
+		return
+	}
 	// Deduplicate results if searching multiple sources
 	if len(sourcesToSearch) > 1 {
 		allResults = deduplicateJobs(allResults)
@@ -254,6 +297,9 @@ func main() {
 			fmt.Println(strings.Repeat("-", 80))
 		}
 	}
+	if degraded {
+		os.Exit(1)
+	}
 }
 
 // truncateString truncates a string to the specified length and adds "..." if necessary
@@ -302,4 +348,4 @@ func normalizeForDedup(s string) string {
 	s = strings.ReplaceAll(s, "-", " ")
 	s = strings.ReplaceAll(s, "  ", " ")
 	return s
-} 
+}

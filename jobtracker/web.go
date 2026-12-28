@@ -18,13 +18,18 @@ import (
 
 // RefreshState tracks when jobs were last manually refreshed
 type RefreshState struct {
-	LastRefresh time.Time `json:"last_refresh"`
+	LastRefresh   time.Time `json:"last_refresh"`
+	LastAttempt   time.Time `json:"last_attempt,omitempty"`
+	Status        string    `json:"status,omitempty"`
+	SourceSummary string    `json:"source_summary,omitempty"`
+	Message       string    `json:"message,omitempty"`
 }
 
 var (
-	refreshMutex    sync.Mutex
-	isRefreshing    bool
-	refreshStateFile string
+	refreshMutex      sync.Mutex
+	isRefreshing      bool
+	refreshStateFile  string
+	lastRefreshResult *RefreshState
 )
 
 func getRefreshStateFile() string {
@@ -74,13 +79,14 @@ func getNextRefreshTime() time.Time {
 
 // Custom search state
 var (
-	searchMutex    sync.Mutex
-	isSearching    bool
-	searchResults  []TaggedJob
-	searchQuery    string
-	searchError    string
-	searchCancel   context.CancelFunc
+	searchMutex     sync.Mutex
+	isSearching     bool
+	searchResults   []TaggedJob
+	searchQuery     string
+	searchError     string
+	searchCancel    context.CancelFunc
 	searchCancelled bool
+	searchSources   map[string]SourceHealth
 )
 
 func startWebServer() {
@@ -123,15 +129,17 @@ func startWebServer() {
 	http.HandleFunc("/api/admin/users", requireAdmin(handleAdminUsers))
 	http.HandleFunc("/api/admin/history", requireAdmin(handleAdminHistory))
 
-	addr := fmt.Sprintf(":%d", config.WebPort)
+	addr := webListenAddress()
 
-	if isAuthEnabled() {
-		log.Printf("Web server listening on http://localhost%s", addr)
+	if mode := authenticationMode(); mode == "setup" || mode == "unavailable" {
+		log.Printf("Tracker access is %s: set WEB_USERNAME/WEB_PASSWORD for first setup or restore damaged users.json; listening at %s", mode, addr)
+	} else if isAuthEnabled() {
+		log.Printf("Web server listening at %s", addr)
 		log.Printf("  Main page: Public (read-only)")
 		log.Printf("  Search/Custom Search: Authenticated users")
 		log.Printf("  Refresh/Admin: Admin users only")
 	} else {
-		log.Printf("Web server listening on http://localhost%s (all features PUBLIC - set WEB_USERNAME/WEB_PASSWORD to create admin)", addr)
+		log.Printf("Web server listening at %s (explicit WEB_OPEN_MODE; all features available without login)", addr)
 	}
 
 	log.Fatal(http.ListenAndServe(addr, nil))
@@ -183,6 +191,7 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 	searchError = ""
 	searchCancel = cancel
 	searchCancelled = false
+	searchSources = make(map[string]SourceHealth)
 	searchMutex.Unlock()
 
 	user := r.Header.Get("X-Auth-User")
@@ -209,25 +218,17 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 				srcCtx, srcCancel := context.WithTimeout(ctx, perSourceTimeout)
 				defer srcCancel()
 
-				jobs, err := runSingleSourceSearch(srcCtx, queryForHistory, config.Pages, source)
-				if err != nil {
-					if ctx.Err() == context.Canceled {
-						return
-					}
-					log.Printf("Custom search source %s error: %v", source, err)
-					return
+				outcome := scanSource(srcCtx, queryForHistory, config.Pages, source)
+				cfg, configErr := LoadConfig()
+				if configErr != nil {
+					cfg = getDefaultConfig()
 				}
-
-				if len(jobs) > 0 {
-					cfg, _ := LoadConfig()
-					tagged := TagJobs(jobs, cfg)
-					searchMutex.Lock()
-					searchResults = append(searchResults, tagged...)
-					searchMutex.Unlock()
-					log.Printf("Custom search source %s returned %d jobs (total so far: %d)", source, len(tagged), len(searchResults))
-				} else {
-					log.Printf("Custom search source %s returned 0 jobs", source)
-				}
+				tagged := TagJobs(outcome.Jobs, cfg)
+				searchMutex.Lock()
+				searchSources[source] = SourceHealth{Status: outcome.Status, LastAttempt: time.Now(), Warnings: outcome.Warnings}
+				searchResults = append(searchResults, tagged...)
+				searchMutex.Unlock()
+				log.Printf("Custom search source %s: %s (%d jobs)", source, outcome.Status, len(tagged))
 			}(src)
 		}
 
@@ -244,6 +245,11 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 
 		searchMutex.Lock()
 		totalResults := len(searchResults)
+		for _, h := range searchSources {
+			if h.Status != "success" && totalResults == 0 {
+				searchError = "Incomplete search: sources failed, were partial, or were canceled; saved jobs unchanged"
+			}
+		}
 		resultsSnapshot := make([]TaggedJob, len(searchResults))
 		copy(resultsSnapshot, searchResults)
 		searchMutex.Unlock()
@@ -301,54 +307,42 @@ func handleSearchStatus(w http.ResponseWriter, r *http.Request) {
 	searchMutex.Lock()
 	searching := isSearching
 	query := searchQuery
-	results := searchResults
+	results := append([]TaggedJob(nil), searchResults...)
+	health := make(map[string]SourceHealth, len(searchSources))
+	for source, state := range searchSources {
+		health[source] = state
+	}
 	errMsg := searchError
 	cancelled := searchCancelled
 	searchMutex.Unlock()
 
-	w.Header().Set("Content-Type", "application/json")
+	status := scanStatus(health, len(results))
 	if searching {
-		partialCount := len(results)
-		msg := fmt.Sprintf("Searching for: %s... (LinkedIn, Greenhouse, Lever running in parallel)", query)
-		resp := map[string]interface{}{
-			"is_searching":  true,
-			"query":         query,
-			"partial_count": partialCount,
-		}
-		if partialCount > 0 {
-			msg = fmt.Sprintf("Searching for: %s... Found %d jobs so far, waiting for more sources...", query, partialCount)
-			resp["partial_results"] = results
-		}
-		resp["message"] = msg
-		json.NewEncoder(w).Encode(resp)
-		return
+		status = "running"
+	} else if cancelled {
+		status = "canceled"
+	} else if errMsg != "" && status == "unknown" {
+		status = "failed"
 	}
-
+	response := map[string]interface{}{
+		"sources": health, "source_summary": sourceSummary(JobStore{Sources: health}),
+		"status": status, "is_searching": searching, "query": query,
+		"results": results, "count": len(results),
+	}
+	if searching {
+		response["partial_count"] = len(results)
+		response["partial_results"] = results
+		response["message"] = fmt.Sprintf("Searching for: %s... Found %d jobs so far, waiting for more sources...", query, len(results))
+	}
 	if cancelled {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"is_searching": false,
-			"cancelled":    true,
-			"query":        query,
-			"message":      "Search was cancelled",
-		})
-		return
+		response["cancelled"] = true
+		response["message"] = "Search was canceled; useful results retained"
 	}
-
 	if errMsg != "" {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"is_searching": false,
-			"query":        query,
-			"error":        errMsg,
-		})
-		return
+		response["error"] = errMsg
 	}
-
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"is_searching": false,
-		"query":        query,
-		"results":      results,
-		"count":        len(results),
-	})
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
 }
 
 func handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -359,11 +353,14 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 // sanitizeConfigForPublic removes sensitive filtering logic from config
 // Only returns display names and structure needed for the frontend
 func sanitizeConfigForPublic(cfg *AppConfig) map[string]interface{} {
+	if cfg == nil {
+		cfg = getDefaultConfig()
+	}
 	sanitized := make(map[string]interface{})
-	
+
 	// Only include filter display information, not the actual keywords/logic
 	filters := make(map[string]interface{})
-	
+
 	if cfg.Filters.Categories != nil {
 		categories := make(map[string]interface{})
 		for id, cat := range cfg.Filters.Categories {
@@ -373,7 +370,7 @@ func sanitizeConfigForPublic(cfg *AppConfig) map[string]interface{} {
 		}
 		filters["Categories"] = categories
 	}
-	
+
 	if cfg.Filters.Levels != nil {
 		levels := make(map[string]interface{})
 		for id, level := range cfg.Filters.Levels {
@@ -383,7 +380,7 @@ func sanitizeConfigForPublic(cfg *AppConfig) map[string]interface{} {
 		}
 		filters["Levels"] = levels
 	}
-	
+
 	if cfg.Filters.Certifications != nil {
 		certs := make(map[string]interface{})
 		for id, cert := range cfg.Filters.Certifications {
@@ -393,18 +390,26 @@ func sanitizeConfigForPublic(cfg *AppConfig) map[string]interface{} {
 		}
 		filters["Certifications"] = certs
 	}
-	
+
 	sanitized["Filters"] = filters
-	
+
 	// Include display settings (safe to expose)
 	sanitized["Display"] = cfg.Display
-	
+
 	return sanitized
 }
 
 func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
-	store := loadJobStore()
-	cfg, _ := LoadConfig()
+	store, err := readJobStore()
+	if err != nil {
+		http.Error(w, "Saved jobs unavailable; restore jobs.json before refreshing", http.StatusServiceUnavailable)
+		return
+	}
+	cfg, err := LoadConfig()
+	if err != nil {
+		http.Error(w, "Configuration invalid; check config.yaml", http.StatusServiceUnavailable)
+		return
+	}
 
 	// Tag all jobs
 	taggedJobs := TagJobs(store.Jobs, cfg)
@@ -413,13 +418,17 @@ func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
 	sanitizedConfig := sanitizeConfigForPublic(cfg)
 
 	response := struct {
-		LastUpdated time.Time              `json:"last_updated"`
-		Jobs        []TaggedJob            `json:"jobs"`
-		Config      map[string]interface{} `json:"config"`
+		LastUpdated   time.Time               `json:"last_updated"`
+		Jobs          []TaggedJob             `json:"jobs"`
+		Config        map[string]interface{}  `json:"config"`
+		Sources       map[string]SourceHealth `json:"sources"`
+		SourceSummary string                  `json:"source_summary"`
 	}{
-		LastUpdated: store.LastUpdated,
-		Jobs:        taggedJobs,
-		Config:      sanitizedConfig,
+		LastUpdated:   store.LastUpdated,
+		Jobs:          taggedJobs,
+		Config:        sanitizedConfig,
+		Sources:       store.Sources,
+		SourceSummary: sourceSummary(store),
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -431,27 +440,37 @@ func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
 func handleRefreshStatus(w http.ResponseWriter, r *http.Request) {
 	refreshMutex.Lock()
 	currentlyRefreshing := isRefreshing
+	state := loadRefreshState()
+	if lastRefreshResult != nil {
+		state = *lastRefreshResult
+	}
 	refreshMutex.Unlock()
 
-	state := loadRefreshState()
 	canRefresh := canRefreshToday()
 	nextRefresh := getNextRefreshTime()
 
 	response := struct {
-		CanRefresh   bool      `json:"can_refresh"`
-		IsRefreshing bool      `json:"is_refreshing"`
-		LastRefresh  time.Time `json:"last_refresh,omitempty"`
-		NextRefresh  time.Time `json:"next_refresh,omitempty"`
-		Message      string    `json:"message"`
+		Status        string    `json:"status"`
+		SourceSummary string    `json:"source_summary"`
+		CanRefresh    bool      `json:"can_refresh"`
+		IsRefreshing  bool      `json:"is_refreshing"`
+		LastRefresh   time.Time `json:"last_refresh,omitempty"`
+		NextRefresh   time.Time `json:"next_refresh,omitempty"`
+		Message       string    `json:"message"`
 	}{
-		CanRefresh:   canRefresh && !currentlyRefreshing,
-		IsRefreshing: currentlyRefreshing,
-		LastRefresh:  state.LastRefresh,
-		NextRefresh:  nextRefresh,
+		Status:        state.Status,
+		SourceSummary: state.SourceSummary,
+		CanRefresh:    canRefresh && !currentlyRefreshing,
+		IsRefreshing:  currentlyRefreshing,
+		LastRefresh:   state.LastRefresh,
+		NextRefresh:   nextRefresh,
 	}
 
 	if currentlyRefreshing {
+		response.Status = "running"
 		response.Message = "A refresh is currently in progress..."
+	} else if state.Message != "" {
+		response.Message = state.Message
 	} else if !canRefresh {
 		response.Message = fmt.Sprintf("Jobs have already been updated today. Next refresh available after midnight.")
 	} else {
@@ -467,109 +486,57 @@ func handleRefresh(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
 	refreshMutex.Lock()
 	if isRefreshing {
 		refreshMutex.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"success": false,
-			"message": "A refresh is already in progress. Please wait.",
-		})
+		jsonError(w, "A refresh is already in progress", http.StatusConflict)
 		return
 	}
-
 	if !canRefreshToday() {
 		refreshMutex.Unlock()
-		state := loadRefreshState()
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusTooManyRequests)
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"success":      false,
-			"message":      "Jobs have already been updated today. Please try again tomorrow.",
-			"last_refresh": state.LastRefresh,
-		})
+		jsonError(w, "Jobs have already been updated today", http.StatusTooManyRequests)
 		return
 	}
-
 	isRefreshing = true
+	lastRefreshResult = nil
 	refreshMutex.Unlock()
-
 	go func() {
-		defer func() {
-			refreshMutex.Lock()
-			isRefreshing = false
-			refreshMutex.Unlock()
-		}()
-
-		log.Println("Manual refresh triggered via web UI")
-
-		const scrapeRuns = 3
-		allJobs := make(map[string]Job)
-
-		for run := 1; run <= scrapeRuns; run++ {
-			log.Printf("  Refresh pass %d/%d...\n", run, scrapeRuns)
-
-			jobs, err := runSalarySleuth(config.Description, config.Pages)
-			if err != nil {
-				log.Printf("  Warning: Pass %d failed: %v\n", run, err)
-				continue
-			}
-
-			for _, job := range jobs {
-				if _, exists := allJobs[job.ID]; !exists {
-					allJobs[job.ID] = job
-				} else {
-					existing := allJobs[job.ID]
-					if job.LevelSalary != "" && existing.LevelSalary == "" {
-						existing.LevelSalary = job.LevelSalary
-						allJobs[job.ID] = existing
-					}
-					if job.SalaryRange != "" && existing.SalaryRange == "" {
-						existing.SalaryRange = job.SalaryRange
-						allJobs[job.ID] = existing
-					}
-				}
-			}
-
-			if run < scrapeRuns {
-				time.Sleep(5 * time.Second)
-			}
-		}
-
-		var jobs []Job
-		for _, job := range allJobs {
-			jobs = append(jobs, job)
-		}
-
-		log.Printf("Refresh found %d total unique jobs\n", len(jobs))
-
-		filteredJobs := filterOffsecJobs(jobs)
-		log.Printf("After filtering: %d OSCP/offsec jobs\n", len(filteredJobs))
-
-		existingStore := loadJobStore()
-		newJobs, updatedStore := processJobs(filteredJobs, existingStore)
-
-		if err := saveJobStore(updatedStore); err != nil {
-			log.Printf("Failed to save job store: %v", err)
-			return
-		}
-
+		defer func() { refreshMutex.Lock(); isRefreshing = false; refreshMutex.Unlock() }()
+		newJobs, store, err := refreshJobs(context.Background())
+		log.Print(sourceSummary(store))
 		if len(newJobs) > 0 {
-			log.Printf("Found %d new jobs, notifying subscribed users...\n", len(newJobs))
 			notifySubscribedUsers("Default OffSec Refresh", newJobs)
 		}
-
-		saveRefreshState(RefreshState{LastRefresh: time.Now()})
-		log.Printf("Manual refresh complete. %d active jobs in store.\n", len(updatedStore.Jobs))
+		completeRefresh(store, err)
 	}()
-
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"message": "Refresh started. This may take a few minutes. The page will update automatically when complete.",
-	})
+	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "message": "Refresh started; source health will show failed or stale sources separately from no jobs."})
+}
+
+func completeRefresh(store JobStore, scanErr error) {
+	state := loadRefreshState()
+	state.LastAttempt = time.Now()
+	state.SourceSummary = sourceSummary(store)
+	state.Status = scanStatus(store.Sources, 0)
+	if scanErr == nil {
+		state.Status = "success"
+		state.LastRefresh = state.LastAttempt
+		state.Message = "Refresh complete; jobs have been updated."
+	} else {
+		log.Print(scanErr)
+		if state.Status == "success" || state.Status == "unknown" {
+			state.Status = "failed"
+		}
+		state.Message = "Refresh " + state.Status + "; saved jobs from incomplete sources were retained."
+	}
+	if err := saveRefreshState(state); err != nil {
+		log.Print(err)
+		state.Status = "failed"
+		state.Message = "Refresh status could not be saved. Check storage before retrying."
+	}
+	refreshMutex.Lock()
+	lastRefreshResult = &state
+	refreshMutex.Unlock()
 }
 
 func generateEntryID() string {
@@ -743,9 +710,9 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if !added {
 			json.NewEncoder(w).Encode(map[string]interface{}{
-				"success":      true,
+				"success":       true,
 				"already_saved": true,
-				"message":      "Job was already saved",
+				"message":       "Job was already saved",
 			})
 		} else {
 			json.NewEncoder(w).Encode(map[string]interface{}{
@@ -800,10 +767,10 @@ func handleAlertsConfig(w http.ResponseWriter, r *http.Request) {
 		cfg := loadUserAlerts(username)
 		safe := map[string]interface{}{
 			"telegram": map[string]interface{}{
-				"enabled":   cfg.Telegram.Enabled,
+				"enabled":    cfg.Telegram.Enabled,
 				"has_token":  cfg.Telegram.BotToken != "",
 				"has_chatid": cfg.Telegram.ChatID != "",
-				"verified":  cfg.Telegram.Verified,
+				"verified":   cfg.Telegram.Verified,
 			},
 			"schedules": cfg.Schedules,
 		}
@@ -1011,13 +978,14 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
 	html := generateInteractiveHTML(taggedJobs, store.LastUpdated, cfg)
+	html = strings.Replace(html, "<body>", "<body>"+sourceNotice(store), 1)
 	w.Write([]byte(html))
 }
 
 func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppConfig) string {
 	// Convert jobs to JSON for JavaScript
 	jobsJSON, _ := json.Marshal(jobs)
-	configJSON, _ := json.Marshal(cfg)
+	configJSON, _ := json.Marshal(sanitizeConfigForPublic(cfg))
 
 	lastUpdatedStr := "Never"
 	if !lastUpdated.IsZero() {
@@ -2646,8 +2614,14 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					if (!data.is_refreshing) {
 						clearInterval(refreshPollingInterval);
 						refreshPollingInterval = null;
-						showToast('success', 'Refresh Complete', 'Jobs have been updated. Reloading page...', 3000);
-						setTimeout(function() { location.reload(); }, 2000);
+						updateSourceHealth(data);
+						var outcome = scanPresentation(data, 'Refresh');
+						showToast(outcome.type, outcome.title, outcome.message, 6000);
+						if (data.status === 'success') {
+							setTimeout(function() { location.reload(); }, 2000);
+						} else {
+							checkRefreshStatus();
+						}
 					}
 				})
 				.catch(function(err) {
@@ -2795,6 +2769,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						var btnText = document.getElementById('custom-search-btn-text');
 						var cancelBtn = document.getElementById('cancel-search-btn');
 						var statusMsg = document.getElementById('search-status-msg');
+						updateSourceHealth(data);
 						var input = document.getElementById('custom-search-input');
 						btn.disabled = true;
 						btn.classList.add('refreshing');
@@ -2822,11 +2797,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						if (!searchPollingInterval) {
 							searchPollingInterval = setInterval(pollSearchStatus, 4000);
 						}
-					} else if (data.results && data.results.length > 0) {
-						showSearchResults(data.results, data.query);
-						var statusMsg = document.getElementById('search-status-msg');
-						statusMsg.style.display = 'block';
-						statusMsg.textContent = 'Found ' + data.results.length + ' jobs for "' + data.query + '"';
+					} else if (data.query) {
+						showSearchCompletion(data, false);
 					}
 				})
 				.catch(function() {});
@@ -2888,19 +2860,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			fetch('/api/search/cancel', { method: 'POST', credentials: 'same-origin' })
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
-					if (data.success) {
-						showToast('info', 'Cancelled', data.message);
-					}
-					if (searchPollingInterval) {
-						clearInterval(searchPollingInterval);
-						searchPollingInterval = null;
-					}
-					resetSearchUI();
-					document.getElementById('search-status-msg').textContent = 'Search cancelled.';
+					document.getElementById('search-status-msg').textContent = data.success ? 'Canceling search; keeping useful results...' : data.message;
+					if (!searchPollingInterval) searchPollingInterval = setInterval(pollSearchStatus, 4000);
+					pollSearchStatus();
 				})
-				.catch(function() {
-					showToast('error', 'Error', 'Failed to cancel search');
-				});
+				.catch(function() { showToast('error', 'Error', 'Failed to cancel search'); });
 		}
 
 		function resetSearchUI() {
@@ -2913,10 +2877,42 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			cancelBtn.classList.add('hidden');
 		}
 
+		function updateSourceHealth(data) {
+			var notice = document.getElementById('source-health');
+			if (notice && data.source_summary) notice.textContent = data.source_summary;
+		}
+
+		function scanPresentation(data, kind) {
+			var status = data.status || 'unknown';
+			var labels = { success: 'Complete', partial: 'Partial', failed: 'Failed', canceled: 'Canceled', unknown: 'Outcome Unavailable' };
+			return {
+				title: kind + ' ' + (labels[status] || 'Incomplete'),
+				type: status === 'success' ? 'success' : (status === 'failed' ? 'error' : 'info'),
+				message: data.message || data.source_summary || 'Coverage could not be confirmed; saved jobs retained.'
+			};
+		}
+
+		function showSearchCompletion(data, notify) {
+			updateSourceHealth(data);
+			var results = data.results || [];
+			var outcome = scanPresentation(data, 'Search');
+			var statusMsg = document.getElementById('search-status-msg');
+			statusMsg.style.display = 'block';
+			statusMsg.textContent = outcome.title + ': ' + results.length + ' jobs for "' + data.query + '". ' + (data.source_summary || data.error || outcome.message);
+			if (results.length > 0) {
+				showSearchResults(results, data.query);
+			} else {
+				var title = data.status === 'success' ? 'No results' : outcome.title;
+				document.getElementById('jobs-container').innerHTML = '<div class="empty-state"><h2>' + escapeHtml(title) + '</h2><p>' + escapeHtml(data.error || outcome.message) + '</p><p>Try another search or return to default jobs.</p></div>';
+			}
+			if (notify) showToast(outcome.type, outcome.title, statusMsg.textContent);
+		}
+
 		function pollSearchStatus() {
 			fetch('/api/search/status', { credentials: 'same-origin' })
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
+					updateSourceHealth(data);
 					var statusMsg = document.getElementById('search-status-msg');
 					if (data.is_searching) {
 						statusMsg.textContent = data.message;
@@ -2924,40 +2920,14 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						if (pc > 0 && pc !== lastPartialCount) {
 							lastPartialCount = pc;
 							var partialResults = data.partial_results || [];
-							if (partialResults.length > 0) {
-								showSearchResults(partialResults, data.query);
-								statusMsg.textContent = 'Found ' + partialResults.length + ' jobs so far for "' + data.query + '". Still searching other sources...';
-							}
+							if (partialResults.length > 0) showSearchResults(partialResults, data.query);
 						}
 						return;
 					}
 					clearInterval(searchPollingInterval);
 					searchPollingInterval = null;
 					resetSearchUI();
-
-					var container = document.getElementById('jobs-container');
-					if (data.cancelled) {
-						statusMsg.textContent = 'Search was cancelled.';
-						container.innerHTML = '<div class="empty-state"><h2>Search Cancelled</h2><p>Click "Back to Default Jobs" to return to the default listings, or start a new search.</p></div>';
-						return;
-					}
-
-					if (data.error) {
-						statusMsg.textContent = data.error;
-						container.innerHTML = '<div class="empty-state"><h2>Search Failed</h2><p>' + escapeHtml(data.error) + '</p><p>Click "Back to Default Jobs" to return to default listings.</p></div>';
-						showToast('error', 'Search Failed', data.error);
-						return;
-					}
-
-					var results = data.results || [];
-					statusMsg.textContent = 'Found ' + results.length + ' jobs for "' + data.query + '"';
-					if (results.length > 0) {
-						showSearchResults(results, data.query);
-						showToast('success', 'Search Complete', 'Found ' + results.length + ' jobs for "' + data.query + '"');
-					} else {
-						container.innerHTML = '<div class="empty-state"><h2>No results for "' + escapeHtml(data.query) + '"</h2><p>Try a different search term. Click "Back to Default Jobs" to return.</p></div>';
-						showToast('info', 'No Results', 'No jobs found for "' + data.query + '"');
-					}
+					showSearchCompletion(data, true);
 				})
 				.catch(function() {});
 		}
@@ -3743,6 +3713,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 	html = strings.Replace(html, "{{LAST_UPDATED}}", lastUpdatedStr, 1)
 	html = strings.Replace(html, "{{ALL_JOBS}}", jobsStr, 1)
 	html = strings.Replace(html, "{{APP_CONFIG}}", configStr, 1)
-	
+
 	return html
 }
