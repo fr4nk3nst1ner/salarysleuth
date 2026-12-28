@@ -462,18 +462,20 @@ var loginPageHTML = `<!DOCTYPE html>
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 	<style>
+		/* Gruvbox dark: https://github.com/morhetz/gruvbox */
 		:root {
-			--bg-primary: #0a0a0f;
-			--bg-secondary: #12121a;
-			--bg-card: #16161f;
-			--accent-primary: #00ff88;
-			--accent-secondary: #00cc6a;
-			--accent-glow: rgba(0, 255, 136, 0.15);
-			--text-primary: #e8e8ed;
-			--text-secondary: #8888a0;
-			--text-muted: #5a5a70;
-			--border-color: #2a2a3a;
-			--danger: #ff4757;
+			color-scheme: dark;
+			--bg-primary: #1d2021;
+			--bg-secondary: #282828;
+			--bg-card: #32302f;
+			--accent-primary: #b8bb26;
+			--accent-secondary: #8ec07c;
+			--accent-glow: rgba(184, 187, 38, 0.15);
+			--text-primary: #ebdbb2;
+			--text-secondary: #bdae93;
+			--text-muted: #a89984;
+			--border-color: #504945;
+			--danger: #fb4934;
 		}
 		* { margin: 0; padding: 0; box-sizing: border-box; }
 		body {
@@ -490,8 +492,8 @@ var loginPageHTML = `<!DOCTYPE html>
 			position: fixed;
 			inset: 0;
 			background:
-				radial-gradient(ellipse at 20% 20%, rgba(0, 255, 136, 0.08) 0%, transparent 50%),
-				radial-gradient(ellipse at 80% 80%, rgba(0, 204, 106, 0.06) 0%, transparent 50%);
+				radial-gradient(ellipse at 20% 20%, rgba(184, 187, 38, 0.08) 0%, transparent 50%),
+				radial-gradient(ellipse at 80% 80%, rgba(142, 192, 124, 0.06) 0%, transparent 50%);
 			pointer-events: none;
 			z-index: -1;
 		}
@@ -559,7 +561,7 @@ var loginPageHTML = `<!DOCTYPE html>
 			font-size: 0.85rem;
 			margin-bottom: 1rem;
 			padding: 0.6rem 0.8rem;
-			background: rgba(255, 71, 87, 0.1);
+			background: rgba(251, 73, 52, 0.1);
 			border-radius: 6px;
 			display: none;
 		}
@@ -618,7 +620,7 @@ var loginPageHTML = `<!DOCTYPE html>
 		<div id="register-section" class="login-card" style="display:none;margin-top:1rem">
 			<h2>Register</h2>
 			<div id="reg-error" class="form-error"></div>
-			<div id="reg-success" class="form-error" style="color:var(--accent-primary);background:rgba(0,255,136,0.1)"></div>
+			<div id="reg-success" class="form-error" style="color:var(--accent-primary);background:rgba(184, 187, 38,0.1)"></div>
 			<form onsubmit="return doRegister(event)">
 				<div class="form-group">
 					<label for="reg-token">Registration Token</label>
