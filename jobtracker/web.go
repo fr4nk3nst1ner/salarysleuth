@@ -2602,6 +2602,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		var lastPartialCount = 0;
 		var searchPollingInterval = null;
 		var activeSearchRunID = null;
+		var latestSearchRunID = null; // Kept when a newer search fails to start.
 		var searchRequestSequence = 0;
 
 		function checkAuth() {
@@ -2689,8 +2690,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
 					if (sequence !== searchRequestSequence) return;
-					activeSearchRunID = data.run_id || null;
+					activeSearchRunID = latestSearchRunID = data.run_id || null;
 					if (data.is_searching) {
+						rememberClosedSearch(null); // It is open again.
 						var btn = document.getElementById('custom-search-btn');
 						var btnText = document.getElementById('custom-search-btn-text');
 						var cancelBtn = document.getElementById('cancel-search-btn');
@@ -2769,9 +2771,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			})
 			.then(function(res) { return res.json().then(function(d) { return { status: res.status, data: d }; }); })
 			.then(function(result) {
-				if (sequence !== searchRequestSequence) return;
+				if (sequence !== searchRequestSequence) {
+					if (!viewingSearchResults) rememberClosedSearch(result.data.run_id); // Closed while starting.
+					return;
+				}
 				if (result.data.success && result.data.run_id) {
-					activeSearchRunID = result.data.run_id;
+					activeSearchRunID = latestSearchRunID = result.data.run_id;
 					if (!searchPollingInterval) {
 						searchPollingInterval = setInterval(pollSearchStatus, 4000);
 					}
@@ -2813,7 +2818,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		// Remember a closed search, so reloading doesn't bring its results back.
 		function rememberClosedSearch(runID) {
-			try { if (runID) localStorage.setItem('closedSearch', runID); } catch (err) {}
+			try { localStorage.setItem('closedSearch', runID || ''); } catch (err) {}
 		}
 		function wasSearchClosed(runID) {
 			try { return !!runID && localStorage.getItem('closedSearch') === runID; } catch (err) { return false; }
@@ -2845,7 +2850,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			statusMsg.textContent = outcome.title + ': ' + results.length + ' jobs for "' + data.query + '". ' + (data.source_summary || data.error || outcome.message);
 			if (results.length > 0) {
 				showSearchResults(results, data.query);
-			} else if (notify) { // Otherwise leave the default jobs in place.
+			} else if (!notify) {
+				rememberClosedSearch(data.run_id); // Leave the default jobs in place and say this once.
+			} else {
 				var title = data.status === 'success' ? 'No results' : outcome.title;
 				document.getElementById('jobs-container').innerHTML = '<div class="empty-state"><h2>' + escapeHtml(title) + '</h2><p>' + escapeHtml(data.error || outcome.message) + '</p><p>Try another search or return to default jobs.</p></div>';
 			}
@@ -2868,7 +2875,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					if (data.run_id !== runID) return;
 					var statusMsg = document.getElementById('search-status-msg');
 					if (data.is_searching) {
-						statusMsg.textContent = data.message;
+						var failed = Object.keys(data.sources || {}).filter(function(name) { return data.sources[name].status !== 'success'; });
+						statusMsg.textContent = data.message + failed.map(function(name) { return ' ' + name + ': ' + data.sources[name].status + '.'; }).join('');
 						var pc = data.partial_count || 0;
 						if (pc > 0 && pc !== lastPartialCount) {
 							lastPartialCount = pc;
@@ -2897,7 +2905,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function closeSearchResults() {
-			rememberClosedSearch(activeSearchRunID);
+			rememberClosedSearch(latestSearchRunID);
 			searchRequestSequence++;
 			activeSearchRunID = null;
 			if (searchPollingInterval) { clearInterval(searchPollingInterval); searchPollingInterval = null; }
