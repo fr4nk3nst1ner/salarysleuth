@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -246,7 +247,11 @@ func executeCustomSearch(run *searchRun) {
 	if len(results) > 0 {
 		file = saveSearchResults(run.id, results)
 	}
-	addHistoryEntry(run.owner, SearchHistoryEntry{ID: run.id, Timestamp: time.Now(), Type: "custom_search", Query: run.query, ResultCount: len(results), ResultsFile: file})
+	entry := SearchHistoryEntry{ID: run.id, Timestamp: time.Now(), Type: "custom_search", Query: run.query, ResultCount: len(results), ResultsFile: file}
+	if err := addHistoryEntry(run.owner, entry); err != nil {
+		log.Printf("Search finished but was not added to history: %v", err)
+		deleteSearchResults(file)
+	}
 }
 
 func searchOwner(w http.ResponseWriter, r *http.Request) string {

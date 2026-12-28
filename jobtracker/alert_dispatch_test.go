@@ -111,9 +111,9 @@ func TestAlertSafetyFailedAtomicSaveKeepsOriginalAndReportsFailure(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldRename, oldHTTP := alertRename, telegramHTTPClient
-	defer func() { alertRename = oldRename; telegramHTTPClient = oldHTTP }()
-	alertRename = func(string, string) error { return errors.New("synthetic rename failure") }
+	oldRename, oldHTTP := storeRename, telegramHTTPClient
+	defer func() { storeRename = oldRename; telegramHTTPClient = oldHTTP }()
+	storeRename = func(string, string) error { return errors.New("synthetic rename failure") }
 	telegramHTTPClient = &http.Client{Transport: notificationTransport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`)), Header: make(http.Header)}, nil
 	})}
@@ -126,7 +126,7 @@ func TestAlertSafetyFailedAtomicSaveKeepsOriginalAndReportsFailure(t *testing.T)
 		if string(got) != string(before) {
 			t.Fatal("failed save changed original")
 		}
-		leftovers, _ := filepath.Glob(filepath.Join(alertsDir(), ".alerts-*"))
+		leftovers, _ := filepath.Glob(filepath.Join(alertsDir(), ".store-*"))
 		if len(leftovers) > 0 {
 			t.Fatal("temporary secret file retained")
 		}
@@ -206,9 +206,9 @@ func TestAlertSafetyOnlyRelevantSavedEditsStopRemainingBatches(t *testing.T) {
 		{"unrelated schedule deleted", deleteSchedule("two"), 200, 3},
 		{"own schedule deleted", deleteSchedule("one"), 200, 1},
 		{"failed save", func() int {
-			old := alertRename
-			defer func() { alertRename = old }()
-			alertRename = func(string, string) error { return errors.New("synthetic rename failure") }
+			old := storeRename
+			defer func() { storeRename = old }()
+			storeRename = func(string, string) error { return errors.New("synthetic rename failure") }
 			return searchRequest(handleAlertsConfig, "POST", "/synthetic", "alice", `{"enabled":false}`).Code
 		}, 500, 3},
 	}

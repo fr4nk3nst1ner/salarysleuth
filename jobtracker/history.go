@@ -51,11 +51,6 @@ func searchResultsDir() string {
 	return filepath.Join(config.DataDir, "search_results")
 }
 
-func ensureHistoryDir() {
-	os.MkdirAll(historyDir(), 0700)
-	os.MkdirAll(searchResultsDir(), 0700)
-}
-
 func saveSearchResults(entryID string, results interface{}) string {
 	filename := entryID + ".json"
 	fp := filepath.Join(searchResultsDir(), filename)
@@ -64,7 +59,7 @@ func saveSearchResults(entryID string, results interface{}) string {
 		log.Printf("Failed to marshal search results: %v", err)
 		return ""
 	}
-	if err := os.WriteFile(fp, data, 0600); err != nil {
+	if err := writeStore(fp, data); err != nil {
 		log.Printf("Failed to save search results: %v", err)
 		return ""
 	}
@@ -77,6 +72,9 @@ func loadSearchResults(filename string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !json.Valid(data) {
+		return nil, errStoreDamaged
+	}
 	return json.RawMessage(data), nil
 }
 
@@ -88,125 +86,129 @@ func deleteSearchResults(filename string) {
 	os.Remove(fp)
 }
 
-func loadUserHistory(username string) *UserHistory {
-	historyMu.RLock()
-	defer historyMu.RUnlock()
-	return loadUserHistoryUnsafe(username)
-}
-
-func loadUserHistoryUnsafe(username string) *UserHistory {
-	data, err := os.ReadFile(userHistoryFile(username))
-	if err != nil {
-		return &UserHistory{Username: username, Entries: []SearchHistoryEntry{}}
+func readHistoryUnsafe(username string) (*UserHistory, error) {
+	hist := UserHistory{}
+	if _, err := readStore(userHistoryFile(username), "entries", &hist); err != nil {
+		return nil, err
 	}
-	var hist UserHistory
-	if err := json.Unmarshal(data, &hist); err != nil {
-		return &UserHistory{Username: username, Entries: []SearchHistoryEntry{}}
-	}
+	hist.Username = username
 	if hist.Entries == nil {
 		hist.Entries = []SearchHistoryEntry{}
 	}
-	return &hist
+	return &hist, nil
 }
 
 func saveUserHistoryUnsafe(hist *UserHistory) error {
-	ensureHistoryDir()
 	data, err := json.MarshalIndent(hist, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(userHistoryFile(hist.Username), data, 0600)
+	return writeStore(userHistoryFile(hist.Username), data)
 }
 
-func addHistoryEntry(username string, entry SearchHistoryEntry) {
+func splitExpired(entries []SearchHistoryEntry) (current, expired []SearchHistoryEntry) {
+	cutoff := time.Now().AddDate(0, 0, -historyRetentionDays)
+	current = make([]SearchHistoryEntry, 0, len(entries))
+	for _, e := range entries {
+		if e.Timestamp.After(cutoff) {
+			current = append(current, e)
+		} else {
+			expired = append(expired, e)
+		}
+	}
+	return current, expired
+}
+
+// replaceHistoryUnsafe saves the kept entries first. Stored results are deleted
+// only once nothing refers to them, so a failed save loses nothing.
+func replaceHistoryUnsafe(username string, keep, drop []SearchHistoryEntry) error {
+	if err := saveUserHistoryUnsafe(&UserHistory{Username: username, Entries: keep}); err != nil {
+		return err
+	}
+	for _, e := range drop {
+		deleteSearchResults(e.ResultsFile)
+	}
+	return nil
+}
+
+func addHistoryEntry(username string, entry SearchHistoryEntry) error {
 	historyMu.Lock()
 	defer historyMu.Unlock()
-
-	hist := loadUserHistoryUnsafe(username)
-	hist.Entries = append(hist.Entries, entry)
-
-	cutoff := time.Now().AddDate(0, 0, -historyRetentionDays)
-	pruned := make([]SearchHistoryEntry, 0, len(hist.Entries))
-	for _, e := range hist.Entries {
-		if e.Timestamp.After(cutoff) {
-			pruned = append(pruned, e)
-		} else {
-			deleteSearchResults(e.ResultsFile)
-		}
+	hist, err := readHistoryUnsafe(username)
+	if err != nil {
+		return err
 	}
-	hist.Entries = pruned
-
-	if err := saveUserHistoryUnsafe(hist); err != nil {
-		log.Printf("Failed to save history for %s: %v", username, err)
-	}
+	keep, drop := splitExpired(append(hist.Entries, entry))
+	return replaceHistoryUnsafe(username, keep, drop)
 }
 
-func getUserHistory(username string) []SearchHistoryEntry {
-	hist := loadUserHistory(username)
+// readHistory returns unexpired entries, newest first.
+func readHistory(username string) ([]SearchHistoryEntry, error) {
+	historyMu.RLock()
+	defer historyMu.RUnlock()
+	return currentHistoryUnsafe(username)
+}
 
-	cutoff := time.Now().AddDate(0, 0, -historyRetentionDays)
-	valid := make([]SearchHistoryEntry, 0, len(hist.Entries))
-	for _, e := range hist.Entries {
-		if e.Timestamp.After(cutoff) {
-			valid = append(valid, e)
-		}
+func currentHistoryUnsafe(username string) ([]SearchHistoryEntry, error) {
+	hist, err := readHistoryUnsafe(username)
+	if err != nil {
+		return nil, err
 	}
-
-	// Return newest first
+	valid, _ := splitExpired(hist.Entries)
 	for i, j := 0, len(valid)-1; i < j; i, j = i+1, j-1 {
 		valid[i], valid[j] = valid[j], valid[i]
 	}
-	return valid
+	return valid, nil
 }
 
 func clearUserHistory(username string) error {
 	historyMu.Lock()
 	defer historyMu.Unlock()
-	existing := loadUserHistoryUnsafe(username)
-	for _, e := range existing.Entries {
-		deleteSearchResults(e.ResultsFile)
+	hist, err := readHistoryUnsafe(username)
+	if err != nil {
+		return err
 	}
-	hist := &UserHistory{Username: username, Entries: []SearchHistoryEntry{}}
-	return saveUserHistoryUnsafe(hist)
+	return replaceHistoryUnsafe(username, []SearchHistoryEntry{}, hist.Entries)
 }
 
-// getAllUsersHistory returns history for every user (admin-only)
-func getAllUsersHistory() map[string][]SearchHistoryEntry {
+func historyUsersUnsafe() ([]string, error) {
+	entries, err := os.ReadDir(historyDir())
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var users []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() && len(name) >= 6 && filepath.Ext(name) == ".json" {
+			users = append(users, name[:len(name)-5])
+		}
+	}
+	return users, nil
+}
+
+// readAllHistory returns history for every user (admin-only). A user whose file
+// can't be read maps to nil, so one bad file neither hides nor blocks the others.
+func readAllHistory() (map[string][]SearchHistoryEntry, error) {
 	historyMu.RLock()
 	defer historyMu.RUnlock()
-
-	result := make(map[string][]SearchHistoryEntry)
-	entries, err := os.ReadDir(historyDir())
+	users, err := historyUsersUnsafe()
 	if err != nil {
-		return result
+		return nil, err
 	}
-
-	cutoff := time.Now().AddDate(0, 0, -historyRetentionDays)
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		if len(name) < 6 || name[len(name)-5:] != ".json" {
-			continue
-		}
-		username := name[:len(name)-5]
-		hist := loadUserHistoryUnsafe(username)
-		valid := make([]SearchHistoryEntry, 0, len(hist.Entries))
-		for _, e := range hist.Entries {
-			if e.Timestamp.After(cutoff) {
-				valid = append(valid, e)
-			}
-		}
-		// Newest first
-		for i, j := 0, len(valid)-1; i < j; i, j = i+1, j-1 {
-			valid[i], valid[j] = valid[j], valid[i]
-		}
-		if len(valid) > 0 {
+	result := make(map[string][]SearchHistoryEntry)
+	for _, username := range users {
+		valid, err := currentHistoryUnsafe(username)
+		if err != nil {
+			log.Printf("Storage error (search history): %v", err)
+			result[username] = nil
+		} else if len(valid) > 0 {
 			result[username] = valid
 		}
 	}
-	return result
+	return result, nil
 }
 
 // runHistoryCleanup periodically prunes old entries
@@ -222,32 +224,23 @@ func runHistoryCleanup() {
 func pruneAllHistory() {
 	historyMu.Lock()
 	defer historyMu.Unlock()
-
-	entries, err := os.ReadDir(historyDir())
+	users, err := historyUsersUnsafe()
 	if err != nil {
+		log.Printf("History cleanup skipped: %v", err)
 		return
 	}
-
-	cutoff := time.Now().AddDate(0, 0, -historyRetentionDays)
-	for _, entry := range entries {
-		if entry.IsDir() {
+	for _, username := range users {
+		hist, err := readHistoryUnsafe(username)
+		if err != nil {
+			log.Printf("History cleanup skipped a file and left it unchanged: %v", err)
 			continue
 		}
-		name := entry.Name()
-		if len(name) < 6 || name[len(name)-5:] != ".json" {
+		keep, drop := splitExpired(hist.Entries)
+		if len(drop) == 0 {
 			continue
 		}
-		username := name[:len(name)-5]
-		hist := loadUserHistoryUnsafe(username)
-		pruned := make([]SearchHistoryEntry, 0, len(hist.Entries))
-		for _, e := range hist.Entries {
-			if e.Timestamp.After(cutoff) {
-				pruned = append(pruned, e)
-			} else {
-				deleteSearchResults(e.ResultsFile)
-			}
+		if err := replaceHistoryUnsafe(username, keep, drop); err != nil {
+			log.Printf("History cleanup failed for %s: %v", username, err)
 		}
-		hist.Entries = pruned
-		saveUserHistoryUnsafe(hist)
 	}
 }

@@ -55,7 +55,7 @@ func saveRefreshState(state RefreshState) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(getRefreshStateFile(), data, 0644)
+	return writeStore(getRefreshStateFile(), data)
 }
 
 func canRefreshToday() bool {
@@ -81,8 +81,6 @@ func getNextRefreshTime() time.Time {
 func startWebServer() {
 	seedAdminUser()
 	startSessionCleanup()
-	ensureHistoryDir()
-	ensureSavedJobsDir()
 	ensureAlertsDir()
 	runHistoryCleanup()
 	startScheduler()
@@ -339,7 +337,11 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		entries := getUserHistory(username)
+		entries, err := readHistory(username)
+		if err != nil {
+			storeError(w, "search history", err)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"username": username,
@@ -374,7 +376,10 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer userStoreMu.RUnlock()
-		addHistoryEntry(username, entry)
+		if err := addHistoryEntry(username, entry); err != nil {
+			storeError(w, "search history", err)
+			return
+		}
 
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -398,7 +403,7 @@ func handleClearHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	defer userStoreMu.RUnlock()
 	if err := clearUserHistory(username); err != nil {
-		jsonError(w, "Failed to clear history", http.StatusInternalServerError)
+		storeError(w, "search history", err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -420,7 +425,11 @@ func handleHistoryResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entries := getUserHistory(username)
+	entries, err := readHistory(username)
+	if err != nil {
+		storeError(w, "search history", err)
+		return
+	}
 	var found *SearchHistoryEntry
 	for i := range entries {
 		if entries[i].ID == entryID {
@@ -438,8 +447,12 @@ func handleHistoryResults(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data, err := loadSearchResults(found.ResultsFile)
+	if os.IsNotExist(err) {
+		jsonError(w, "Stored results not found; they may have expired", http.StatusNotFound)
+		return
+	}
 	if err != nil {
-		jsonError(w, "Results file not found", http.StatusNotFound)
+		storeError(w, "stored results", err)
 		return
 	}
 
@@ -461,7 +474,11 @@ func handleAdminHistory(w http.ResponseWriter, r *http.Request) {
 	// Allow admin to query a specific user's history via ?user=username
 	targetUser := r.URL.Query().Get("user")
 	if targetUser != "" {
-		entries := getUserHistory(targetUser)
+		entries, err := readHistory(targetUser)
+		if err != nil {
+			storeError(w, "search history", err)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"username": targetUser,
@@ -471,7 +488,11 @@ func handleAdminHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	allHistory := getAllUsersHistory()
+	allHistory, err := readAllHistory()
+	if err != nil {
+		storeError(w, "search history", err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(allHistory)
 }
@@ -481,7 +502,11 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		jobs := getUserSavedJobsList(username)
+		jobs, err := readSavedJobs(username)
+		if err != nil {
+			storeError(w, "saved jobs", err)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"jobs":  jobs,
@@ -505,7 +530,7 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 		defer userStoreMu.RUnlock()
 		added, err := addSavedJob(username, req)
 		if err != nil {
-			jsonError(w, "Failed to save job", http.StatusInternalServerError)
+			storeError(w, "saved jobs", err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -534,7 +559,11 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer userStoreMu.RUnlock()
-		removed := removeSavedJob(username, req.JobID)
+		removed, err := removeSavedJob(username, req.JobID)
+		if err != nil {
+			storeError(w, "saved jobs", err)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if removed {
 			json.NewEncoder(w).Encode(map[string]interface{}{
@@ -555,10 +584,14 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 
 func handleSavedJobIDs(w http.ResponseWriter, r *http.Request) {
 	username := r.Header.Get("X-Auth-User")
-	ids := getUserSavedJobIDs(username)
-	idList := make([]string, 0, len(ids))
-	for id := range ids {
-		idList = append(idList, id)
+	jobs, err := readSavedJobs(username)
+	if err != nil {
+		storeError(w, "saved jobs", err)
+		return
+	}
+	idList := make([]string, 0, len(jobs))
+	for _, job := range jobs {
+		idList = append(idList, job.JobID)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(idList)
@@ -2898,7 +2931,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		function loadSavedJobIDs() {
 			fetch('/api/saved/ids', { credentials: 'same-origin' })
-				.then(function(res) { return res.json(); })
+				.then(alertReply)
 				.then(function(ids) {
 					savedJobIDs = {};
 					(ids || []).forEach(function(id) { savedJobIDs[id] = true; });
@@ -2906,7 +2939,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						applyFilters();
 					}
 				})
-				.catch(function() {});
+				.catch(function(err) { alertFailed('Saved jobs unavailable', err); });
 		}
 
 		function toggleSaveJob(btn) {
@@ -2920,15 +2953,15 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({ job_id: jobId })
 				})
-				.then(function(res) { return res.json(); })
+				.then(alertReply)
 				.then(function(data) {
-					if (data.success) {
-						delete savedJobIDs[jobId];
-						btn.classList.remove('saved');
-						btn.innerHTML = '&#9734; Save';
-						showToast('info', 'Removed', 'Job removed from saved list');
-					}
-				});
+					if (!data.success) throw new Error(data.message);
+					delete savedJobIDs[jobId];
+					btn.classList.remove('saved');
+					btn.innerHTML = '&#9734; Save';
+					showToast('info', 'Removed', 'Job removed from saved list');
+				})
+				.catch(function(err) { alertFailed('Job not removed', err); });
 			} else {
 				var payload = {
 					job_id: jobId,
@@ -2945,15 +2978,14 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify(payload)
 				})
-				.then(function(res) { return res.json(); })
+				.then(alertReply)
 				.then(function(data) {
-					if (data.success) {
-						savedJobIDs[jobId] = true;
-						btn.classList.add('saved');
-						btn.innerHTML = '&#9733; Saved';
-						showToast('success', 'Saved', 'Job added to your saved list');
-					}
-				});
+					savedJobIDs[jobId] = true;
+					btn.classList.add('saved');
+					btn.innerHTML = '&#9733; Saved';
+					showToast('success', 'Saved', 'Job added to your saved list');
+				})
+				.catch(function(err) { alertFailed('Job not saved', err); });
 			}
 		}
 
@@ -2969,13 +3001,14 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		function loadSavedJobsList() {
 			fetch('/api/saved', { credentials: 'same-origin' })
-				.then(function(res) { return res.json(); })
+				.then(alertReply)
 				.then(function(data) {
 					renderSavedJobsList(data.jobs || []);
 					document.getElementById('saved-jobs-count').textContent = (data.count || 0) + ' saved';
 				})
-				.catch(function() {
-					document.getElementById('saved-jobs-list').innerHTML = '<div class="history-empty">Failed to load saved jobs</div>';
+				.catch(function(err) {
+					document.getElementById('saved-jobs-count').textContent = '';
+					showLoadFailure('saved-jobs-list', err);
 				});
 		}
 
@@ -3019,19 +3052,19 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ job_id: jobId })
 			})
-			.then(function(res) { return res.json(); })
+			.then(alertReply)
 			.then(function(data) {
-				if (data.success) {
-					delete savedJobIDs[jobId];
-					loadSavedJobsList();
-					var cardBtn = document.getElementById('save-btn-' + jobId);
-					if (cardBtn) {
-						cardBtn.classList.remove('saved');
-						cardBtn.innerHTML = '&#9734; Save';
-					}
-					showToast('info', 'Removed', 'Job removed from saved list');
+				if (!data.success) throw new Error(data.message);
+				delete savedJobIDs[jobId];
+				loadSavedJobsList();
+				var cardBtn = document.getElementById('save-btn-' + jobId);
+				if (cardBtn) {
+					cardBtn.classList.remove('saved');
+					cardBtn.innerHTML = '&#9734; Save';
 				}
-			});
+				showToast('info', 'Removed', 'Job removed from saved list');
+			})
+			.catch(function(err) { alertFailed('Job not removed', err); });
 		}
 
 		// --- Admin Panel ---
@@ -3077,11 +3110,13 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		function loadAdminData() {
 			fetch('/api/admin/tokens', { credentials: 'same-origin' })
-				.then(function(res) { return res.json(); })
-				.then(function(tokens) { renderTokens(tokens || []); });
+				.then(alertReply)
+				.then(function(tokens) { renderTokens(tokens || []); })
+				.catch(function(err) { showLoadFailure('tokens-list', err); });
 			fetch('/api/admin/users', { credentials: 'same-origin' })
-				.then(function(res) { return res.json(); })
-				.then(function(users) { renderUsers(users || []); });
+				.then(alertReply)
+				.then(function(users) { renderUsers(users || []); })
+				.catch(function(err) { showLoadFailure('users-list', err); });
 		}
 
 		function renderTokens(tokens) {
@@ -3123,7 +3158,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			if (!confirm('Delete this registration token?')) return;
 			fetch('/api/admin/tokens', { method: 'DELETE', credentials: 'same-origin',
 				headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token })
-			}).then(function(res) { return res.json(); }).then(function() { showToast('success', 'Deleted', 'Token removed'); loadAdminData(); });
+			}).then(alertReply).then(function() { showToast('success', 'Deleted', 'Token removed'); loadAdminData(); })
+			.catch(function(err) { alertFailed('Token not deleted', err); });
 		}
 
 		function deleteUser(username) {
@@ -3139,6 +3175,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		// --- Search History ---
 
 		var lastSavedFilterKey = '';
+
+		var historyFailureShown = false;
 
 		function saveFilterHistory(resultCount) {
 			if (!isAuthenticated) return;
@@ -3167,7 +3205,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					filters: filters,
 					result_count: resultCount
 				})
-			}).catch(function() {});
+			}).then(alertReply).catch(function(err) {
+				// Filters change often, so say this once per visit.
+				if (historyFailureShown) return;
+				historyFailureShown = true;
+				alertFailed('Search history not saved', err);
+			});
 		}
 
 		function saveCustomSearchHistory(query, resultCount) {
@@ -3206,23 +3249,23 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		function loadHistory() {
 			fetch('/api/history', { credentials: 'same-origin' })
-				.then(function(res) { return res.json(); })
+				.then(alertReply)
 				.then(function(data) {
 					renderHistory(data.entries || [], 'history-list', false);
 				})
-				.catch(function() {
-					document.getElementById('history-list').innerHTML = '<div class="history-empty">Failed to load history</div>';
+				.catch(function(err) {
+					showLoadFailure('history-list', err);
 				});
 		}
 
 		function loadAdminHistoryData() {
 			fetch('/api/admin/history', { credentials: 'same-origin' })
-				.then(function(res) { return res.json(); })
+				.then(alertReply)
 				.then(function(data) {
 					renderAdminHistory(data);
 				})
-				.catch(function() {
-					document.getElementById('admin-history-list').innerHTML = '<div class="history-empty">Failed to load history</div>';
+				.catch(function(err) {
+					showLoadFailure('admin-history-list', err);
 				});
 		}
 
@@ -3250,6 +3293,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var html = '';
 			Object.keys(allHistory).sort().forEach(function(username) {
 				var entries = allHistory[username];
+				if (!entries) {
+					html += '<div class="admin-history-user">' + escapeHtml(username) + '</div><div class="history-empty">This history file is damaged or unreadable. It was left unchanged.</div>';
+					return;
+				}
 				html += '<div class="admin-history-user">' + escapeHtml(username) + ' (' + entries.length + ' entries)</div>';
 				entries.forEach(function(entry) {
 					html += renderHistoryEntry(entry, false);
@@ -3347,25 +3394,18 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				method: 'POST',
 				credentials: 'same-origin'
 			})
-			.then(function(res) { return res.json(); })
+			.then(alertReply)
 			.then(function(data) {
-				if (data.success) {
-					document.getElementById('history-list').innerHTML = '<div class="history-empty">No search history yet. Your searches will appear here.</div>';
-					showToast('success', 'History Cleared', 'Your search history has been cleared');
-				}
+				document.getElementById('history-list').innerHTML = '<div class="history-empty">No search history yet. Your searches will appear here.</div>';
+				showToast('success', 'History Cleared', 'Your search history has been cleared');
 			})
-			.catch(function() {
-				showToast('error', 'Error', 'Failed to clear history');
-			});
+			.catch(function(err) { alertFailed('History not cleared', err); });
 		}
 
 		function loadHistoryResults(entryId, query) {
 			showToast('info', 'Loading', 'Loading results for "' + query + '"...');
 			fetch('/api/history/results/' + entryId, { credentials: 'same-origin' })
-				.then(function(res) {
-					if (!res.ok) throw new Error('not found');
-					return res.json();
-				})
+				.then(alertReply)
 				.then(function(data) {
 					var results = data.results || [];
 					if (results.length === 0) {
@@ -3379,9 +3419,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					showSearchResults(results, query);
 					showToast('success', 'Loaded', 'Showing ' + results.length + ' results for "' + query + '"');
 				})
-				.catch(function() {
-					showToast('error', 'Error', 'Failed to load results. They may have expired.');
-				});
+				.catch(function(err) { alertFailed('Results not loaded', err); });
 		}
 
 		// --- Alerts & Schedules ---
@@ -3489,6 +3527,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				if (!res.ok || (data && data.error)) { throw new Error((data && data.error) || 'Request failed'); }
 				return data;
 			});
+		}
+
+		function showLoadFailure(id, err) {
+			document.getElementById(id).innerHTML = '<div class="history-empty">' + escapeHtml((err && err.message) || 'Failed to load') + '</div>';
 		}
 
 		function alertFailed(title, err) {
