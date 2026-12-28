@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,15 +24,16 @@ const (
 
 // LeverJob represents a job posting from Lever's public API
 type LeverJob struct {
-	ID               string `json:"id"`
-	Text             string `json:"text"` // Job title
-	HostedURL        string `json:"hostedUrl"`
-	ApplyURL         string `json:"applyUrl"`
-	DescriptionPlain string `json:"descriptionPlain"`
-	Description      string `json:"description"` // HTML description
-	Additional       string `json:"additional"`
-	AdditionalPlain  string `json:"additionalPlain"`
-	Categories       struct {
+	optionalFieldsInvalid bool
+	ID                    string `json:"id"`
+	Text                  string `json:"text"` // Job title
+	HostedURL             string `json:"hostedUrl"`
+	ApplyURL              string `json:"applyUrl"`
+	DescriptionPlain      string `json:"descriptionPlain"`
+	Description           string `json:"description"` // HTML description
+	Additional            string `json:"additional"`
+	AdditionalPlain       string `json:"additionalPlain"`
+	Categories            struct {
 		Commitment string `json:"commitment"`
 		Department string `json:"department"`
 		Location   string `json:"location"`
@@ -42,10 +44,10 @@ type LeverJob struct {
 		Content string `json:"content"`
 	} `json:"lists"`
 	SalaryRange *struct {
-		Min      int    `json:"min"`
-		Max      int    `json:"max"`
-		Currency string `json:"currency"`
-		Interval string `json:"interval"`
+		Min      float64 `json:"min"`
+		Max      float64 `json:"max"`
+		Currency string  `json:"currency"`
+		Interval string  `json:"interval"`
 	} `json:"salaryRange"`
 	WorkplaceType string `json:"workplaceType"`
 	CreatedAt     int64  `json:"createdAt"`
@@ -56,10 +58,8 @@ var leverCompanies = []string{
 	// Security-focused companies
 	"sophos",
 	"sysdig",
-	"secureframe",
 	"upguard",
 	"anomali",
-	"threatconnect",
 	"zimperium",
 	"coalfire",
 	"stackhawk",
@@ -67,7 +67,6 @@ var leverCompanies = []string{
 	"palantir",
 	"spotify",
 	"veeva",
-	"plaid",
 	"zoox",
 	"coupa",
 	"jumpcloud",
@@ -79,13 +78,20 @@ var leverCompanies = []string{
 	"greenlight",
 	"mindtickle",
 	"highspot",
-	"color",
 	"kabam",
 }
 
+var removedLeverBoards = []string{"secureframe", "threatconnect", "plaid", "color"}
+
 // ScrapeLever scrapes job listings from Lever's public API
 func ScrapeLever(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
-	httpClient := sourceClient(proxyURL)
+	httpClient, clientErr := sourceClient(proxyURL)
+	if clientErr != nil {
+		return nil, clientErr
+	}
+	for _, board := range removedLeverBoards {
+		progress.Warnings = append(progress.Warnings, models.SourceWarning{Code: "board_removed", Board: board, Company: formatLeverCompanyName(board)})
+	}
 	var results []models.SalaryInfo
 	completed, failed, missing, attempted := 0, 0, 0, 0
 
@@ -238,7 +244,7 @@ func fetchLeverJobs(httpClient *http.Client, company string, debug bool) ([]Leve
 		return nil, fmt.Errorf("company board not found or inactive")
 	}
 
-	var jobs []LeverJob
+	var jobs []json.RawMessage
 	if err := json.Unmarshal(body, &jobs); err != nil {
 		return nil, fmt.Errorf("failed to parse JSON response: %v", err)
 	}
@@ -247,10 +253,24 @@ func fetchLeverJobs(httpClient *http.Client, company string, debug bool) ([]Leve
 		return nil, fmt.Errorf("missing postings array in source response")
 	}
 	valid := make([]LeverJob, 0, len(jobs))
-	for _, job := range jobs {
-		if strings.TrimSpace(job.ID) != "" && strings.TrimSpace(job.Text) != "" && strings.TrimSpace(job.HostedURL) != "" {
-			valid = append(valid, job)
+	for _, raw := range jobs {
+		// Required identity is strict, independently of optional API fields.
+		var identity struct {
+			ID        string `json:"id"`
+			Text      string `json:"text"`
+			HostedURL string `json:"hostedUrl"`
 		}
+		if err := json.Unmarshal(raw, &identity); err != nil || strings.TrimSpace(identity.ID) == "" || strings.TrimSpace(identity.Text) == "" || strings.TrimSpace(identity.HostedURL) == "" {
+			continue
+		}
+		var job LeverJob
+		if err := json.Unmarshal(raw, &job); err != nil {
+			// Keep readable text for matching, but never infer salary from a
+			// posting with malformed optional data. Restore verified identity.
+			job.ID, job.Text, job.HostedURL = identity.ID, identity.Text, identity.HostedURL
+			job.optionalFieldsInvalid = true
+		}
+		valid = append(valid, job)
 	}
 	if len(valid) != len(jobs) {
 		return valid, &models.CoverageError{Completed: len(valid), Failed: len(jobs) - len(valid)}
@@ -260,13 +280,20 @@ func fetchLeverJobs(httpClient *http.Client, company string, debug bool) ([]Leve
 
 // extractLeverSalary extracts salary information from a Lever job posting
 func extractLeverSalary(job LeverJob, debug bool) string {
+	if job.optionalFieldsInvalid {
+		return "Not Available"
+	}
 	// First, check the structured salary range field
 	if job.SalaryRange != nil && job.SalaryRange.Max > 0 {
 		min := job.SalaryRange.Min
 		max := job.SalaryRange.Max
-		currency := job.SalaryRange.Currency
+		currency := strings.ToUpper(strings.TrimSpace(job.SalaryRange.Currency))
 		if currency == "" {
 			currency = "USD"
+		}
+		prefix := currency + " "
+		if currency == "USD" {
+			prefix = "$"
 		}
 		interval := job.SalaryRange.Interval
 		if interval == "" {
@@ -275,9 +302,9 @@ func extractLeverSalary(job LeverJob, debug bool) string {
 
 		// Format salary range
 		if min > 0 && min != max {
-			return fmt.Sprintf("$%s - $%s/%s", formatNumber(min), formatNumber(max), interval)
+			return fmt.Sprintf("%s%s - %s%s/%s", prefix, formatNumber(min), prefix, formatNumber(max), interval)
 		}
-		return fmt.Sprintf("$%s/%s", formatNumber(max), interval)
+		return fmt.Sprintf("%s%s/%s", prefix, formatNumber(max), interval)
 	}
 
 	// If no structured salary, search in the text content
@@ -296,15 +323,25 @@ func extractLeverSalary(job LeverJob, debug bool) string {
 	return "Not Available"
 }
 
-// formatNumber formats an integer with comma separators
-func formatNumber(n int) string {
-	str := fmt.Sprintf("%d", n)
+// formatNumber preserves fractional amounts and whole-dollar comma formatting.
+func formatNumber(n float64) string {
+	parts := strings.SplitN(strconv.FormatFloat(n, 'f', -1, 64), ".", 2)
+	str := parts[0]
 	result := ""
+	if strings.HasPrefix(str, "-") {
+		result, str = "-", str[1:]
+	}
 	for i, c := range str {
 		if i > 0 && (len(str)-i)%3 == 0 {
 			result += ","
 		}
 		result += string(c)
+	}
+	if len(parts) == 2 {
+		result += "." + parts[1]
+		if len(parts[1]) == 1 {
+			result += "0"
+		}
 	}
 	return result
 }

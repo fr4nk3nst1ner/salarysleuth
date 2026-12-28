@@ -1,336 +1,187 @@
 # OffSec Jobs Tracker
 
-Automated offensive security job tracker that scrapes LinkedIn, Greenhouse, and Lever for offensive security positions, filters them based on your criteria, sends Telegram notifications for new jobs, and hosts an interactive web dashboard.
+The tracker keeps job snapshots, personal searches, saved jobs, history and
+optional Telegram schedules. Build and upgrade its CLI and tracker together.
 
-## 🚀 Quick Start
+## Native setup
 
-### Phase 1 safety setup and upgrade
-
-Build and deploy the CLI and tracker **together**. The tracker now requests the
-CLI's version 1 `-json` stream; an older CLI is reported as a failed source and
-cannot erase saved jobs. From the repository root:
+Install Go 1.24.1 or newer and Bash (checked with Go 1.27.5). From a fresh clone:
 
 ```bash
-go build -o salarysleuth ./cmd/salarysleuth
-cd jobtracker
-go build -o jobtracker .
+cd salarysleuth/jobtracker
+cp .env.example .env
+chmod 600 .env
 ```
 
-Before upgrading, back up the entire data directory, including `users.json`,
-`jobs.json`, invitations, saved jobs, histories and alert settings. Existing
-`jobs.json` files load without migration; source-health metadata is added on the
-next refresh. Unknown/legacy-source jobs are retained conservatively.
+Edit `.env`: choose `WEB_USERNAME` and a new `WEB_PASSWORD` of at least eight
+characters. Keep quoted values quoted, for example
+`SCRAPE_DESCRIPTION="Offensive Security"`. This is a trusted shell environment
+file; the native runner sources it and Compose reads it. Keep it private.
 
-Existing accounts keep their passwords and cookie-based login. For a new install,
-set both `WEB_USERNAME` and `WEB_PASSWORD` at first startup to create the initial
-admin. Without them, protected endpoints return setup guidance rather than granting
-anonymous admin access. Missing/empty account storage is setup mode; unreadable,
-invalid or inconsistent account storage is unavailable. Restore a damaged
-`users.json` from backup rather than deleting it to disable login. Runtime storage
-damage also denies existing sessions. Environment bootstrap never overwrites a
-damaged account store. Restrict access to the data directory and keep backups.
-
-For deliberate local use without accounts, set `WEB_OPEN_MODE=true`; this applies
-only while no accounts exist. Open and setup modes bind `127.0.0.1` by default.
-`WEB_BIND_HOST` explicitly selects another host; authenticated installations retain
-the existing all-interface default. Use authenticated mode behind HTTPS for remote
-access. These settings must be present in the tracker process environment (Compose
-loads `.env`; export them when running the binary directly).
-
-Public pages and the jobs API use the same allowlisted display configuration;
-Telegram tokens/chat IDs and private YAML fields are not serialized into either.
-
-Every source now reports `success`, `partial`, `failed` or `canceled`. A complete
-successful source may retire its missing listings; partial/failed/canceled or
-unattempted sources keep their last-good listings, while newly observed partial
-jobs are retained. The dashboard and API show stale/failed sources separately from
-an ordinary no-match result. Search and refresh completion messages explicitly label
-partial, failed and canceled outcomes; useful search results stay visible. Refresh
-outcomes are retained in the existing `last_refresh.json` state file, including
-failed attempts that do not consume the daily cooldown. Unreadable posting records
-are incomplete coverage, even when other records on that page or board are readable.
-Only HTTP 404 from a Greenhouse/Lever **board-list** request is a missing-board
-configuration warning, named separately in CLI output, the result stream and
-dashboard/API source health. A 404 is not proof that the company's jobs closed:
-the tracker keeps that company's old jobs (matching the scraper's company display
-name, case/whitespace insensitive). Jobs lacking company identity are also kept
-when a board is missing. Other companies' closed jobs can still be retired. These
-warnings alone do not make the source partial or cause CLI/cron failure.
-
-As a service-change safeguard, **more than 50% of attempted boards returning 404**
-makes coverage incomplete; all-404 is failure, while some readable boards produce
-partial status. The denominator excludes boards skipped by an explicit company
-filter. Exactly half, and the reported 18-of-45 case, remain usable if all other
-requests succeed. Timeouts, 429, other non-200 responses, blocking and unreadable
-payloads remain failures. This threshold is a conservative heuristic, not live
-service validation. Missing-board warnings are unioned across refresh passes, so a
-later pass cannot accidentally grant retirement for an earlier missing board.
-The hardcoded company lists remain unchanged; pruning/updating them is later work.
-
-Three-pass default refresh remains conservative: any
-incomplete pass preserves that source's old listings. Failed refreshes can be retried
-the same day. Cron exits nonzero for incomplete scans; its logging pipeline retains
-that status. Scheduled scans preserve partial results and record incomplete outcomes
-instead of announcing a healthy empty search. No real notifications are needed for
-these checks; use synthetic fixtures or the test suite.
-
-The snapshot is replaced atomically. Invalid/unreadable saved-job storage rejects a
-refresh rather than overwriting it. This is an additive JSON change, not a database
-migration or a fix for concurrent writers in different processes. Continue running
-one default writer; broader persistence and per-user search isolation are later work.
-
-### View the Dashboard
-Visit: http://YOURIP:9090/
-
-### Run Scraper Manually
 ```bash
-cd /home/jstines/salarysleuth/jobtracker
+./run-tracker.sh --web-only
+```
+
+Open **http://127.0.0.1:9090/** and sign in. This starts no scrape. The runner
+loads the environment, builds both binaries with vendored dependencies every
+time (using Go's cache), sets the CLI path, and starts the tracker from the right
+directory. It works from another working directory too. `--port N` overrides
+`WEB_PORT`; the script's default is 9090. The bare tracker binary's default is
+8080, and it reads account settings from its process environment.
+
+Run a default scrape separately when ready:
+
+```bash
 ./run-scraper.sh
+# Optional command overrides:
+./run-scraper.sh --pages 2 --description "Application Security"
 ```
 
-### Check Scraper Logs
+This contacts the configured sources and may notify subscribed users. Logs go
+to `jobtracker/logs/scraper_*.log`; incomplete scans exit nonzero through the
+logging pipeline. Manage log retention according to your needs.
+`run-tracker.sh --web` scrapes once, then starts the web server if it succeeds.
+
+## Accounts and access
+
+The first startup creates the admin only when both bootstrap variables are set.
+Existing `users.json` accounts keep their passwords; changing the environment
+does not replace them. After bootstrap, remove the password from the environment
+file and restart. Admins can create invitation tokens in the Admin panel. A
+rejected registration leaves its invitation available.
+
+Without accounts/credentials the app stays in setup mode. Invalid/unreadable
+account storage denies access: restore it from backup. Do not delete
+`users.json` to bypass authentication. Explicit `WEB_OPEN_MODE=true` enables
+local no-login management only while no accounts exist.
+
+Setup/open modes bind loopback unless `WEB_BIND_HOST` overrides it.
+Authenticated native installs otherwise bind all interfaces; set
+`WEB_BIND_HOST=127.0.0.1` for local access. For remote use, keep login enabled
+and put the app behind HTTPS. The supplied Compose file publishes only host
+loopback. Health checks report liveness, not authentication or fresh jobs.
+
+Deleting an account removes its alert settings/schedules, invalidates sessions
+and cancels its custom searches. Work already issued may finish before deletion
+acknowledges; later notification batches and stale writes are rejected. An
+already-running scheduled scraper can finish without restoring the deleted
+account's alerts. Existing history/saved files keep their existing retention;
+deleting an account is not a full personal-data erasure operation.
+
+## Configuration and storage
+
+| Setting | Native runner | Supplied Docker/Compose |
+| --- | --- | --- |
+| Accounts/environment | `jobtracker/.env` | `jobtracker/.env` passed to both services |
+| Filter configuration | `jobtracker/config.yaml` | `/app/config.yaml`, copied into image and mounted read-only from that file |
+| Data | `jobtracker/data`, or absolute `DATA_DIR` | `/app/data`, bind-mounted from `jobtracker/data` |
+| CLI binary | repository `salarysleuth` | `/app/salarysleuth` |
+| Tracker binary | `jobtracker/jobtracker` | `/app/jobtracker` |
+| Port | script `WEB_PORT` / `--port`, default 9090 | 9090; host loopback only |
+
+When running the binary directly, export settings yourself, set `DATA_DIR` and
+`SALARYSLEUTH_BIN` explicitly, and run from `jobtracker/` to select its YAML.
+Other legacy YAML lookup locations are the data directory's parent,
+`/app/salarysleuth/jobtracker/config.yaml`, then `/app/config.yaml`.
+Restart after editing YAML: it is cached.
+
+YAML category/exclusion keywords, experience levels and certification labels
+control filtering/tagging. Experience uses executive, management, senior, mid,
+junior precedence; other configured level IDs follow alphabetically. Legacy
+`scraper` and some `display` YAML entries do not override runtime flags or the
+dashboard's initial controls. Use `SCRAPE_PAGES`, `SCRAPE_DESCRIPTION` or script
+flags for scans, and the dashboard controls for the displayed jobs.
+
+Keep the **whole** data directory together: `jobs.json`, `users.json`,
+`tokens.json`, `saved_jobs/`, `history/`, `search_results/`, `alerts/`,
+`last_refresh.json` and any per-user UI state. These include private account and
+Telegram settings. Restrict filesystem/backup access. Existing JSON formats load
+without migration. History/results keep their existing 30-day cleanup policy.
+
+## Searches and source health
+
+Custom search status/results/cancellation belong to the signed-in user and a
+run ID. A replacement cancels only that user's older run; late results cannot
+replace the newer one. Limits are two in-flight runs per user (including canceled
+cleanup) and three total, with a five-minute timeout. Finished runs are retained
+in memory for up to 30 minutes, capped at 100; history is stored separately.
+No-login mode has one shared anonymous owner.
+
+Partial/failed/canceled scans retain useful results and saved jobs. Only final
+successful coverage can retire covered listings. HTTP 404 board warnings and
+removed-board exclusions retain their companies' saved jobs; the dashboard
+distinguishes those from an ordinary no-match result. More than half of attempted
+live boards missing makes coverage incomplete. See [company maintenance](../docs/company-boards.md).
+Failed refreshes do not consume the daily successful-refresh cooldown.
+
+## Docker
+
+Docker Engine/Desktop and Compose v2 are required. From `jobtracker/`, prepare
+`.env` as above, then:
+
 ```bash
-ls -lt /home/jstines/salarysleuth/jobtracker/logs/
-tail -f /home/jstines/salarysleuth/jobtracker/logs/scraper_*.log
-```
-
-## ⚙️ Configuration
-
-### Environment Variables (.env)
-Edit `/home/jstines/salarysleuth/jobtracker/.env`:
-```bash
-# Telegram Bot Configuration
-TELEGRAM_BOT_TOKEN=your_bot_token
-TELEGRAM_CHAT_ID=your_chat_id
-
-# Scraper Settings
-SCRAPE_PAGES=20  # Number of pages to scrape per source
-SCRAPE_DESCRIPTION=Offensive Security  # Job search query
-
-# Timezone
-TZ=America/Chicago
-```
-
-### Job Filtering (config.yaml)
-Edit `/home/jstines/salarysleuth/jobtracker/config.yaml` to customize:
-- **Categories**: offensive_security, penetration_testing, red_team, appsec, etc.
-- **Levels**: executive, management, senior, mid, junior
-- **Certifications**: OSCP, OSCE, CISSP, CEH
-- **Exclude Rules**: Filter out defensive roles, SWE positions, compliance jobs, etc.
-
-## 📅 Automated Schedule
-
-**Weekly Scraper**: Every Monday at 9:00 AM
-- Runs natively on the host (not in Docker for network reliability)
-- Processes and filters jobs
-- Sends Telegram notifications for new jobs
-- Updates the web dashboard
-
-### Manage Cron Job
-```bash
-# View current schedule
-crontab -l
-
-# Edit schedule
-crontab -e
-
-# Reinstall cron job (if needed)
-/home/jstines/salarysleuth/jobtracker/install-weekly-cron.sh
-```
-
-## 🐳 Docker Management
-
-### Web Server Commands
-```bash
-cd /home/jstines/salarysleuth/jobtracker
-
-# Start web server
-docker compose up -d
-
-# Stop web server
-docker compose down
-
-# View logs
+docker compose config --quiet
+docker compose up -d --build web
 docker compose logs -f web
-
-# Restart web server
-docker compose restart web
-
-# Rebuild after code changes
-docker compose down
-docker compose build
-docker compose up -d
+# Optional one-off scrape, after the image is built:
+docker compose run --rm --no-deps scraper scrape
 ```
 
-### Container Info
-- **Container Name**: offsec-jobs-web
-- **Port**: 9090
-- **Network**: Host mode (accessible at http://YOURIP:9090/)
-- **Data Directory**: `/home/jstines/salarysleuth/jobtracker/data` (shared with host)
+The scraper service is in a maintenance profile, so ordinary `up` starts only
+web; targeting it with `run` selects it explicitly. Both use the same built
+image, data and configuration. The image default is web, and it also supports
+`scrape` and `scrape-and-web`. Rebuild with `up -d --build web` after source
+changes; `restart` alone keeps the old binary. Do not run overlapping default
+writers against this JSON storage.
 
-## 📊 Architecture
+Docker was unavailable during this change: image build, Compose runtime,
+container health check and container trust-store behavior have not been run.
+The files and native/script paths were checked separately.
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    HOST SYSTEM                              │
-│                                                             │
-│  ┌─────────────────────────────────────────────┐            │
-│  │  CRON (Weekly - Mondays 9 AM)              │            │
-│  │  └─> run-scraper.sh                         │            │
-│  │       ├─> Build salarysleuth (if needed)    │            │
-│  │       ├─> go run jobtracker -scrape         │            │
-│  │       │    ├─> Run salarysleuth scraper     │            │
-│  │       │    ├─> Filter jobs (config.yaml)    │            │
-│  │       │    ├─> Send Telegram notifications  │            │
-│  │       │    └─> Save to data/jobs.json       │            │
-│  │       └─> Log to logs/scraper_*.log         │            │
-│  └─────────────────────────────────────────────┘            │
-│                          │                                   │
-│                          ▼                                   │
-│              ┌────────────────────┐                          │
-│              │  data/jobs.json    │◄─────────┐              │
-│              └────────────────────┘          │              │
-│                          │                   │              │
-│  ┌───────────────────────▼───────────────────┴──────┐       │
-│  │         DOCKER CONTAINER                         │       │
-│  │  ┌────────────────────────────────────────────┐  │       │
-│  │  │  Web Server (Go - port 9090)              │  │       │
-│  │  │  ├─> Read data/jobs.json                  │  │       │
-│  │  │  ├─> Apply filters from config.yaml       │  │       │
-│  │  │  └─> Serve interactive dashboard          │  │       │
-│  │  └────────────────────────────────────────────┘  │       │
-│  └──────────────────────────────────────────────────┘       │
-│                          │                                   │
-└──────────────────────────┼───────────────────────────────────┘
-                           ▼
-                   ┌──────────────┐
-                   │   Browser    │
-                   │  Port 9090   │
-                   └──────────────┘
-```
+## Scheduling
 
-## 🎯 Features
+Choose **one** default writer: host native cron, host Docker cron, or manual
+scrapes. Do not install both cron variants. Preview before installing:
 
-### Web Dashboard
-- **Interactive Filters**: Category, Experience Level, Certification, Remote Only
-- **Sorting Options**: Newest, Highest/Lowest Salary, Company A-Z
-- **Job Cards**: Display company, title, location, tags, salary info, and apply links
-- **Salary Data**: Shows Levels.fyi averages and posted salary ranges
-- **Real-time**: Auto-refreshes every 5 minutes
-
-### Job Filtering
-- **Inclusion Rules**: Categories, levels, certifications, remote
-- **Exclusion Rules**: Defensive roles, non-security positions, compliance
-- **Configurable**: Edit `config.yaml` for easy customization
-
-### Telegram Notifications
-- **New Job Alerts**: Notified when new offensive security jobs are found
-- **Rate Limited**: 1 message per second to avoid API throttling
-- **Rich Info**: Company, title, location, salary (if available)
-
-## 🔧 Troubleshooting
-
-### Scraper Issues
 ```bash
-# Test scraper manually with 1 page
-export SCRAPE_PAGES=1
-/home/jstines/salarysleuth/jobtracker/run-scraper.sh
+# Native: Monday 09:00 in host cron timezone
+./install-weekly-cron.sh --dry-run
+./install-weekly-cron.sh
 
-# Check latest log
-tail -f /home/jstines/salarysleuth/jobtracker/logs/scraper_*.log
+# Alternative Docker path: Sunday 09:00, preserving its previous default
+./install-cron.sh --dry-run
+./install-cron.sh
 ```
 
-### Web Server Issues
-```bash
-# Check if web server is running
-docker ps | grep offsec
+Use `CRON_SCHEDULE="0 18 * * 3"` before either installer to choose another
+schedule. The installer replaces this checkout's marked entry and preserves
+unrelated entries. View/remove it with `crontab -l` / `crontab -e`. Native
+cron records the Go executable path and rebuilds both modules; Docker cron uses
+the last image you built. Cron timezone is controlled by the host, independently
+of the app's `TZ`.
 
-# View web server logs
-docker logs offsec-jobs-web
+For personal in-app schedules, keep the web process running. Sign in, configure
+and verify Telegram in Alerts, then add up to ten schedules. Editing an existing
+schedule works at the limit. These schedules use the web process timezone and
+run while that process is alive. Telegram is optional for viewing/searching;
+configure credentials through the account's Alerts panel for personal delivery.
 
-# Test API
-curl http://YOURIP:9090/api/jobs | jq '.jobs | length'
+## Backup and upgrade
 
-# Test health endpoint
-curl http://YOURIP:9090/health
-```
+1. Stop the web process and disable cron/timers; let in-flight writes finish.
+   For Compose use `docker compose stop web`.
+2. Copy/archive the entire data directory, `config.yaml` and private `.env` to a
+   restricted backup outside the checkout. Preserve permissions. Do not back up
+   only `jobs.json`.
+3. Update to the chosen revision. Native: restart through `run-tracker.sh` to
+   rebuild both binaries. Docker: `docker compose up -d --build web`.
+4. Sign in, check existing saved jobs/history and source health, then re-enable
+   the single selected default schedule. Restore the whole stopped data snapshot
+   if rollback is needed; never mix account/settings files from different backups.
 
-### Data Issues
-```bash
-# Check data file
-cat /home/jstines/salarysleuth/jobtracker/data/jobs.json | jq '.jobs | length'
+The CLI and tracker use the same version 1 result stream. Upgrade them together:
+older CLI output or unknown warning codes are treated as incomplete, preserving
+jobs. Release tagging/publishing behavior is unchanged. See [PR checks](../docs/checks.md).
 
-# Backup data
-cp /home/jstines/salarysleuth/jobtracker/data/jobs.json ~/jobs_backup_$(date +%Y%m%d).json
-
-# Clear data (start fresh)
-echo '{"jobs":[]}' > /home/jstines/salarysleuth/jobtracker/data/jobs.json
-```
-
-## 📝 Files & Directories
-
-```
-/home/jstines/salarysleuth/
-├── jobtracker/
-│   ├── .env                      # Environment variables (secrets)
-│   ├── config.yaml               # Job filtering configuration
-│   ├── run-scraper.sh            # Main scraper script (native)
-│   ├── install-weekly-cron.sh    # Cron job installer
-│   ├── docker-compose.yml        # Docker config (web only)
-│   ├── Dockerfile                # Docker image definition
-│   ├── main.go                   # Jobtracker application
-│   ├── web.go                    # Web server
-│   ├── data/
-│   │   └── jobs.json             # Job database
-│   └── logs/
-│       └── scraper_*.log         # Scraper logs (kept 30 days)
-├── cmd/salarysleuth/main.go      # SalarySleuth scraper
-└── salarysleuth                  # Compiled scraper binary
-```
-
-## 🎓 Usage Examples
-
-### Change Scraper Schedule
-```bash
-crontab -e
-# Change from Monday 9 AM to Wednesday 6 PM:
-# 0 18 * * 3 /home/jstines/salarysleuth/jobtracker/run-scraper.sh
-```
-
-### Add More Job Categories
-Edit `config.yaml`:
-```yaml
-filters:
-  categories:
-    threat_hunting:
-      keywords: ["threat hunt", "threat hunter", "threat hunting"]
-      display_name: "Threat Hunting"
-```
-
-### Exclude More Job Types
-Edit `config.yaml`:
-```yaml
-filters:
-  exclude:
-    sales_roles:
-      keywords: ["sales engineer", "account executive", "business development"]
-```
-
-### Change Telegram Notifications
-Edit `.env`:
-```bash
-# Disable notifications
-TELEGRAM_BOT_TOKEN=""
-TELEGRAM_CHAT_ID=""
-```
-
-## 📈 Current Status
-
-- **Total Jobs**: 86 offensive security positions
-- **Last Updated**: January 21, 2026 at 4:22 PM
-- **Next Scheduled Run**: Next Monday at 9:00 AM
-- **Web Dashboard**: http://YOURIP:9090/
-
----
-
-**Powered by [SalarySleuth](https://github.com/fr4nk3nst1ner/salarysleuth)**
+HTTPS requests verify certificates; no skip-verification fallback exists.
+See [connection setup](../readme.md#connections) for explicit proxies and trusted CAs.

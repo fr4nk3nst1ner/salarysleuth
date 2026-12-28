@@ -39,7 +39,7 @@ func getLinkedInHeaders(referer string) http.Header {
 	// Common mobile headers
 	headers.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 	headers.Set("Accept-Language", "en-US,en;q=0.9")
-	headers.Set("Accept-Encoding", "gzip, deflate, br")
+	headers.Set("Accept-Encoding", "gzip")
 	headers.Set("Connection", "keep-alive")
 	headers.Set("Upgrade-Insecure-Requests", "1")
 	headers.Set("Sec-Fetch-Site", "same-origin")
@@ -65,7 +65,10 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 		return nil, fmt.Errorf("failed to create cookie jar: %v", err)
 	}
 
-	httpClient := sourceClient(proxyURL)
+	httpClient, clientErr := sourceClient(proxyURL)
+	if clientErr != nil {
+		return nil, clientErr
+	}
 	httpClient.Jar = jar
 
 	var results []models.SalaryInfo

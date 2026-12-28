@@ -10,26 +10,26 @@ import (
 )
 
 func TestPhase1SearchStatusPreservesIncompleteResults(t *testing.T) {
-	searchMutex.Lock()
-	oldResults, oldSources, oldQuery := searchResults, searchSources, searchQuery
-	oldSearching, oldCancelled, oldError := isSearching, searchCancelled, searchError
-	searchMutex.Unlock()
-	t.Cleanup(func() {
-		searchMutex.Lock()
-		searchResults, searchSources, searchQuery = oldResults, oldSources, oldQuery
-		isSearching, searchCancelled, searchError = oldSearching, oldCancelled, oldError
-		searchMutex.Unlock()
-	})
+	phase1Data(t)
+	if err := saveUsersUnsafe(&UserStoreData{Users: map[string]User{"synthetic": {Username: "synthetic", Role: "user", PasswordHash: "synthetic-unused"}}}); err != nil {
+		t.Fatal(err)
+	}
+	previous := searches
+	searches = newSearchRegistry()
+	t.Cleanup(func() { searches = previous })
 	for _, status := range []string{"partial", "canceled"} {
 		t.Run(status, func(t *testing.T) {
-			searchMutex.Lock()
-			searchQuery, isSearching, searchError = "synthetic", false, ""
-			searchCancelled = status == "canceled"
-			searchSources = map[string]SourceHealth{"linkedin": {Status: "success"}, "lever": {Status: "failed"}}
-			searchResults = []TaggedJob{{Job: Job{ID: "useful", Title: "Security Engineer"}}}
-			searchMutex.Unlock()
-			response := httptest.NewRecorder()
-			handleSearchStatus(response, httptest.NewRequest("GET", "/api/search/status", nil))
+			run, err := searches.start("synthetic", "synthetic")
+			if err != nil {
+				t.Fatal(err)
+			}
+			searches.addSource(run.id, sourceOutcome{Source: "linkedin", Status: "success"}, []TaggedJob{{Job: Job{ID: "useful", Title: "Security Engineer"}}})
+			searches.addSource(run.id, sourceOutcome{Source: "lever", Status: "failed"}, nil)
+			if status == "canceled" {
+				searches.cancelRun("synthetic", run.id)
+			}
+			searches.finish(run.id)
+			response := searchRequest(handleSearchStatus, "GET", "/api/search/status", "synthetic", "")
 			var data struct {
 				Status  string      `json:"status"`
 				Results []TaggedJob `json:"results"`
@@ -52,6 +52,16 @@ func TestPhase1ClientPolling(t *testing.T) {
 	}
 	if output, err := exec.Command(node, "testdata/status-ui.cjs").CombinedOutput(); err != nil {
 		t.Fatalf("dashboard regression: %v\n%s", err, output)
+	}
+}
+
+func TestPhase2ClientSafety(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node is needed to execute shipped dashboard safety regression")
+	}
+	if output, err := exec.Command(node, "testdata/safety-ui.cjs").CombinedOutput(); err != nil {
+		t.Fatalf("dashboard safety: %v\n%s", err, output)
 	}
 }
 

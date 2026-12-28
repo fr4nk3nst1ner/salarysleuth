@@ -3,9 +3,38 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
+
+func TestPhase2RemovedBoardRetainsSavedJobs(t *testing.T) {
+	phase1Data(t)
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SALARYSLEUTH_BIN", executable)
+	t.Setenv("PHASE1_FAKE_SCRAPER", "removed")
+	outcome := scanSource(context.Background(), "synthetic", 1, "greenhouse")
+	if outcome.Status != "success" || len(outcome.Warnings) != 1 {
+		t.Fatalf("removed-board protocol rejected: %+v", outcome)
+	}
+	before := JobStore{Jobs: []Job{{ID: "removed", Source: "greenhouse", Company: "Notion"}, {ID: "closed", Source: "greenhouse", Company: "Live Company"}}}
+	_, after := mergeSourceResults(before, []sourceOutcome{outcome})
+	retained := false
+	for _, job := range after.Jobs {
+		if job.ID == "removed" {
+			retained = true
+		}
+		if job.ID == "closed" {
+			t.Fatal("covered company did not retire")
+		}
+	}
+	if !retained || !strings.Contains(sourceSummary(after), "no longer tracked: notion") {
+		t.Fatal("removed coverage hidden or saved jobs erased")
+	}
+}
 
 func TestPhase1MissingBoardRetainsItsJobsAndAllowsOtherRetirement(t *testing.T) {
 	before := JobStore{Jobs: []Job{

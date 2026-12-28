@@ -77,18 +77,6 @@ func getNextRefreshTime() time.Time {
 	return time.Date(nextDay.Year(), nextDay.Month(), nextDay.Day(), 0, 0, 0, 0, state.LastRefresh.Location())
 }
 
-// Custom search state
-var (
-	searchMutex     sync.Mutex
-	isSearching     bool
-	searchResults   []TaggedJob
-	searchQuery     string
-	searchError     string
-	searchCancel    context.CancelFunc
-	searchCancelled bool
-	searchSources   map[string]SourceHealth
-)
-
 func startWebServer() {
 	seedAdminUser()
 	startSessionCleanup()
@@ -143,206 +131,6 @@ func startWebServer() {
 	}
 
 	log.Fatal(http.ListenAndServe(addr, nil))
-}
-
-func cancelCurrentSearch() {
-	if searchCancel != nil {
-		searchCancel()
-		searchCancel = nil
-	}
-}
-
-func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req struct {
-		Query string `json:"query"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, "Invalid request", http.StatusBadRequest)
-		return
-	}
-	req.Query = strings.TrimSpace(req.Query)
-	if req.Query == "" || len(req.Query) < 3 {
-		jsonError(w, "Search query must be at least 3 characters", http.StatusBadRequest)
-		return
-	}
-	if len(req.Query) > 100 {
-		jsonError(w, "Search query too long", http.StatusBadRequest)
-		return
-	}
-
-	searchMutex.Lock()
-	if isSearching {
-		log.Printf("Cancelling previous search %q to start new search %q", searchQuery, req.Query)
-		cancelCurrentSearch()
-		// Wait briefly for the goroutine to clean up
-		searchMutex.Unlock()
-		time.Sleep(500 * time.Millisecond)
-		searchMutex.Lock()
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	isSearching = true
-	searchQuery = req.Query
-	searchResults = nil
-	searchError = ""
-	searchCancel = cancel
-	searchCancelled = false
-	searchSources = make(map[string]SourceHealth)
-	searchMutex.Unlock()
-
-	user := r.Header.Get("X-Auth-User")
-	queryForHistory := req.Query
-	go func() {
-		defer func() {
-			searchMutex.Lock()
-			isSearching = false
-			searchCancel = nil
-			cancel()
-			searchMutex.Unlock()
-		}()
-
-		log.Printf("Custom search started by %s: %q (sources run in parallel, 3 min per source)", user, queryForHistory)
-
-		sources := []string{"linkedin", "greenhouse", "lever"}
-		perSourceTimeout := 3 * time.Minute
-		var wg sync.WaitGroup
-
-		for _, src := range sources {
-			wg.Add(1)
-			go func(source string) {
-				defer wg.Done()
-				srcCtx, srcCancel := context.WithTimeout(ctx, perSourceTimeout)
-				defer srcCancel()
-
-				outcome := scanSource(srcCtx, queryForHistory, config.Pages, source)
-				cfg, configErr := LoadConfig()
-				if configErr != nil {
-					cfg = getDefaultConfig()
-				}
-				tagged := TagJobs(outcome.Jobs, cfg)
-				searchMutex.Lock()
-				searchSources[source] = SourceHealth{Status: outcome.Status, LastAttempt: time.Now(), Warnings: outcome.Warnings}
-				searchResults = append(searchResults, tagged...)
-				searchMutex.Unlock()
-				log.Printf("Custom search source %s: %s (%d jobs)", source, outcome.Status, len(tagged))
-			}(src)
-		}
-
-		wg.Wait()
-
-		if ctx.Err() == context.Canceled {
-			log.Printf("Custom search cancelled: %q", queryForHistory)
-			searchMutex.Lock()
-			searchCancelled = true
-			searchError = "Search was cancelled"
-			searchMutex.Unlock()
-			return
-		}
-
-		searchMutex.Lock()
-		totalResults := len(searchResults)
-		for _, h := range searchSources {
-			if h.Status != "success" && totalResults == 0 {
-				searchError = "Incomplete search: sources failed, were partial, or were canceled; saved jobs unchanged"
-			}
-		}
-		resultsSnapshot := make([]TaggedJob, len(searchResults))
-		copy(resultsSnapshot, searchResults)
-		searchMutex.Unlock()
-
-		entryID := generateEntryID()
-		resultsFile := ""
-		if totalResults > 0 {
-			resultsFile = saveSearchResults(entryID, resultsSnapshot)
-		}
-		addHistoryEntry(user, SearchHistoryEntry{
-			ID: entryID, Timestamp: time.Now(),
-			Type: "custom_search", Query: queryForHistory,
-			ResultCount: totalResults, ResultsFile: resultsFile,
-		})
-
-		log.Printf("Custom search complete: %q found %d total jobs", queryForHistory, totalResults)
-	}()
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"message": "Search started for: " + req.Query,
-	})
-}
-
-func handleCancelSearch(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	searchMutex.Lock()
-	if !isSearching {
-		searchMutex.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"success": false,
-			"message": "No search is currently running",
-		})
-		return
-	}
-	q := searchQuery
-	cancelCurrentSearch()
-	searchMutex.Unlock()
-
-	log.Printf("Search cancelled via API: %q", q)
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"message": "Search for \"" + q + "\" has been cancelled",
-	})
-}
-
-func handleSearchStatus(w http.ResponseWriter, r *http.Request) {
-	searchMutex.Lock()
-	searching := isSearching
-	query := searchQuery
-	results := append([]TaggedJob(nil), searchResults...)
-	health := make(map[string]SourceHealth, len(searchSources))
-	for source, state := range searchSources {
-		health[source] = state
-	}
-	errMsg := searchError
-	cancelled := searchCancelled
-	searchMutex.Unlock()
-
-	status := scanStatus(health, len(results))
-	if searching {
-		status = "running"
-	} else if cancelled {
-		status = "canceled"
-	} else if errMsg != "" && status == "unknown" {
-		status = "failed"
-	}
-	response := map[string]interface{}{
-		"sources": health, "source_summary": sourceSummary(JobStore{Sources: health}),
-		"status": status, "is_searching": searching, "query": query,
-		"results": results, "count": len(results),
-	}
-	if searching {
-		response["partial_count"] = len(results)
-		response["partial_results"] = results
-		response["message"] = fmt.Sprintf("Searching for: %s... Found %d jobs so far, waiting for more sources...", query, len(results))
-	}
-	if cancelled {
-		response["cancelled"] = true
-		response["message"] = "Search was canceled; useful results retained"
-	}
-	if errMsg != "" {
-		response["error"] = errMsg
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(response)
 }
 
 func handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -581,6 +369,10 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 			Filters:     req.Filters,
 			ResultCount: req.ResultCount,
 		}
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
 		addHistoryEntry(username, entry)
 
 		w.Header().Set("Content-Type", "application/json")
@@ -600,6 +392,10 @@ func handleClearHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	username := r.Header.Get("X-Auth-User")
+	if !lockRequestAccount(w, r) {
+		return
+	}
+	defer userStoreMu.RUnlock()
 	if err := clearUserHistory(username); err != nil {
 		jsonError(w, "Failed to clear history", http.StatusInternalServerError)
 		return
@@ -702,6 +498,10 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.SavedAt = time.Now()
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
 		added, err := addSavedJob(username, req)
 		if err != nil {
 			jsonError(w, "Failed to save job", http.StatusInternalServerError)
@@ -729,6 +529,10 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "Invalid request", http.StatusBadRequest)
 			return
 		}
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
 		removed := removeSavedJob(username, req.JobID)
 		w.Header().Set("Content-Type", "application/json")
 		if removed {
@@ -764,7 +568,10 @@ func handleAlertsConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	if r.Method == http.MethodGet {
-		cfg := loadUserAlerts(username)
+		cfg, ok := loadRequestAlerts(w, r)
+		if !ok {
+			return
+		}
 		safe := map[string]interface{}{
 			"telegram": map[string]interface{}{
 				"enabled":    cfg.Telegram.Enabled,
@@ -789,7 +596,10 @@ func handleAlertsConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		cfg := loadUserAlerts(username)
+		cfg, ok := loadRequestAlerts(w, r)
+		if !ok {
+			return
+		}
 		if req.BotToken != "" {
 			cfg.Telegram.BotToken = req.BotToken
 		}
@@ -818,7 +628,10 @@ func handleTestTelegram(w http.ResponseWriter, r *http.Request) {
 	}
 
 	username := r.Header.Get("X-Auth-User")
-	cfg := loadUserAlerts(username)
+	cfg, ok := loadRequestAlerts(w, r)
+	if !ok {
+		return
+	}
 
 	if cfg.Telegram.BotToken == "" || cfg.Telegram.ChatID == "" {
 		w.Header().Set("Content-Type", "application/json")
@@ -828,7 +641,7 @@ func handleTestTelegram(w http.ResponseWriter, r *http.Request) {
 	}
 
 	testMsg := "🧪 *SalarySleuth Test*\n\nTelegram integration is working\\! You will receive job alerts here\\."
-	err := sendTelegramMessageWithCreds(cfg.Telegram.BotToken, cfg.Telegram.ChatID, testMsg)
+	err := withAlertOwner(username, cfg, func() error { return telegramAlertSender(cfg.Telegram.BotToken, cfg.Telegram.ChatID, testMsg) })
 
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
@@ -851,7 +664,10 @@ func handleSchedules(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	if r.Method == http.MethodGet {
-		cfg := loadUserAlerts(username)
+		cfg, ok := loadRequestAlerts(w, r)
+		if !ok {
+			return
+		}
 		json.NewEncoder(w).Encode(cfg.Schedules)
 		return
 	}
@@ -879,7 +695,10 @@ func handleSchedules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		cfg := loadUserAlerts(username)
+		cfg, ok := loadRequestAlerts(w, r)
+		if !ok {
+			return
+		}
 
 		if !cfg.Telegram.Verified {
 			w.WriteHeader(http.StatusBadRequest)
@@ -887,7 +706,7 @@ func handleSchedules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if len(cfg.Schedules) >= 10 {
+		if sched.ID == "" && len(cfg.Schedules) >= 10 {
 			w.WriteHeader(http.StatusBadRequest)
 			json.NewEncoder(w).Encode(map[string]string{"error": "Maximum 10 schedules allowed"})
 			return
@@ -945,7 +764,10 @@ func handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cfg := loadUserAlerts(username)
+	cfg, ok := loadRequestAlerts(w, r)
+	if !ok {
+		return
+	}
 	newSchedules := make([]ScheduledScan, 0)
 	for _, s := range cfg.Schedules {
 		if s.ID != req.ID {
@@ -983,6 +805,9 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppConfig) string {
+	if jobs == nil {
+		jobs = []TaggedJob{}
+	}
 	// Convert jobs to JSON for JavaScript
 	jobsJSON, _ := json.Marshal(jobs)
 	configJSON, _ := json.Marshal(sanitizeConfigForPublic(cfg))
@@ -2433,17 +2258,17 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var tagsHTML = '';
 			tags.categories.forEach(function(cat) {
 				var catConfig = appConfig.Filters && appConfig.Filters.Categories && appConfig.Filters.Categories[cat];
-				tagsHTML += '<span class="badge badge-category">' + (catConfig && catConfig.DisplayName ? catConfig.DisplayName : cat) + '</span>';
+				tagsHTML += '<span class="badge badge-category">' + escapeHtml(catConfig && catConfig.DisplayName ? catConfig.DisplayName : cat) + '</span>';
 			});
 			
 			if (tags.level) {
 				var levelConfig = appConfig.Filters && appConfig.Filters.Levels && appConfig.Filters.Levels[tags.level];
-				tagsHTML += '<span class="badge badge-level">' + (levelConfig && levelConfig.DisplayName ? levelConfig.DisplayName : tags.level) + '</span>';
+				tagsHTML += '<span class="badge badge-level">' + escapeHtml(levelConfig && levelConfig.DisplayName ? levelConfig.DisplayName : tags.level) + '</span>';
 			}
 			
 			tags.certifications.forEach(function(cert) {
 				var certConfig = appConfig.Filters && appConfig.Filters.Certifications && appConfig.Filters.Certifications[cert];
-				tagsHTML += '<span class="badge badge-cert">' + (certConfig && certConfig.DisplayName ? certConfig.DisplayName : cert) + '</span>';
+				tagsHTML += '<span class="badge badge-cert">' + escapeHtml(certConfig && certConfig.DisplayName ? certConfig.DisplayName : cert) + '</span>';
 			});
 			
 			if (tags.is_remote) {
@@ -2459,7 +2284,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				salaryHTML = '<div class="salary-info">';
 				if (job.level_salary) {
 					var levelsUrl = 'https://www.levels.fyi/companies/' + encodeURIComponent(job.company.toLowerCase().replace(/\s+/g, '-')) + '/salaries/';
-					salaryHTML += '<span class="salary-badge levels">💰 ' + escapeHtml(job.level_salary) + ' <small>(<a href="' + levelsUrl + '" target="_blank" rel="noopener" class="levels-link">Levels.fyi</a>)</small></span>';
+					salaryHTML += '<span class="salary-badge levels">💰 ' + escapeHtml(job.level_salary) + ' <small>(<a href="' + escapeHtml(levelsUrl) + '" target="_blank" rel="noopener" class="levels-link">Levels.fyi</a>)</small></span>';
 				}
 				if (job.salary_range) {
 					salaryHTML += '<span class="salary-badge posting">💵 ' + escapeHtml(job.salary_range) + ' <small>(Posted)</small></span>';
@@ -2475,12 +2300,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				+ 'data-company="' + escapeHtml(job.company) + '" '
 				+ 'data-title="' + escapeHtml(job.title) + '" '
 				+ 'data-location="' + escapeHtml(job.location) + '" '
-				+ 'data-url="' + escapeHtml(job.url) + '" '
+				+ 'data-url="' + escapeHtml(safeJobURL(job.url)) + '" '
 				+ 'data-source="' + escapeHtml(job.source) + '" '
 				+ 'data-salary="' + escapeHtml(salaryStr) + '"';
 
 			var saveBtn = isAuthenticated
-				? '<button class="save-btn' + (isSaved ? ' saved' : '') + '" id="save-btn-' + escapeHtml(job.id) + '" onclick="toggleSaveJob(this)" ' + saveDataAttr + '>'
+				? '<button class="save-btn' + (isSaved ? ' saved' : '') + '" id="save-btn-' + escapeHtml(job.id) + '" data-action="save" ' + saveDataAttr + '>'
 					+ (isSaved ? '&#9733; Saved' : '&#9734; Save')
 					+ '</button>'
 				: '';
@@ -2497,10 +2322,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				salaryHTML +
 				'<div class="job-meta">' +
 					'<span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> ' + escapeHtml(job.location) + '</span>' +
-					'<span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> ' + job.source + '</span>' +
+					'<span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> ' + escapeHtml(job.source) + '</span>' +
 				'</div>' +
 				'<div class="job-actions">' +
-					'<a href="' + job.url + '" target="_blank" rel="noopener noreferrer" class="apply-btn">' +
+					'<a ' + jobLinkAttributes(job.url) + ' target="_blank" rel="noopener noreferrer" class="apply-btn">' +
 						'Apply Now ' +
 						'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>' +
 					'</a>' +
@@ -2510,12 +2335,43 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function escapeHtml(text) {
-			if (!text) return '';
-			var div = document.createElement('div');
-			div.textContent = text;
-			return div.innerHTML;
+			if (text === null || text === undefined) return '';
+			return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 		}
 
+		function safeJobURL(value) {
+			if (typeof value !== 'string' || !/^https?:\/\//i.test(value) || /[\u0000-\u0020\u007f]/.test(value)) return '';
+			try {
+				var url = new URL(value);
+				if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return '';
+				return url.href;
+			} catch (_) { return ''; }
+		}
+
+		function jobLinkAttributes(value) {
+			var url = safeJobURL(value);
+			return url ? 'href="' + escapeHtml(url) + '"' : 'aria-disabled="true" tabindex="-1"';
+		}
+
+		function handleDashboardAction(event) {
+			var button = event.target.closest('[data-action]');
+			if (!button) return;
+			var data = button.dataset;
+			switch (data.action) {
+				case 'save': toggleSaveJob(button); break;
+				case 'unsave': unsaveJob(data.id); break;
+				case 'delete-token': deleteToken(data.id); break;
+				case 'delete-user': deleteUser(data.id); break;
+				case 'history': loadHistoryResults(data.id, data.query); break;
+				case 'replay': replayFilter(data.filters); break;
+				case 'toggle-schedule': toggleSchedule(data.id, data.enabled === 'true'); break;
+				case 'delete-schedule': deleteSchedule(data.id); break;
+				case 'close-toast': closeToast(button.parentElement); break;
+				default: return;
+			}
+			event.preventDefault();
+		}
+		document.addEventListener('click', handleDashboardAction);
 	function resetFilters() {
 		document.getElementById('filter-category').value = '';
 		document.getElementById('filter-level').value = '';
@@ -2551,10 +2407,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			toast.innerHTML = 
 				'<span class="toast-icon">' + icons[type] + '</span>' +
 				'<div class="toast-content">' +
-					'<div class="toast-title">' + title + '</div>' +
-					'<div class="toast-message">' + message + '</div>' +
+					'<div class="toast-title">' + escapeHtml(title) + '</div>' +
+					'<div class="toast-message">' + escapeHtml(message) + '</div>' +
 				'</div>' +
-				'<button class="toast-close" onclick="closeToast(this.parentElement)">&times;</button>';
+				'<button class="toast-close" data-action="close-toast">&times;</button>';
 			
 			container.appendChild(toast);
 			
@@ -2680,6 +2536,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		var resultsCleared = false;
 		var lastPartialCount = 0;
 		var searchPollingInterval = null;
+		var activeSearchRunID = null;
+		var searchRequestSequence = 0;
 
 		function checkAuth() {
 			fetch('/api/auth/check', { credentials: 'same-origin' })
@@ -2761,9 +2619,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		// --- Custom Search ---
 
 		function checkActiveSearch() {
+			var sequence = searchRequestSequence;
 			fetch('/api/search/status', { credentials: 'same-origin' })
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
+					if (sequence !== searchRequestSequence) return;
+					activeSearchRunID = data.run_id || null;
 					if (data.is_searching) {
 						var btn = document.getElementById('custom-search-btn');
 						var btnText = document.getElementById('custom-search-btn-text');
@@ -2811,6 +2672,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				showToast('warning', 'Too Short', 'Search query must be at least 3 characters');
 				return;
 			}
+			var sequence = ++searchRequestSequence;
+			activeSearchRunID = null;
+			if (searchPollingInterval) { clearInterval(searchPollingInterval); searchPollingInterval = null; }
 			var btn = document.getElementById('custom-search-btn');
 			var btnText = document.getElementById('custom-search-btn-text');
 			var cancelBtn = document.getElementById('cancel-search-btn');
@@ -2841,7 +2705,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			})
 			.then(function(res) { return res.json().then(function(d) { return { status: res.status, data: d }; }); })
 			.then(function(result) {
-				if (result.data.success) {
+				if (sequence !== searchRequestSequence) return;
+				if (result.data.success && result.data.run_id) {
+					activeSearchRunID = result.data.run_id;
 					if (!searchPollingInterval) {
 						searchPollingInterval = setInterval(pollSearchStatus, 4000);
 					}
@@ -2851,16 +2717,20 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				}
 			})
 			.catch(function() {
+				if (sequence !== searchRequestSequence) return;
 				statusMsg.textContent = 'Connection error. Please try again.';
 				resetSearchUI();
 			});
 		}
 
 		function cancelSearch() {
-			fetch('/api/search/cancel', { method: 'POST', credentials: 'same-origin' })
+			var runID = activeSearchRunID, sequence = searchRequestSequence;
+			if (!runID) return;
+			fetch('/api/search/cancel', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run_id: runID }) })
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
-					document.getElementById('search-status-msg').textContent = data.success ? 'Canceling search; keeping useful results...' : data.message;
+					if (sequence !== searchRequestSequence || runID !== activeSearchRunID) return;
+					document.getElementById('search-status-msg').textContent = data.success ? 'Canceling search; keeping useful results...' : (data.error || data.message);
 					if (!searchPollingInterval) searchPollingInterval = setInterval(pollSearchStatus, 4000);
 					pollSearchStatus();
 				})
@@ -2909,9 +2779,19 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function pollSearchStatus() {
-			fetch('/api/search/status', { credentials: 'same-origin' })
+			var runID = activeSearchRunID, sequence = searchRequestSequence;
+			if (!runID) return;
+			fetch('/api/search/status?run_id=' + encodeURIComponent(runID), { credentials: 'same-origin' })
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
+					if (sequence !== searchRequestSequence || runID !== activeSearchRunID) return;
+					if (data.error && !data.run_id) {
+						clearInterval(searchPollingInterval); searchPollingInterval = null;
+						resetSearchUI();
+						document.getElementById('search-status-msg').textContent = data.error;
+						return;
+					}
+					if (data.run_id !== runID) return;
 					updateSourceHealth(data);
 					var statusMsg = document.getElementById('search-status-msg');
 					if (data.is_searching) {
@@ -2944,6 +2824,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function closeSearchResults() {
+			searchRequestSequence++;
+			activeSearchRunID = null;
+			if (searchPollingInterval) { clearInterval(searchPollingInterval); searchPollingInterval = null; }
+			resetSearchUI();
 			viewingSearchResults = false;
 			currentSearchResults = [];
 			currentSearchQuery = '';
@@ -3098,8 +2982,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					'</div>' +
 					(salaryHtml ? '<div style="margin-bottom:0.5rem">' + salaryHtml + '</div>' : '') +
 					'<div class="saved-job-actions">' +
-						'<a href="' + escapeHtml(job.url) + '" target="_blank" rel="noopener noreferrer" class="btn-sm" style="text-decoration:none">View Listing</a>' +
-						'<button class="btn-sm btn-danger" onclick="unsaveJob(\'' + escapeHtml(job.job_id) + '\')">Remove</button>' +
+						'<a ' + jobLinkAttributes(job.url) + ' target="_blank" rel="noopener noreferrer" class="btn-sm" style="text-decoration:none">View Listing</a>' +
+						'<button class="btn-sm btn-danger" data-action="unsave" data-id="' + escapeHtml(job.job_id) + '">Remove</button>' +
 					'</div>' +
 				'</div>';
 			});
@@ -3188,11 +3072,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					: '<span class="badge-status-active">Active</span>';
 				var rc = t.role === 'admin' ? 'badge-role-admin' : 'badge-role-user';
 				h += '<tr><td><code>' + escapeHtml(t.token.substring(0,12)) + '...</code></td>'
-					+ '<td><span class="' + rc + '">' + t.role + '</span></td>'
+					+ '<td><span class="' + rc + '">' + escapeHtml(t.role) + '</span></td>'
 					+ '<td>' + escapeHtml(t.created_by) + '</td>'
 					+ '<td>' + new Date(t.expires_at).toLocaleDateString() + '</td>'
 					+ '<td>' + st + '</td>'
-					+ '<td><button class="btn-sm btn-danger" onclick="deleteToken(\'' + t.token + '\')">Del</button></td></tr>';
+					+ '<td><button class="btn-sm btn-danger" data-action="delete-token" data-id="' + escapeHtml(t.token) + '">Del</button></td></tr>';
 			});
 			c.innerHTML = h + '</tbody></table>';
 		}
@@ -3203,9 +3087,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var h = '<table class="admin-table"><thead><tr><th>Username</th><th>Role</th><th>Created</th><th>By</th><th></th></tr></thead><tbody>';
 			users.forEach(function(u) {
 				var rc = u.role === 'admin' ? 'badge-role-admin' : 'badge-role-user';
-				var del = u.username === currentUser ? '' : '<button class="btn-sm btn-danger" onclick="deleteUser(\'' + escapeHtml(u.username) + '\')">Del</button>';
+				var del = u.username === currentUser ? '' : '<button class="btn-sm btn-danger" data-action="delete-user" data-id="' + escapeHtml(u.username) + '">Del</button>';
 				h += '<tr><td>' + escapeHtml(u.username) + '</td>'
-					+ '<td><span class="' + rc + '">' + u.role + '</span></td>'
+					+ '<td><span class="' + rc + '">' + escapeHtml(u.role) + '</span></td>'
 					+ '<td>' + new Date(u.created_at).toLocaleDateString() + '</td>'
 					+ '<td>' + escapeHtml(u.created_by) + '</td>'
 					+ '<td>' + del + '</td></tr>';
@@ -3365,15 +3249,15 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				var f = entry.filters || {};
 				if (f.category) {
 					var catConf = appConfig.Filters && appConfig.Filters.Categories && appConfig.Filters.Categories[f.category];
-					parts.push(catConf && catConf.DisplayName ? catConf.DisplayName : f.category);
+					parts.push(escapeHtml(catConf && catConf.DisplayName ? catConf.DisplayName : f.category));
 				}
 				if (f.level) {
 					var lvlConf = appConfig.Filters && appConfig.Filters.Levels && appConfig.Filters.Levels[f.level];
-					parts.push(lvlConf && lvlConf.DisplayName ? lvlConf.DisplayName : f.level);
+					parts.push(escapeHtml(lvlConf && lvlConf.DisplayName ? lvlConf.DisplayName : f.level));
 				}
 				if (f.certification) {
 					var certConf = appConfig.Filters && appConfig.Filters.Certifications && appConfig.Filters.Certifications[f.certification];
-					parts.push(certConf && certConf.DisplayName ? certConf.DisplayName : f.certification);
+					parts.push(escapeHtml(certConf && certConf.DisplayName ? certConf.DisplayName : f.certification));
 				}
 				if (f.search_text) {
 					parts.push('"' + escapeHtml(f.search_text) + '"');
@@ -3387,9 +3271,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var timeStr = formatHistoryTime(entry.timestamp);
 			var hasResults = isCustomSearch && entry.results_file && entry.result_count > 0;
 			var clickable = hasResults ? ' history-clickable' : '';
-			var onclick = hasResults ? ' onclick="loadHistoryResults(\'' + escapeHtml(entry.id) + '\', \'' + escapeHtml(entry.query) + '\')"' : '';
+			var action = hasResults ? ' data-action="history" data-id="' + escapeHtml(entry.id) + '" data-query="' + escapeHtml(entry.query) + '"' : '';
 
-			return '<div class="history-entry' + clickable + '"' + onclick + '>' +
+			return '<div class="history-entry' + clickable + '"' + action + '>' +
 				'<div class="history-icon ' + iconClass + '">' + iconChar + '</div>' +
 				'<div class="history-details">' +
 					'<div class="history-summary">' + summary + '</div>' +
@@ -3398,8 +3282,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						(hasResults ? '<span class="history-view-hint">Click to view results</span>' : '') +
 					'</div>' +
 				'</div>' +
-				'<div class="history-result-count">' + entry.result_count + ' results</div>' +
-				(isCustomSearch ? '' : '<button class="history-replay" onclick=\'replayFilter(' + JSON.stringify(JSON.stringify(entry.filters || {})) + ')\'>Replay</button>') +
+				'<div class="history-result-count">' + escapeHtml(entry.result_count) + ' results</div>' +
+				(isCustomSearch ? '' : '<button class="history-replay" data-action="replay" data-filters="' + escapeHtml(JSON.stringify(entry.filters || {})) + '">Replay</button>') +
 			'</div>';
 		}
 
@@ -3647,12 +3531,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:0.6rem 0.75rem;background:var(--bg-card);border:1px solid var(--border-color);border-radius:6px;margin-bottom:0.5rem">';
 				html += '<div style="flex:1">';
 				html += '<div style="font-weight:600;font-size:0.9rem;color:var(--text-primary)">' + statusIcon + ' ' + escapeHtml(s.name) + '</div>';
-				html += '<div style="font-size:0.8rem;color:var(--text-secondary)">' + typeLabel + ' · ' + freqStr + ' at ' + timeStr + '</div>';
+				html += '<div style="font-size:0.8rem;color:var(--text-secondary)">' + typeLabel + ' · ' + escapeHtml(freqStr) + ' at ' + escapeHtml(timeStr) + '</div>';
 				if (lastInfo) html += '<div>' + lastInfo + '</div>';
 				html += '</div>';
 				html += '<div style="display:flex;gap:0.4rem">';
-				html += '<button onclick="toggleSchedule(\'' + s.id + '\',' + !s.enabled + ')" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem">' + (s.enabled ? 'Disable' : 'Enable') + '</button>';
-				html += '<button onclick="deleteSchedule(\'' + s.id + '\')" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem;border-color:var(--error);color:var(--error)">Delete</button>';
+				html += '<button data-action="toggle-schedule" data-id="' + escapeHtml(s.id) + '" data-enabled="' + !s.enabled + '" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem">' + (s.enabled ? 'Disable' : 'Enable') + '</button>';
+				html += '<button data-action="delete-schedule" data-id="' + escapeHtml(s.id) + '" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem;border-color:var(--error);color:var(--error)">Delete</button>';
 				html += '</div>';
 				html += '</div>';
 			});
@@ -3710,9 +3594,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 </html>`
 
 	// Replace placeholders
-	html = strings.Replace(html, "{{LAST_UPDATED}}", lastUpdatedStr, 1)
-	html = strings.Replace(html, "{{ALL_JOBS}}", jobsStr, 1)
-	html = strings.Replace(html, "{{APP_CONFIG}}", configStr, 1)
+	html = strings.NewReplacer("{{LAST_UPDATED}}", lastUpdatedStr, "{{ALL_JOBS}}", jobsStr, "{{APP_CONFIG}}", configStr).Replace(html)
 
 	return html
 }

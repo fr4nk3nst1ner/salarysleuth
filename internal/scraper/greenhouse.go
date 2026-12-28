@@ -28,10 +28,11 @@ type GreenhouseJobsResponse struct {
 
 // GreenhouseJob represents a job posting from Greenhouse
 type GreenhouseJob struct {
-	ID          int64  `json:"id"`
-	Title       string `json:"title"`
-	AbsoluteURL string `json:"absolute_url"`
-	Location    struct {
+	optionalFieldsInvalid bool
+	ID                    int64  `json:"id"`
+	Title                 string `json:"title"`
+	AbsoluteURL           string `json:"absolute_url"`
+	Location              struct {
 		Name string `json:"name"`
 	} `json:"location"`
 	Content  string `json:"content"` // HTML content (only in single job response)
@@ -67,51 +68,41 @@ var greenhouseCompanies = []string{
 	"pinterest",
 	"dropbox",
 	"instacart",
-	"doordash",
 	"lyft",
 	"stripe",
 	"coinbase",
 	"robinhood",
 	"figma",
-	"notion",
 	"airtable",
-	"canva",
 	"gitlab",
 	"twitch",
-	"snap",
-	"square",
 	"affirm",
 	"brex",
 	"ramp",
 	"chime",
 	"gusto",
-	"rippling",
 	"lattice",
 	"vercel",
-	"hashicorp",
 	"datadog",
 	"mongodb",
 	"elastic",
-	"confluent",
-	"snowflake",
 	"databricks",
-	"dbt",
-	"miro",
-	"loom",
 	"calendly",
-	"zapier",
 	"asana",
-	"monday",
-	"clickup",
-	"linear",
-	"retool",
 	"webflow",
-	"framer",
 }
+
+var removedGreenhouseBoards = []string{"doordash", "notion", "canva", "snap", "square", "rippling", "hashicorp", "confluent", "snowflake", "dbt", "miro", "loom", "zapier", "monday", "clickup", "linear", "retool", "framer"}
 
 // ScrapeGreenhouse scrapes job listings from Greenhouse job boards
 func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
-	httpClient := sourceClient(proxyURL)
+	httpClient, clientErr := sourceClient(proxyURL)
+	if clientErr != nil {
+		return nil, clientErr
+	}
+	for _, board := range removedGreenhouseBoards {
+		progress.Warnings = append(progress.Warnings, models.SourceWarning{Code: "board_removed", Board: board, Company: formatCompanyName(board)})
+	}
 	var results []models.SalaryInfo
 	completed, failed, missing, attempted := 0, 0, 0, 0
 
@@ -177,8 +168,11 @@ func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string
 
 			// Get detailed job info to extract salary
 			salary := "Not Available"
-			jobDetail, err := fetchGreenhouseJobDetail(httpClient, company, job.ID, debug)
-			if err == nil && jobDetail.Content != "" {
+			var jobDetail *GreenhouseJobDetail
+			if !job.optionalFieldsInvalid {
+				jobDetail, _ = fetchGreenhouseJobDetail(httpClient, company, job.ID, debug)
+			}
+			if jobDetail != nil && jobDetail.Content != "" {
 				// Try to find salary in the job content
 				if salaryMatch := utils.FindSalaryInText(jobDetail.Content); salaryMatch != "" {
 					salary = salaryMatch
@@ -278,7 +272,9 @@ func fetchGreenhouseJobs(httpClient *http.Client, company string, debug bool) ([
 		fmt.Fprintf(os.Stderr, "Greenhouse API response preview:\n%s\n", preview)
 	}
 
-	var jobsResponse GreenhouseJobsResponse
+	var jobsResponse struct {
+		Jobs []json.RawMessage `json:"jobs"`
+	}
 	if err := json.Unmarshal(body, &jobsResponse); err != nil {
 		return nil, fmt.Errorf("failed to parse JSON response: %v", err)
 	}
@@ -287,10 +283,21 @@ func fetchGreenhouseJobs(httpClient *http.Client, company string, debug bool) ([
 		return nil, fmt.Errorf("missing jobs array in source response")
 	}
 	valid := make([]GreenhouseJob, 0, len(jobsResponse.Jobs))
-	for _, job := range jobsResponse.Jobs {
-		if job.ID > 0 && strings.TrimSpace(job.Title) != "" && strings.TrimSpace(job.AbsoluteURL) != "" {
-			valid = append(valid, job)
+	for _, raw := range jobsResponse.Jobs {
+		var identity struct {
+			ID          int64  `json:"id"`
+			Title       string `json:"title"`
+			AbsoluteURL string `json:"absolute_url"`
 		}
+		if err := json.Unmarshal(raw, &identity); err != nil || identity.ID <= 0 || strings.TrimSpace(identity.Title) == "" || strings.TrimSpace(identity.AbsoluteURL) == "" {
+			continue
+		}
+		var job GreenhouseJob
+		if err := json.Unmarshal(raw, &job); err != nil {
+			job.ID, job.Title, job.AbsoluteURL = identity.ID, identity.Title, identity.AbsoluteURL
+			job.optionalFieldsInvalid = true
+		}
+		valid = append(valid, job)
 	}
 	if len(valid) != len(jobsResponse.Jobs) {
 		return valid, &models.CoverageError{Completed: len(valid), Failed: len(jobsResponse.Jobs) - len(valid)}

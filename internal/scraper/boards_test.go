@@ -62,10 +62,16 @@ func TestPhase1MissingBoardsAreSeparateFromRequestFailures(t *testing.T) {
 				if models.SourceStatus(err) != scenario.status || len(jobs) != scenario.good {
 					t.Fatalf("jobs=%d status=%s; want jobs=%d status=%s", len(jobs), models.SourceStatus(err), scenario.good, scenario.status)
 				}
-				if len(progress.Warnings) != scenario.missing {
+				var missingWarnings []models.SourceWarning
+				for _, warning := range progress.Warnings {
+					if warning.Code == "board_not_found" {
+						missingWarnings = append(missingWarnings, warning)
+					}
+				}
+				if len(missingWarnings) != scenario.missing {
 					t.Fatalf("missing board warnings: %+v", progress.Warnings)
 				}
-				for n, warning := range progress.Warnings {
+				for n, warning := range missingWarnings {
 					if warning.Code != "board_not_found" || warning.Board != fmt.Sprintf("missing%d", n) || warning.Company == "" {
 						t.Fatalf("unnamed or incorrect warning: %+v", warning)
 					}
@@ -103,7 +109,13 @@ func TestPhase1OnlyBoard404IsAConfigurationWarning(t *testing.T) {
 				} else {
 					_, err = ScrapeLever("Security", 1, false, "", progress, false)
 				}
-				if models.SourceStatus(err) != "failed" || len(progress.Warnings) != 0 {
+				missing := 0
+				for _, warning := range progress.Warnings {
+					if warning.Code == "board_not_found" {
+						missing++
+					}
+				}
+				if models.SourceStatus(err) != "failed" || missing != 0 {
 					t.Fatalf("real failure converted to missing-board warning: %v %+v", err, progress.Warnings)
 				}
 			})

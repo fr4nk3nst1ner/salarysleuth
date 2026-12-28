@@ -3,7 +3,9 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -47,7 +49,7 @@ type ExcludeConfig struct {
 }
 
 type DisplayConfig struct {
-	ShowAllJobs    bool                `yaml:"show_all_jobs"`
+	ShowAllJobs    bool                 `yaml:"show_all_jobs"`
 	DefaultFilters DefaultFiltersConfig `yaml:"default_filters"`
 	PageSize       int                  `yaml:"page_size"`
 	DefaultSort    string               `yaml:"default_sort"`
@@ -77,15 +79,18 @@ type TaggedJob struct {
 }
 
 var appConfig *AppConfig
+var appConfigMu sync.Mutex
 
 // LoadConfig loads the configuration from config.yaml
 func LoadConfig() (*AppConfig, error) {
+	appConfigMu.Lock()
+	defer appConfigMu.Unlock()
 	if appConfig != nil {
 		return appConfig, nil
 	}
 
 	configPath := findConfigPath()
-	
+
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		// Return default config if file not found
@@ -201,7 +206,7 @@ func getDefaultConfig() *AppConfig {
 func TagJob(job Job, cfg *AppConfig) TaggedJob {
 	titleLower := strings.ToLower(job.Title)
 	locationLower := strings.ToLower(job.Location)
-	
+
 	tags := JobTags{
 		Categories:     []string{},
 		Certifications: []string{},
@@ -217,8 +222,18 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 		}
 	}
 
-	// Check levels (take the first match)
-	for levelID, level := range cfg.Filters.Levels {
+	// Executive, management, senior IC, mid, junior; other custom levels follow by ID.
+	levelIDs := []string{"executive", "management", "senior", "mid", "junior"}
+	var custom []string
+	for id := range cfg.Filters.Levels {
+		if id != "executive" && id != "management" && id != "senior" && id != "mid" && id != "junior" {
+			custom = append(custom, id)
+		}
+	}
+	sort.Strings(custom)
+	levelIDs = append(levelIDs, custom...)
+	for _, levelID := range levelIDs {
+		level := cfg.Filters.Levels[levelID]
 		for _, kw := range level.Keywords {
 			if strings.Contains(titleLower, strings.ToLower(kw)) {
 				tags.Level = levelID
@@ -229,7 +244,7 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 			break
 		}
 	}
-	
+
 	// Default to mid-level if no level detected
 	if tags.Level == "" {
 		tags.Level = "mid"
@@ -262,7 +277,7 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 			break
 		}
 	}
-	
+
 	if !tags.IsExcluded {
 		for _, kw := range cfg.Filters.Exclude.NonSecurity {
 			if strings.Contains(titleLower, strings.ToLower(kw)) {
@@ -272,7 +287,7 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 			}
 		}
 	}
-	
+
 	if !tags.IsExcluded {
 		for _, kw := range cfg.Filters.Exclude.Compliance {
 			if strings.Contains(titleLower, strings.ToLower(kw)) {

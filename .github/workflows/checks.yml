@@ -1,0 +1,88 @@
+name: Product checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Go checks (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ['.', 'jobtracker']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 'stable'
+          cache-dependency-path: |
+            go.sum
+            jobtracker/go.sum
+      - name: Format changed Go files
+        if: matrix.module == '.'
+        env:
+          FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/check-format.sh "$FORMAT_BASE"
+      - name: Build
+        working-directory: ${{ matrix.module }}
+        run: go build ./...
+      - name: Require JavaScript test runtime
+        if: matrix.module == 'jobtracker'
+        run: node --version
+      - name: Vet
+        working-directory: ${{ matrix.module }}
+        run: go vet ./...
+      - name: Test
+        working-directory: ${{ matrix.module }}
+        run: go test -count=1 ./...
+      - name: Race
+        working-directory: ${{ matrix.module }}
+        run: go test -race -count=1 ./...
+
+  vulnerability-report:
+    name: Vulnerability report (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 'stable'
+          cache-dependency-path: |
+            go.sum
+            jobtracker/go.sum
+      - name: Install pinned govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+      - name: Root vulnerability report
+        id: root-vulnerabilities
+        continue-on-error: true
+        run: govulncheck ./...
+      - name: Tracker vulnerability report
+        id: tracker-vulnerabilities
+        continue-on-error: true
+        working-directory: jobtracker
+        run: govulncheck ./...
+      - name: Summarize advisory status
+        if: always()
+        env:
+          ROOT_OUTCOME: ${{ steps.root-vulnerabilities.outcome }}
+          TRACKER_OUTCOME: ${{ steps.tracker-vulnerabilities.outcome }}
+        run: |
+          printf '### Advisory govulncheck\n\nRoot: %s\n\nTracker: %s\n\nSee step logs for findings or scanner/database failures. This report does not block the Go checks.\n' "$ROOT_OUTCOME" "$TRACKER_OUTCOME" >> "$GITHUB_STEP_SUMMARY"

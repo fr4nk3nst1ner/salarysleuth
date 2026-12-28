@@ -33,6 +33,9 @@ jobtracker/.env
 
 # Data files (will be mounted as volume)
 jobtracker/data/
+jobtracker/logs/
+/salarysleuth
+/jobtracker/jobtracker
 
 # Misc
 .DS_Store

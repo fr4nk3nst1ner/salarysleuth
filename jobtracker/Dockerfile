@@ -1,40 +1,18 @@
-# Build and runtime stage - use same image to avoid network issues
-FROM golang:1.23-bookworm
-
+# Build both modules together; version matches the locally checked Go toolchain.
+FROM golang:1.27.5-bookworm
 WORKDIR /build
-
-# Copy the main salarysleuth project
 COPY . .
-
-# Build the main salarysleuth executable
-RUN CGO_ENABLED=0 GOOS=linux go build -o /app/salarysleuth ./cmd/salarysleuth && chmod +x /app/salarysleuth
-
-# Build the jobtracker binary
+RUN CGO_ENABLED=0 go build -mod=vendor -o /app/salarysleuth ./cmd/salarysleuth
 WORKDIR /build/jobtracker
-RUN CGO_ENABLED=0 GOOS=linux go build -mod=vendor -a -installsuffix cgo -o /app/jobtracker . && chmod +x /app/jobtracker
-
-# Switch to app directory
+RUN CGO_ENABLED=0 go build -mod=vendor -o /app/jobtracker .
+# findConfigPath checks /app/config.yaml; Compose mounts this same path.
+COPY jobtracker/config.yaml /app/config.yaml
+COPY jobtracker/docker-entrypoint.sh /app/entrypoint.sh
+RUN chmod +x /app/entrypoint.sh && mkdir -p /app/data
 WORKDIR /app
-
-# Create data directory
-RUN mkdir -p /app/data
-
-# Copy entrypoint script (it's already in /build from the COPY . . earlier)
-RUN cp /build/jobtracker/docker-entrypoint.sh /app/entrypoint.sh && chmod +x /app/entrypoint.sh
-
-# Environment variables
-ENV TELEGRAM_BOT_TOKEN=""
-ENV TELEGRAM_CHAT_ID=""
-ENV WEB_PORT=8080
-ENV SCRAPE_PAGES=20
-ENV SCRAPE_DESCRIPTION="Offensive Security"
-ENV TZ=America/Chicago
-ENV DATA_DIR=/app/data
-
-# Expose web port
-EXPOSE 8080
-
-# Data volume
+ENV DATA_DIR=/app/data SALARYSLEUTH_BIN=/app/salarysleuth WEB_PORT=9090
+ENV SCRAPE_PAGES=20 SCRAPE_DESCRIPTION="Offensive Security" TZ=America/Chicago
+EXPOSE 9090
 VOLUME ["/app/data"]
-
 ENTRYPOINT ["/app/entrypoint.sh"]
+CMD ["web"]

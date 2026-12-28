@@ -11,7 +11,6 @@ import (
 	"syscall"
 
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/models"
-	"github.com/fr4nk3nst1ner/salarysleuth/internal/scraper"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/ui"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/utils"
 )
@@ -26,7 +25,7 @@ func printExamples() {
 	fmt.Println("   salarysleuth -description \"Software Engineer\" -internships")
 
 	fmt.Println("\n3. Search for jobs in \"San Francisco, CA\" that mention \"Metasploit\" in the job title, and silence the banner:")
-	fmt.Println("   salarysleuth -description \"Metasploit\" -city \"San Francisco, CA\" -silence")
+	fmt.Println("   salarysleuth -description \"Metasploit\" -city \"San Francisco, CA\" -source linkedin -silence")
 
 	fmt.Println("\n4. Search for jobs at top paying tech companies that mention \"Python\":")
 	fmt.Println("   salarysleuth -description \"Python\" -top-pay")
@@ -113,6 +112,9 @@ func main() {
 	if *description == "" {
 		log.Fatal("Description is required")
 	}
+	if *city != "" && *source != "linkedin" {
+		log.Fatal("-city requires -source linkedin; other sources do not support city searches")
+	}
 
 	// Validate table mode with no-levels
 	if *table && *noLevels {
@@ -154,61 +156,14 @@ func main() {
 			fmt.Printf("\nSearching source: %s\n", src)
 		}
 
-		switch strings.ToLower(src) {
-		case "linkedin":
-			results, err = scraper.ScrapeLinkedIn(*description, *city, *titleKeyword, *remoteOnly, *internshipsOnly, *topPayOnly, *pages, *debug, *proxyURL, progress)
-		case "greenhouse":
-			results, err = scraper.ScrapeGreenhouse(*description, *pages, *debug, *proxyURL, progress, *topPayOnly)
-			// Filter for remote jobs in post-processing
-			if *remoteOnly {
-				var filteredResults []models.SalaryInfo
-				for _, job := range results {
-					if utils.IsValidJob(job.Title, job.Location, *titleKeyword, true, *internshipsOnly, *topPayOnly, job.Company) {
-						filteredResults = append(filteredResults, job)
-					}
-				}
-				results = filteredResults
-			}
-		case "lever":
-			results, err = scraper.ScrapeLever(*description, *pages, *debug, *proxyURL, progress, *topPayOnly)
-			// Filter for remote jobs in post-processing
-			if *remoteOnly && err == nil {
-				var filteredResults []models.SalaryInfo
-				for _, job := range results {
-					if utils.IsValidJob(job.Title, job.Location, *titleKeyword, true, *internshipsOnly, *topPayOnly, job.Company) {
-						filteredResults = append(filteredResults, job)
-					}
-				}
-				results = filteredResults
-			}
-		case "monster":
-			results, err = scraper.ScrapeMonster(*description, *pages, *debug, *proxyURL, progress, *topPayOnly)
-			// Filter for remote jobs in post-processing
-			if *remoteOnly && err == nil {
-				var filteredResults []models.SalaryInfo
-				for _, job := range results {
-					if utils.IsValidJob(job.Title, job.Location, *titleKeyword, true, *internshipsOnly, *topPayOnly, job.Company) {
-						filteredResults = append(filteredResults, job)
-					}
-				}
-				results = filteredResults
-			}
-		case "indeed":
-			results, err = scraper.ScrapeIndeed(*description, *pages, *debug, *proxyURL, progress, *topPayOnly)
-			// Filter for remote jobs in post-processing
-			if *remoteOnly && err == nil {
-				var filteredResults []models.SalaryInfo
-				for _, job := range results {
-					if utils.IsValidJob(job.Title, job.Location, *titleKeyword, true, *internshipsOnly, *topPayOnly, job.Company) {
-						filteredResults = append(filteredResults, job)
-					}
-				}
-				results = filteredResults
-			}
-		}
+		results, err = searchSource(src, searchOptions{description: *description, city: *city, title: *titleKeyword, proxy: *proxyURL, remote: *remoteOnly, internships: *internshipsOnly, topPay: *topPayOnly, debug: *debug, pages: *pages}, progress)
 
 		for _, warning := range progress.Warnings {
-			fmt.Fprintf(os.Stderr, "Configuration warning (%s): board %s returned 404; saved jobs for %s are retained by the tracker.\n", src, warning.Board, warning.Company)
+			if warning.Code == "board_removed" {
+				fmt.Fprintf(os.Stderr, "Coverage exclusion (%s): board %s no longer scanned; saved jobs for %s are retained by the tracker.\n", src, warning.Board, warning.Company)
+			} else {
+				fmt.Fprintf(os.Stderr, "Configuration warning (%s): board %s returned 404; saved jobs for %s are retained by the tracker.\n", src, warning.Board, warning.Company)
+			}
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Source %s: %s (%v)\n", src, models.SourceStatus(err), err)

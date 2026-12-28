@@ -89,7 +89,7 @@ func scanSource(ctx context.Context, query string, pages int, source string) sou
 			continue
 		}
 		for _, warning := range event.Warnings {
-			if warning.Code != "board_not_found" || strings.TrimSpace(warning.Board) == "" || strings.TrimSpace(warning.Company) == "" {
+			if (warning.Code != "board_not_found" && warning.Code != "board_removed") || strings.TrimSpace(warning.Board) == "" || strings.TrimSpace(warning.Company) == "" {
 				invalid = true
 			}
 		}
@@ -111,7 +111,11 @@ func scanSource(ctx context.Context, query string, pages int, source string) sou
 	result.Source = source
 	result.Final = true
 	for _, warning := range result.Warnings {
-		log.Printf("Configuration warning (%s): board %s returned 404; saved jobs for %s retained", source, warning.Board, warning.Company)
+		if warning.Code == "board_removed" {
+			log.Printf("Coverage exclusion (%s): board %s no longer scanned; saved jobs for %s retained", source, warning.Board, warning.Company)
+		} else {
+			log.Printf("Configuration warning (%s): board %s returned 404; saved jobs for %s retained", source, warning.Board, warning.Company)
+		}
 	}
 	now := time.Now()
 	for i := range result.Jobs {
@@ -321,11 +325,21 @@ func sourceSummary(store JobStore) string {
 			message += "; last success " + h.LastSuccess.Format(time.RFC3339)
 		}
 		if len(h.Warnings) > 0 {
-			var boards []string
+			var boards, removed []string
 			for _, warning := range h.Warnings {
-				boards = append(boards, warning.Board)
+				if warning.Code == "board_removed" {
+					removed = append(removed, warning.Board)
+				} else {
+					boards = append(boards, warning.Board)
+				}
 			}
-			message += "; configuration warning: missing boards " + strings.Join(boards, ", ") + "; their saved jobs retained"
+			if len(boards) > 0 {
+				message += "; configuration warning: missing boards " + strings.Join(boards, ", ")
+			}
+			if len(removed) > 0 {
+				message += "; no longer tracked: " + strings.Join(removed, ", ")
+			}
+			message += "; their saved jobs retained"
 		}
 		messages = append(messages, message)
 	}

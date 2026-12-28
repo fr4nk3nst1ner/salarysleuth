@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 		case "warning":
 			event.Status, event.Final = "success", true
 			event.Warnings = []sourceWarning{{Code: "board_not_found", Board: "missing-company", Company: "Missing Company"}}
+		case "removed":
+			event.Status, event.Final = "success", true
+			event.Warnings = []sourceWarning{{Code: "board_removed", Board: "notion", Company: "Notion"}}
 		}
 		json.NewEncoder(os.Stdout).Encode(event)
 		if mode == "canceled" {
@@ -242,6 +245,9 @@ func TestPhase1ScheduledPartialResults(t *testing.T) {
 		}
 	}
 	ensureAlertsDir()
+	if err := saveUsersUnsafe(&UserStoreData{Users: map[string]User{"synthetic": {Username: "synthetic", Role: "user", PasswordHash: "synthetic-unused"}}}); err != nil {
+		t.Fatal(err)
+	}
 	cfg := UserAlertConfig{Schedules: []ScheduledScan{{ID: "synthetic", Name: "Synthetic", Type: "custom", Query: "synthetic"}}}
 	executeScheduledScan("synthetic", cfg, 0) // Telegram is disabled; no outbound request.
 	if !strings.Contains(loadUserAlerts("synthetic").Schedules[0].LastResult, "Incomplete scan") {
