@@ -1,27 +1,34 @@
-version: '3.8'
+x-tracker: &tracker
+  image: salarysleuth-tracker:local
+  build:
+    context: ..
+    dockerfile: jobtracker/Dockerfile
+  volumes:
+    - ./data:/app/data
+    - ./config.yaml:/app/config.yaml:ro
+  env_file:
+    - .env
+  environment:
+    DATA_DIR: /app/data
+    SALARYSLEUTH_BIN: /app/salarysleuth
+    WEB_PORT: "9090"
+    WEB_BIND_HOST: "0.0.0.0"
 
 services:
-  # Web server - always running, displays job listings
-  # Note: The scraper runs natively on the host via cron (see install-weekly-cron.sh)
   web:
-    build:
-      context: ..
-      dockerfile: jobtracker/Dockerfile
-    container_name: offsec-jobs-web
+    <<: *tracker
     restart: unless-stopped
-    network_mode: host
-    volumes:
-      # Mount the host data directory so the web server can read scraper results
-      - ./data:/app/data
-    env_file:
-      - .env
-    environment:
-      - WEB_PORT=9090
-      - DATA_DIR=/app/data
+    ports:
+      - "127.0.0.1:9090:9090"
     command: ["web"]
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:9090/health || exit 1"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9090/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 10s
+  scraper:
+    <<: *tracker
+    profiles: ["maintenance"]
+    command: ["scrape"]
+    restart: "no"

@@ -1,44 +1,56 @@
 #!/bin/bash
-#
-# Install weekly cron job for SalarySleuth Job Tracker (Docker version)
-#
-
+# Install one local cron entry; --dry-run never changes the person's crontab.
+set -euo pipefail
+umask 077
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# Cron expression for running every Sunday at 9 AM
-CRON_SCHEDULE="0 9 * * 0"
-
-# The cron job command - runs Docker scraper
-CRON_CMD="$CRON_SCHEDULE cd $SCRIPT_DIR && docker compose run --rm scraper scrape >> $SCRIPT_DIR/data/cron.log 2>&1"
-
-# Ensure data directory exists
-mkdir -p "$SCRIPT_DIR/data"
-
-# Check if cron job already exists
-if crontab -l 2>/dev/null | grep -q "offsec-jobs"; then
-    echo "Cron job already exists. Updating..."
-    # Remove old entry and add new one
-    (crontab -l 2>/dev/null | grep -v "offsec-jobs\|run-tracker.sh"; echo "$CRON_CMD") | crontab -
+MODE=docker
+DRY_RUN=false
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --native) MODE=native ;;
+        --docker) MODE=docker ;;
+        --dry-run) DRY_RUN=true ;;
+        *) echo "Usage: $0 [--native|--docker] [--dry-run]" >&2; exit 2 ;;
+    esac
+    shift
+done
+shell_quote() {
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\"'\"'/g")"
+}
+if [[ "$MODE" == native ]]; then
+    tool="${GO_BIN:-go}"
+    tool_path="$(command -v "$tool" || true)"
+    command="GO_BIN=$(shell_quote "${tool_path:-$tool}") $(shell_quote "$SCRIPT_DIR/run-scraper.sh")"
+    schedule="${CRON_SCHEDULE:-0 9 * * 1}"
 else
-    echo "Adding new cron job..."
-    (crontab -l 2>/dev/null; echo "$CRON_CMD") | crontab -
+    tool="${DOCKER_BIN:-docker}"
+    tool_path="$(command -v "$tool" || true)"
+    command="cd $(shell_quote "$SCRIPT_DIR") && $(shell_quote "${tool_path:-$tool}") compose run --rm --no-deps scraper scrape >> $(shell_quote "$SCRIPT_DIR/data/cron.log") 2>&1"
+    schedule="${CRON_SCHEDULE:-0 9 * * 0}"
 fi
-
-echo ""
-echo "✅ Cron job installed successfully!"
-echo ""
-echo "Schedule: Every Sunday at 9:00 AM"
-echo "Command:  docker compose run --rm scraper scrape"
-echo "Log file: $SCRIPT_DIR/data/cron.log"
-echo ""
-echo "Current crontab:"
-crontab -l | grep -E "offsec-jobs|scraper" || echo "(No matching entries found)"
-echo ""
-echo "To view logs:   tail -f $SCRIPT_DIR/data/cron.log"
-echo "To remove:      crontab -e  (and delete the line)"
-echo ""
-echo "Quick commands:"
-echo "  Start web:     docker compose up -d web"
-echo "  Run scraper:   docker compose run --rm scraper scrape"
-echo "  View logs:     docker compose logs -f web"
-echo "  Stop all:      docker compose down"
+# Cron treats percent specially even inside shell quotes.
+line="$schedule $command # SalarySleuth: $SCRIPT_DIR"
+line="${line//%/\\%}"
+if [[ "$DRY_RUN" == true ]]; then printf '%s\n' "$line"; exit 0; fi
+if [[ -z "$tool_path" ]]; then echo "Install $tool first, or use --dry-run to preview." >&2; exit 1; fi
+command -v crontab >/dev/null
+mkdir -p "$SCRIPT_DIR/data"
+existing="$(mktemp)"
+next="$(mktemp)"
+errors="$(mktemp)"
+trap 'rm -f "$existing" "$next" "$errors"' EXIT
+if ! LC_ALL=C crontab -l >"$existing" 2>"$errors"; then
+    if ! grep -q 'no crontab for' "$errors"; then cat "$errors" >&2; exit 1; fi
+    : >"$existing"
+fi
+# Replace this checkout's marked entry (or its old unmarked runner), keep others.
+awk -v dir="$SCRIPT_DIR" -v marker="# SalarySleuth: $SCRIPT_DIR" '
+    index($0,marker) { next }
+    index($0,dir "/run-scraper.sh") || index($0,dir "/run-tracker.sh") { next }
+    index($0,dir) && index($0,"docker compose run --rm scraper scrape") { next }
+    { print }
+' "$existing" >"$next"
+printf '%s\n' "$line" >>"$next"
+crontab "$next"
+echo "Installed $MODE schedule: $schedule (host cron timezone)."
+echo "Preview with --dry-run; edit or remove it with crontab -e."

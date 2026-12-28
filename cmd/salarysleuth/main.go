@@ -25,7 +25,7 @@ func printExamples() {
 	fmt.Println("   salarysleuth -description \"Software Engineer\" -internships")
 
 	fmt.Println("\n3. Search for jobs in \"San Francisco, CA\" that mention \"Metasploit\" in the job title, and silence the banner:")
-	fmt.Println("   salarysleuth -description \"Metasploit\" -city \"San Francisco, CA\" -silence")
+	fmt.Println("   salarysleuth -description \"Metasploit\" -city \"San Francisco, CA\" -source linkedin -silence")
 
 	fmt.Println("\n4. Search for jobs at top paying tech companies that mention \"Python\":")
 	fmt.Println("   salarysleuth -description \"Python\" -top-pay")

@@ -2,7 +2,7 @@
 # Edit this file to customize job filtering and display
 
 # =============================================================================
-# SCRAPER SETTINGS
+# LEGACY SCRAPER SETTINGS (runtime flags / SCRAPE_* environment control scans)
 # =============================================================================
 scraper:
   pages: 20
@@ -11,7 +11,8 @@ scraper:
 # =============================================================================
 # TELEGRAM NOTIFICATIONS
 # =============================================================================
-# Note: Bot token and chat ID are loaded from .env file (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)
+# Personal delivery is configured in the signed-in account's Alerts panel.
+# Legacy environment credentials are retained for compatibility with older helpers.
 telegram:
   # Set to false to disable notifications
   enabled: true
@@ -202,7 +203,7 @@ filters:
       - "audit"
 
 # =============================================================================
-# DISPLAY SETTINGS
+# LEGACY DISPLAY SETTINGS (dashboard controls determine the displayed view)
 # =============================================================================
 display:
   # Show all jobs and let user filter on the web page
