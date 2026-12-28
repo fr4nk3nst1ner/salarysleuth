@@ -134,9 +134,8 @@ image, data and configuration. The image default is web, and it also supports
 changes; `restart` alone keeps the old binary. Do not run overlapping default
 writers against this JSON storage.
 
-Docker was unavailable during this change: image build, Compose runtime,
-container health check and container trust-store behavior have not been run.
-The files and native/script paths were checked separately.
+Pull requests build this setup and check its health, sign-in, stored data and
+backup/restore. They don't run a live scrape in Docker.
 
 ## Scheduling
 
@@ -166,18 +165,54 @@ schedule works at the limit. These schedules use the web process timezone and
 run while that process is alive. Telegram is optional for viewing/searching;
 configure credentials through the account's Alerts panel for personal delivery.
 
-## Backup and upgrade
+## Backup, restore and upgrade
 
-1. Stop the web process and disable cron/timers; let in-flight writes finish.
-   For Compose use `docker compose stop web`.
-2. Copy/archive the entire data directory, `config.yaml` and private `.env` to a
-   restricted backup outside the checkout. Preserve permissions. Do not back up
-   only `jobs.json`.
+```bash
+# Safe while the tracker runs. Choose a private folder outside the checkout.
+./run-tracker.sh --backup ~/salarysleuth-backups
+./run-tracker.sh --check-backup ~/salarysleuth-backups/salarysleuth-20261228-090000.tar.gz
+
+# Stop the tracker and any scheduled scrape first.
+./run-tracker.sh --restore ~/salarysleuth-backups/salarysleuth-20261228-090000.tar.gz
+```
+
+A backup is one `.tar.gz` with every data file and a checksum for each. It is read
+back and checked before it gets its name. If a data file is already damaged, no
+backup is made and the file is named, so a bad file can't pass for a good backup.
+Backups contain password hashes and Telegram tokens: keep them private, and keep a
+copy on another device. `.env` and `config.yaml` are not included; copy those
+yourself. Nothing schedules or deletes backups for you.
+
+Restore checks the whole backup first, then moves your current data into
+`before-restore-<time>/` inside the data directory. Delete that folder once you
+have checked the result. If a step fails, your data is put back. If the restore is
+killed partway, the tracker refuses to start until you run it again. Links to
+files are backed up as the files themselves, but restore refuses a data directory
+that contains any; links to folders can't be backed up. Restore
+refuses while a tracker answers on this machine's `WEB_PORT`; it can't see one on
+another port or in another container, or a running scrape. Accounts, passwords,
+invitations and enabled alert schedules return to their state in the backup.
+
+With Docker, run the same commands through the scraper service:
+
+```bash
+docker compose run --rm --no-deps -v ~/salarysleuth-backups:/backups scraper backup /backups
+docker compose stop web
+docker compose run --rm --no-deps -v ~/salarysleuth-backups:/backups scraper restore /backups/FILE.tar.gz
+docker compose up -d web
+```
+
+On Linux, files written by the container, backups included, belong to root.
+
+To upgrade:
+
+1. Make a backup, and copy `.env` and `config.yaml`.
+2. Stop the web process and disable cron. For Compose use `docker compose stop web`.
 3. Update to the chosen revision. Native: restart through `run-tracker.sh` to
    rebuild both binaries. Docker: `docker compose up -d --build web`.
-4. Sign in, check existing saved jobs/history and source health, then re-enable
-   the single selected default schedule. Restore the whole stopped data snapshot
-   if rollback is needed; never mix account/settings files from different backups.
+4. Sign in, check saved jobs, history and source health, then re-enable the single
+   selected default schedule. To go back, run the old revision and restore the
+   backup. Never mix files from different backups.
 
 The CLI and tracker use the same version 1 result stream. Upgrade them together:
 older CLI output or unknown warning codes are treated as incomplete, preserving

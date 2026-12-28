@@ -44,7 +44,10 @@ if ! LC_ALL=C crontab -l >"$existing" 2>"$errors"; then
     : >"$existing"
 fi
 # Replace this checkout's marked entry (or its old unmarked runner), keep others.
-awk -v dir="$SCRIPT_DIR" -v marker="# SalarySleuth: $SCRIPT_DIR" '
+# Compare with the path as written to the crontab, where percent is escaped.
+# ENVIRON, unlike -v, leaves backslashes alone.
+CRON_DIR="${SCRIPT_DIR//%/\\%}" awk '
+    BEGIN { dir = ENVIRON["CRON_DIR"]; marker = "# SalarySleuth: " dir }
     index($0,marker) { next }
     index($0,dir "/run-scraper.sh") || index($0,dir "/run-tracker.sh") { next }
     index($0,dir) && index($0,"docker compose run --rm scraper scrape") { next }

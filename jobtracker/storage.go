@@ -26,11 +26,18 @@ func readStore(path, field string, out interface{}) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var shape map[string]json.RawMessage
-	if json.Unmarshal(data, &shape) != nil || shape[field] == nil || json.Unmarshal(data, out) != nil {
-		return false, fmt.Errorf("%s: %w", filepath.Base(path), errStoreDamaged)
+	if err := decodeStore(data, field, out); err != nil {
+		return false, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	return true, nil
+}
+
+func decodeStore(data []byte, field string, out interface{}) error {
+	var shape map[string]json.RawMessage
+	if json.Unmarshal(data, &shape) != nil || shape[field] == nil || json.Unmarshal(data, out) != nil {
+		return errStoreDamaged
+	}
+	return nil
 }
 
 func brokenLink(path string) bool {
@@ -73,7 +80,20 @@ func writeStore(path string, data []byte) error {
 	if err = file.Close(); err != nil {
 		return err
 	}
-	return storeRename(file.Name(), path)
+	if err = storeRename(file.Name(), path); err != nil {
+		return err
+	}
+	syncFolder(dir)
+	return nil
+}
+
+// syncFolder makes a rename survive a power cut. Best effort: some systems
+// can't sync a folder, and the file itself is already saved.
+func syncFolder(dir string) {
+	if folder, err := os.Open(dir); err == nil {
+		folder.Sync()
+		folder.Close()
+	}
 }
 
 // storeError reports a storage failure without exposing paths or file contents.

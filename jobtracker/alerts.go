@@ -115,17 +115,22 @@ func readUserAlertsUnsafe(username string) (UserAlertConfig, error) {
 	if err != nil {
 		return cfg, fmt.Errorf("read alert settings: %w", err)
 	}
+	err = decodeAlerts(data, &cfg)
+	return cfg, err
+}
+
+func decodeAlerts(data []byte, cfg *UserAlertConfig) error {
 	var shape map[string]json.RawMessage
 	if err := json.Unmarshal(data, &shape); err != nil {
-		return cfg, fmt.Errorf("damaged alert settings")
+		return fmt.Errorf("damaged alert settings")
 	}
 	if len(shape["telegram"]) == 0 || string(shape["telegram"]) == "null" || len(shape["schedules"]) == 0 {
-		return cfg, fmt.Errorf("damaged alert settings: missing configuration")
+		return fmt.Errorf("damaged alert settings: missing configuration")
 	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return cfg, fmt.Errorf("damaged alert settings")
+	if err := json.Unmarshal(data, cfg); err != nil {
+		return fmt.Errorf("damaged alert settings")
 	}
-	return cfg, nil
+	return nil
 }
 
 // Whole-snapshot saves are for initial setup/fixtures only. Existing bound

@@ -53,6 +53,23 @@ jobs:
         working-directory: ${{ matrix.module }}
         run: go test -race -count=1 ./...
 
+  smoke:
+    name: Smoke test (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ['docker', 'cron']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run with made-up data
+        env:
+          SMOKE_TARGET: ${{ matrix.target }}
+        run: bash "scripts/smoke-$SMOKE_TARGET.sh"
+
   vulnerability-report:
     name: Vulnerability scan (${{ matrix.module }})
     runs-on: ubuntu-latest
