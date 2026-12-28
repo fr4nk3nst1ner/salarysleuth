@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"fmt"
 	"log"
@@ -17,7 +18,7 @@ import (
 func freshLoginLimit(t *testing.T) {
 	t.Helper()
 	old := loginLimit
-	loginLimit = &loginLimiter{tries: make(map[string][]time.Time)}
+	loginLimit = newLoginLimiter()
 	t.Cleanup(func() { loginLimit = old })
 }
 
@@ -127,7 +128,7 @@ func TestLoginLimitPerAddress(t *testing.T) {
 }
 
 func TestLoginLimitPerAccountAndParallel(t *testing.T) {
-	limiter := &loginLimiter{tries: make(map[string][]time.Time)}
+	limiter := newLoginLimiter()
 	now := time.Now()
 	var group sync.WaitGroup
 	var mu sync.Mutex
@@ -150,7 +151,7 @@ func TestLoginLimitPerAccountAndParallel(t *testing.T) {
 }
 
 func TestSuccessfulLoginsAreNotCounted(t *testing.T) {
-	limiter := &loginLimiter{tries: make(map[string][]time.Time)}
+	limiter := newLoginLimiter()
 	for i := 0; i < 3*loginFailsPerAddress; i++ {
 		undo, wait := limiter.begin("192.0.2.1", "owner", time.Now())
 		if wait != 0 {
@@ -163,17 +164,108 @@ func TestSuccessfulLoginsAreNotCounted(t *testing.T) {
 	}
 }
 
-func TestLoginLimitMemoryIsBounded(t *testing.T) {
-	limiter := &loginLimiter{tries: make(map[string][]time.Time)}
+func TestFullLoginLimitStillLetsPeopleIn(t *testing.T) {
+	limiter := newLoginLimiter()
 	now := time.Now()
 	for i := 0; i < loginMaxKeys; i++ {
 		limiter.begin(fmt.Sprint(i), fmt.Sprint(i), now)
 	}
-	if len(limiter.tries) > loginMaxKeys+1 {
+	if len(limiter.tries) > loginMaxKeys {
 		t.Fatalf("%d entries kept", len(limiter.tries))
 	}
-	if _, wait := limiter.begin("new", "new", now.Add(loginWindow)); wait != 0 || len(limiter.tries) != 2 {
-		t.Fatal("expired entries were not cleared")
+	if _, wait := limiter.begin("new", "new", now); wait != 0 {
+		t.Fatal("a full table refused everyone")
+	}
+	limiter.begin("later", "later", now.Add(loginWindow))
+	if len(limiter.tries) > loginMaxKeys {
+		t.Fatal("table grew past its limit")
+	}
+}
+
+func TestLoginLimitPerIPv6Network(t *testing.T) {
+	limiter := newLoginLimiter()
+	now := time.Now()
+	for i := 0; i < loginFailsPerNetwork; i++ {
+		if _, wait := limiter.begin(fmt.Sprintf("2001:db8:1:%x::/64", i), fmt.Sprint(i), now); wait != 0 {
+			t.Fatalf("attempt %d blocked early", i)
+		}
+	}
+	if _, wait := limiter.begin("2001:db8:1:ffff::/64", "x", now); wait == 0 {
+		t.Fatal("one /48 avoided the limit by changing address")
+	}
+	if _, wait := limiter.begin("2001:db8:2:1::/64", "x", now); wait != 0 {
+		t.Fatal("another network was blocked")
+	}
+}
+
+func TestStrangersCannotLockOutKnownAddress(t *testing.T) {
+	phase1Data(t)
+	freshLoginLimit(t)
+	seedOldAccount(t)
+	if postLogin("owner", "correct horse", "192.0.2.1", nil).Code != 200 {
+		t.Fatal("first sign-in failed")
+	}
+	for i := 0; i < loginFailsPerAccount; i++ {
+		loginLimit.begin(fmt.Sprint("stranger", i), "owner", time.Now())
+	}
+	if postLogin("owner", "correct horse", "192.0.2.2", nil).Code != 429 {
+		t.Fatal("account limit did not apply to a new address")
+	}
+	if postLogin("owner", "correct horse", "192.0.2.1", nil).Code != 200 {
+		t.Fatal("strangers locked the owner out")
+	}
+	for i := 0; i < loginFailsPerAddress; i++ {
+		loginLimit.begin("192.0.2.1", "owner", time.Now())
+	}
+	if postLogin("owner", "correct horse", "192.0.2.1", nil).Code != 429 {
+		t.Fatal("a known address may guess without limit")
+	}
+}
+
+// An alert being sent holds the account read lock. Sign-ins must neither wait
+// for it nor queue a writer, which would block every other signed-in request.
+func TestLoginDoesNotWaitForAlertBeingSent(t *testing.T) {
+	phase1Data(t)
+	freshLoginLimit(t)
+	old := seedOldAccount(t)
+	userStoreMu.RLock()
+	done := make(chan [2]int, 1)
+	go func() {
+		done <- [2]int{postLogin("owner", "wrong", "192.0.2.1", nil).Code, postLogin("owner", "correct horse", "192.0.2.1", nil).Code}
+	}()
+	select {
+	case codes := <-done:
+		userStoreMu.RUnlock()
+		if codes != [2]int{401, 200} {
+			t.Fatalf("got %v", codes)
+		}
+	case <-time.After(20 * time.Second):
+		userStoreMu.RUnlock()
+		t.Fatal("sign-in waited for the account lock")
+	}
+	if loadUsersUnsafe().Users["owner"].PasswordHash != old {
+		t.Fatal("password file written without the lock")
+	}
+}
+
+func TestQueuedLoginStopsWhenVisitorLeaves(t *testing.T) {
+	phase1Data(t)
+	freshLoginLimit(t)
+	seedOldAccount(t)
+	for i := 0; i < cap(passwordChecks); i++ {
+		passwordChecks <- struct{}{}
+		defer func() { <-passwordChecks }()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	request := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"owner","password":"x"}`)).WithContext(ctx)
+	started := time.Now()
+	handleLoginAPI(httptest.NewRecorder(), request)
+	if time.Since(started) > passwordCheckWait/2 {
+		t.Fatal("kept waiting after the visitor left")
+	}
+	if len(loginLimit.tries) != 0 {
+		t.Fatal("an unchecked attempt was counted")
 	}
 }
 

@@ -16,27 +16,56 @@ import (
 const (
 	loginWindow          = 15 * time.Minute
 	loginFailsPerAddress = 10
+	loginFailsPerNetwork = 30 // IPv6 /48, which one person can hold.
 	loginFailsPerAccount = 50
 	loginMaxKeys         = 10000
+	loginKnownFor        = 30 * 24 * time.Hour
+	passwordCheckWait    = 10 * time.Second
 )
 
 type loginLimiter struct {
 	mu    sync.Mutex
 	tries map[string][]time.Time
+	known map[[2]string]time.Time // Address and account of successful sign-ins.
 }
 
-var loginLimit = &loginLimiter{tries: make(map[string][]time.Time)}
+func newLoginLimiter() *loginLimiter {
+	return &loginLimiter{tries: make(map[string][]time.Time), known: make(map[[2]string]time.Time)}
+}
+
+var loginLimit = newLoginLimiter()
 
 // Password hashing is deliberately slow, so don't let requests use every core.
 var passwordChecks = make(chan struct{}, 2)
+
+// remember keeps strangers from locking an owner out: the account limit doesn't
+// apply to an address that signed in to that account before.
+func (l *loginLimiter) remember(address, account string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for key, at := range l.known {
+		if now.Sub(at) >= loginKnownFor {
+			delete(l.known, key)
+		}
+	}
+	l.known[[2]string{address, account}] = now
+}
 
 // begin counts an attempt before the password is checked, so parallel requests
 // can't pass the limit together. Call undo when the password was right.
 func (l *loginLimiter) begin(address, account string, now time.Time) (undo func(), wait time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	keys := []string{"address:" + address, "account:" + account}
-	limits := []int{loginFailsPerAddress, loginFailsPerAccount}
+	keys := []string{"address:" + address}
+	limits := []int{loginFailsPerAddress}
+	if prefix, err := netip.ParsePrefix(address); err == nil {
+		if network, err := prefix.Addr().Prefix(48); err == nil {
+			keys, limits = append(keys, "network:"+network.String()), append(limits, loginFailsPerNetwork)
+		}
+	}
+	if at, ok := l.known[[2]string{address, account}]; !ok || now.Sub(at) >= loginKnownFor {
+		keys, limits = append(keys, "account:"+account), append(limits, loginFailsPerAccount)
+	}
 	for i, key := range keys {
 		recent := l.recent(key, now)
 		if len(recent) >= limits[i] {
@@ -48,12 +77,16 @@ func (l *loginLimiter) begin(address, account string, now time.Time) (undo func(
 	if wait > 0 {
 		return nil, wait
 	}
-	if len(l.tries) >= loginMaxKeys {
+	if len(l.tries)+len(keys) > loginMaxKeys {
 		for key := range l.tries {
 			l.recent(key, now)
 		}
-		if len(l.tries) >= loginMaxKeys {
-			return nil, time.Minute // Refuse rather than forget who is guessing.
+		// Still full: forget a few at random rather than refuse everyone.
+		for key := range l.tries {
+			if len(l.tries)+len(keys) <= loginMaxKeys {
+				break
+			}
+			delete(l.tries, key)
 		}
 	}
 	for _, key := range keys {

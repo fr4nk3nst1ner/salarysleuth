@@ -414,6 +414,29 @@ func handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte(loginPageHTML))
 }
 
+// saveUpgradedPassword is best effort: the old hash still works. An alert being
+// sent can hold the account lock for a while, so if it's busy, leave the upgrade
+// for the next sign-in rather than make everyone wait.
+func saveUpgradedPassword(user User, upgraded string) {
+	if !userStoreMu.TryLock() {
+		return
+	}
+	defer userStoreMu.Unlock()
+	store, err := readUsersUnsafe()
+	if err != nil {
+		return
+	}
+	current, exists := store.Users[user.Username]
+	if !exists || !current.CreatedAt.Equal(user.CreatedAt) || current.PasswordHash != user.PasswordHash {
+		return
+	}
+	current.PasswordHash = upgraded
+	store.Users[user.Username] = current
+	if err := saveUsersUnsafe(store); err != nil {
+		log.Printf("Could not save the upgraded password for %s: %v", user.Username, err)
+	}
+}
+
 func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 	if !authenticationAvailable(w) {
 		return
@@ -454,41 +477,31 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 	if !exists {
 		stored = noAccountHash
 	}
-	passwordChecks <- struct{}{}
+	select {
+	case passwordChecks <- struct{}{}:
+	case <-r.Context().Done():
+		undo()
+		return
+	case <-time.After(passwordCheckWait):
+		undo()
+		jsonError(w, "Sign-in is busy. Try again in a moment.", http.StatusServiceUnavailable)
+		return
+	}
 	valid := verifyPassword(req.Password, stored) && exists
 	upgraded := ""
-	if valid && passwordNeedsUpgrade(stored) {
-		var err error
-		if upgraded, err = hashPassword(req.Password); err != nil {
+	if passwordNeedsUpgrade(stored) {
+		if !valid { // Old hashes are quicker to check; don't let that show.
+			verifyPassword(req.Password, noAccountHash)
+		} else if hash, err := hashPassword(req.Password); err != nil {
 			log.Printf("Could not upgrade the stored password for %s: %v", user.Username, err)
+		} else {
+			upgraded = hash
 		}
 	}
 	<-passwordChecks
 
-	// The account may have been deleted or changed meanwhile. Holding the lock
-	// also keeps deletion from missing the new session.
-	userStoreMu.Lock()
-	defer userStoreMu.Unlock()
-	if valid {
-		store, err := readUsersUnsafe()
-		if err != nil {
-			undo()
-			jsonError(w, "User storage unavailable; restore users.json from backup before signing in", http.StatusServiceUnavailable)
-			return
-		}
-		current, stillThere := store.Users[req.Username]
-		valid = stillThere && current.CreatedAt.Equal(user.CreatedAt) &&
-			(current.PasswordHash == stored || !passwordNeedsUpgrade(current.PasswordHash) && passwordNeedsUpgrade(stored))
-		user = current
-		if valid && upgraded != "" && current.PasswordHash == stored {
-			current.PasswordHash = upgraded
-			store.Users[req.Username] = current
-			if err := saveUsersUnsafe(store); err != nil { // The old hash still works.
-				log.Printf("Could not save the upgraded password for %s: %v", user.Username, err)
-			}
-		}
-	}
 	if !valid {
+		// Take no lock here: strangers must not be able to hold up other requests.
 		// People sometimes type a password as the username, so log only real names.
 		name := "unknown account"
 		if exists {
@@ -498,6 +511,21 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "Invalid username or password", http.StatusUnauthorized)
 		return
 	}
+	if upgraded != "" {
+		saveUpgradedPassword(user, upgraded)
+	}
+
+	// The account may have been deleted meanwhile. Holding the lock also keeps
+	// deletion from missing the new session.
+	userStoreMu.RLock()
+	defer userStoreMu.RUnlock()
+	current, stillThere := loadUsersUnsafe().Users[req.Username]
+	if !stillThere || !current.CreatedAt.Equal(user.CreatedAt) {
+		jsonError(w, "Invalid username or password", http.StatusUnauthorized)
+		return
+	}
+	user = current
+	loginLimit.remember(address, user.Username, time.Now())
 	undo()
 
 	token := createSession(user.Username, user.Role)

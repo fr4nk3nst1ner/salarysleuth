@@ -66,8 +66,10 @@ Saving jobs, history, alerts and new searches need an account; refresh and Admin
 need an admin.
 
 Failed sign-ins are logged with their address and limited to 10 per address and
-50 per account in 15 minutes. The counts clear on restart, and people already
-signed in are not affected. Behind a reverse proxy, set `WEB_BEHIND_PROXY=true`
+50 per account in 15 minutes (30 per IPv6 /48 network). The account limit doesn't
+apply to an address that signed in to that account in the last 30 days. Someone
+guessing from many addresses can still block sign-in from new addresses. Counts
+and remembered addresses clear on restart; people signed in are not affected. Behind a reverse proxy, set `WEB_BEHIND_PROXY=true`
 so visitors are counted separately, but only if the proxy replaces any
 `X-Real-Ip` a visitor sends. The session cookie is HTTPS-only when the
 connection is HTTPS or the proxy sends `X-Forwarded-Proto: https`.

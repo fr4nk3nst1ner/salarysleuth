@@ -14,7 +14,9 @@ if [[ "$(id -u)" == 0 ]]; then
     if [[ "$uid" == 0 ]]; then uid=10001 gid=10001; fi
     as_user=(setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs env HOME=/tmp)
     give_data_to_user() {
-        find "$DATA_DIR" -xdev ! -uid "$uid" -exec chown -h "$uid:$gid" {} +
+        # A running tracker may replace a file meanwhile, so try twice.
+        local files=(find "$DATA_DIR" -ignore_readdir_race -xdev ! -uid "$uid" -exec chown -h "$uid:$gid" {} +)
+        "${files[@]}" 2>/dev/null || "${files[@]}"
     }
 fi
 prepare() {
@@ -40,7 +42,10 @@ case "${1:-web}" in
         fi
         status=0
         /app/jobtracker "-$1" "$2" || status=$?
-        give_data_to_user
+        if ! give_data_to_user; then
+            echo "Could not hand $DATA_DIR to user ID $uid" >&2
+            if [[ "$1" == restore ]]; then status=1; fi
+        fi
         exit "$status" ;;
     *) echo "Usage: [web|scrape|scrape-and-web|backup FOLDER|check-backup FILE|restore FILE]" >&2; exit 2 ;;
 esac
