@@ -45,4 +45,19 @@ async function run(call, replies) {
     assert.equal(toasts[0][0], 'success');
     assert.equal(rendered.length, 1);
   }
+  // Midnight is a real hour, and an empty time is refused.
+  for (const [time, want] of [['00:30', [0, 30]], ['09:05', [9, 5]], ['23:00', [23, 0]], ['', null]]) {
+    const values = { 'sched-name': 'Check', 'sched-type': 'default', 'sched-query': '', 'sched-frequency': 'daily', 'sched-time': time };
+    let sent = null;
+    const context = {
+      document: { getElementById: id => ({ value: values[id], checked: false }) },
+      fetch: async (url, options) => { sent = JSON.parse(options.body); return reply(200, { schedules: [] }); },
+      showToast() {}, renderSchedules() {}, alertReply: res => res.json(), alertFailed(title, err) { throw err; },
+    };
+    vm.createContext(context);
+    vm.runInContext(shipped('addSchedule'), context);
+    context.addSchedule();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(sent && [sent.hour, sent.minute], want, 'time ' + time);
+  }
 })().catch(err => { console.error(err); process.exit(1); });

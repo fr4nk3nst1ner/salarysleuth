@@ -943,6 +943,16 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.logo span { color: var(--text-primary); }
 		.tagline { color: var(--text-secondary); font-size: 1rem; }
 
+		#source-health {
+			max-width: 1400px;
+			margin: 0 auto;
+			padding: 0.75rem 1.5rem 0;
+			color: var(--text-secondary);
+			font-size: 0.8rem;
+			text-align: center;
+			overflow-wrap: anywhere;
+		}
+
 		.filters-panel {
 			background: var(--bg-secondary);
 			border: 1px solid var(--border-color);
@@ -2592,6 +2602,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		var lastPartialCount = 0;
 		var searchPollingInterval = null;
 		var activeSearchRunID = null;
+		var latestSearchRunID = null; // Kept when a newer search fails to start.
 		var searchRequestSequence = 0;
 
 		function checkAuth() {
@@ -2679,13 +2690,13 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
 					if (sequence !== searchRequestSequence) return;
-					activeSearchRunID = data.run_id || null;
+					activeSearchRunID = latestSearchRunID = data.run_id || null;
 					if (data.is_searching) {
+						rememberClosedSearch(null); // It is open again.
 						var btn = document.getElementById('custom-search-btn');
 						var btnText = document.getElementById('custom-search-btn-text');
 						var cancelBtn = document.getElementById('cancel-search-btn');
 						var statusMsg = document.getElementById('search-status-msg');
-						updateSourceHealth(data);
 						var input = document.getElementById('custom-search-input');
 						btn.disabled = true;
 						btn.classList.add('refreshing');
@@ -2713,7 +2724,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						if (!searchPollingInterval) {
 							searchPollingInterval = setInterval(pollSearchStatus, 4000);
 						}
-					} else if (data.query) {
+					} else if (data.query && !wasSearchClosed(data.run_id)) {
 						showSearchCompletion(data, false);
 					}
 				})
@@ -2760,9 +2771,15 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			})
 			.then(function(res) { return res.json().then(function(d) { return { status: res.status, data: d }; }); })
 			.then(function(result) {
-				if (sequence !== searchRequestSequence) return;
+				if (sequence !== searchRequestSequence) {
+					if (!viewingSearchResults && result.data.run_id) { // Closed while starting.
+						latestSearchRunID = result.data.run_id;
+						rememberClosedSearch(latestSearchRunID);
+					}
+					return;
+				}
 				if (result.data.success && result.data.run_id) {
-					activeSearchRunID = result.data.run_id;
+					activeSearchRunID = latestSearchRunID = result.data.run_id;
 					if (!searchPollingInterval) {
 						searchPollingInterval = setInterval(pollSearchStatus, 4000);
 					}
@@ -2802,6 +2819,16 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			cancelBtn.classList.add('hidden');
 		}
 
+		// Remember a closed search, so reloading doesn't bring its results back.
+		function rememberClosedSearch(runID) {
+			try { localStorage.setItem('closedSearch', runID || ''); } catch (err) {}
+		}
+		function wasSearchClosed(runID) {
+			try { return !!runID && localStorage.getItem('closedSearch') === runID; } catch (err) { return false; }
+		}
+
+		// Describes the default jobs, so only a refresh changes it. A custom search
+		// reports its sources in its own status message.
 		function updateSourceHealth(data) {
 			var notice = document.getElementById('source-health');
 			if (notice && data.source_summary) notice.textContent = data.source_summary;
@@ -2817,8 +2844,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			};
 		}
 
+		// notify is false when a page load finds a search that had already ended.
 		function showSearchCompletion(data, notify) {
-			updateSourceHealth(data);
 			var results = data.results || [];
 			var outcome = scanPresentation(data, 'Search');
 			var statusMsg = document.getElementById('search-status-msg');
@@ -2826,6 +2853,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			statusMsg.textContent = outcome.title + ': ' + results.length + ' jobs for "' + data.query + '". ' + (data.source_summary || data.error || outcome.message);
 			if (results.length > 0) {
 				showSearchResults(results, data.query);
+			} else if (!notify) {
+				rememberClosedSearch(data.run_id); // Leave the default jobs in place and say this once.
 			} else {
 				var title = data.status === 'success' ? 'No results' : outcome.title;
 				document.getElementById('jobs-container').innerHTML = '<div class="empty-state"><h2>' + escapeHtml(title) + '</h2><p>' + escapeHtml(data.error || outcome.message) + '</p><p>Try another search or return to default jobs.</p></div>';
@@ -2847,10 +2876,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						return;
 					}
 					if (data.run_id !== runID) return;
-					updateSourceHealth(data);
 					var statusMsg = document.getElementById('search-status-msg');
 					if (data.is_searching) {
-						statusMsg.textContent = data.message;
+						var failed = Object.keys(data.sources || {}).filter(function(name) { return data.sources[name].status !== 'success'; });
+						statusMsg.textContent = data.message + failed.map(function(name) { return ' ' + name + ': ' + data.sources[name].status + '.'; }).join('');
 						var pc = data.partial_count || 0;
 						if (pc > 0 && pc !== lastPartialCount) {
 							lastPartialCount = pc;
@@ -2879,6 +2908,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function closeSearchResults() {
+			rememberClosedSearch(latestSearchRunID);
 			searchRequestSequence++;
 			activeSearchRunID = null;
 			if (searchPollingInterval) { clearInterval(searchPollingInterval); searchPollingInterval = null; }
@@ -2989,10 +3019,16 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			}
 		}
 
+		// Panels can open below the visible part of the page.
+		function revealPanel(panel) {
+			panel.classList.remove('hidden');
+			panel.scrollIntoView({ block: 'start' });
+		}
+
 		function toggleSavedJobsPanel() {
 			var panel = document.getElementById('saved-jobs-panel');
 			if (panel.classList.contains('hidden')) {
-				panel.classList.remove('hidden');
+				revealPanel(panel);
 				loadSavedJobsList();
 			} else {
 				panel.classList.add('hidden');
@@ -3072,7 +3108,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		function toggleAdminPanel() {
 			var panel = document.getElementById('admin-panel');
 			if (panel.classList.contains('hidden')) {
-				panel.classList.remove('hidden');
+				revealPanel(panel);
 				loadAdminData();
 			} else {
 				panel.classList.add('hidden');
@@ -3230,7 +3266,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		function toggleHistoryPanel() {
 			var panel = document.getElementById('history-panel');
 			if (panel.classList.contains('hidden')) {
-				panel.classList.remove('hidden');
+				revealPanel(panel);
 				loadHistory();
 			} else {
 				panel.classList.add('hidden');
@@ -3240,7 +3276,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		function toggleAdminHistoryPanel() {
 			var panel = document.getElementById('admin-history-panel');
 			if (panel.classList.contains('hidden')) {
-				panel.classList.remove('hidden');
+				revealPanel(panel);
 				loadAdminHistoryData();
 			} else {
 				panel.classList.add('hidden');
@@ -3426,9 +3462,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		function toggleAlertsPanel() {
 			var panel = document.getElementById('alerts-panel');
-			panel.classList.toggle('hidden');
-			if (!panel.classList.contains('hidden')) {
+			if (panel.classList.contains('hidden')) {
+				revealPanel(panel);
 				loadAlertsConfig();
+			} else {
+				panel.classList.add('hidden');
 			}
 		}
 
@@ -3543,10 +3581,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var query = document.getElementById('sched-query').value.trim();
 			var freq = document.getElementById('sched-frequency').value;
 			var timeParts = document.getElementById('sched-time').value.split(':');
+			var hour = parseInt(timeParts[0], 10), minute = parseInt(timeParts[1], 10); // Midnight is 0.
 			var notifyEmpty = document.getElementById('sched-notify-empty').checked;
 
 			if (!name) { showToast('warning', 'Missing', 'Enter a schedule name'); return; }
 			if (type === 'custom' && !query) { showToast('warning', 'Missing', 'Enter a search query'); return; }
+			if (isNaN(hour) || isNaN(minute)) { showToast('warning', 'Missing', 'Enter a time'); return; }
 
 			var days = [];
 			if (freq === 'custom') {
@@ -3561,8 +3601,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				query: type === 'custom' ? query : '',
 				schedule: freq,
 				days: days,
-				hour: parseInt(timeParts[0]) || 9,
-				minute: parseInt(timeParts[1]) || 0,
+				hour: hour,
+				minute: minute,
 				enabled: true,
 				notify_empty: notifyEmpty
 			};
