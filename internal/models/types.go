@@ -23,5 +23,7 @@ type Salary struct {
 
 // ScrapeProgress represents the progress of a scraping operation
 type ScrapeProgress struct {
-	FoundJobs int `json:"found_jobs"`
-} 
+	FoundJobs int                `json:"found_jobs"`
+	OnResults func([]SalaryInfo) `json:"-"`
+	Warnings  []SourceWarning    `json:"-"`
+}

@@ -7,7 +7,7 @@ WORKDIR /build
 COPY . .
 
 # Build the main salarysleuth executable
-RUN CGO_ENABLED=0 GOOS=linux go build -o /app/salarysleuth ./cmd/salarysleuth/main.go && chmod +x /app/salarysleuth
+RUN CGO_ENABLED=0 GOOS=linux go build -o /app/salarysleuth ./cmd/salarysleuth && chmod +x /app/salarysleuth
 
 # Build the jobtracker binary
 WORKDIR /build/jobtracker

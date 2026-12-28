@@ -119,6 +119,9 @@ func executeScheduledScan(username string, cfg UserAlertConfig, schedIdx int) {
 	}
 
 	if len(jobs) > 0 {
+		if err != nil {
+			sched.Name += " (incomplete scan: " + err.Error() + ")"
+		}
 		if err := sendUserTelegramJobAlert(cfg.Telegram, sched.Name, jobs); err != nil {
 			log.Printf("Scheduler: failed to send alert to %s: %v", username, err)
 		} else {
@@ -134,46 +137,9 @@ func executeScheduledScan(username string, cfg UserAlertConfig, schedIdx int) {
 
 func runScheduledDefaultScan() ([]Job, error) {
 	jobs, err := runSalarySleuth(config.Description, config.Pages)
-	if err != nil {
-		return nil, err
-	}
-	filteredJobs := filterOffsecJobs(jobs)
-	cfg, _ := LoadConfig()
-	tagged := TagJobs(filteredJobs, cfg)
-	result := make([]Job, len(tagged))
-	for i, t := range tagged {
-		result[i] = t.Job
-	}
-	return result, nil
+	return filterOffsecJobs(jobs), err
 }
 
 func runScheduledCustomScan(query string) ([]Job, error) {
-	sources := []string{"linkedin", "greenhouse", "lever"}
-	perSourceTimeout := 3 * time.Minute
-	var allJobs []Job
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-
-	for _, src := range sources {
-		wg.Add(1)
-		go func(source string) {
-			defer wg.Done()
-			ctx, cancel := context.WithTimeout(context.Background(), perSourceTimeout)
-			defer cancel()
-
-			srcJobs, err := runSingleSourceSearch(ctx, query, config.Pages, source)
-			if err != nil {
-				log.Printf("Scheduler: source %s error for '%s': %v", source, query, err)
-				return
-			}
-			if len(srcJobs) > 0 {
-				mu.Lock()
-				allJobs = append(allJobs, srcJobs...)
-				mu.Unlock()
-			}
-		}(src)
-	}
-
-	wg.Wait()
-	return allJobs, nil
+	return runSalarySleuthWithContext(context.Background(), query, config.Pages)
 }

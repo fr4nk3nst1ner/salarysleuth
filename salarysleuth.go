@@ -15,15 +15,16 @@ func main() {
 		fmt.Println("Error getting current file path")
 		os.Exit(1)
 	}
-	
+
 	// Get the project root directory (parent of the current file)
 	projectRoot := filepath.Dir(filename)
 
 	// Build the path to the main.go file
-	mainPath := filepath.Join(projectRoot, "cmd", "salarysleuth", "main.go")
+	mainPath := filepath.Join(projectRoot, "cmd", "salarysleuth")
 
 	// Create the command to run the main program
 	cmd := exec.Command("go", "run", mainPath)
+	cmd.Dir = projectRoot
 
 	// Pass through all command line arguments
 	cmd.Args = append(cmd.Args, os.Args[1:]...)

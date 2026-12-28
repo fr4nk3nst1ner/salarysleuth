@@ -2,9 +2,11 @@ package scraper
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -83,38 +85,50 @@ var leverCompanies = []string{
 
 // ScrapeLever scrapes job listings from Lever's public API
 func ScrapeLever(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
-	httpClient := client.CreateProxyHTTPClient(proxyURL)
+	httpClient := sourceClient(proxyURL)
 	var results []models.SalaryInfo
+	completed, failed, missing, attempted := 0, 0, 0, 0
 
 	if debug {
-		fmt.Printf("Searching Lever for jobs with description: %s\n", description)
+		fmt.Fprintf(os.Stderr, "Searching Lever for jobs with description: %s\n", description)
 	}
 
 	for _, company := range leverCompanies {
 		// Skip if not in top paying companies when filter is enabled
 		if topPayOnly && !utils.IsTopPayingCompany(company, debug) {
 			if debug {
-				fmt.Printf("Skipping %s - not in top paying companies list\n", company)
+				fmt.Fprintf(os.Stderr, "Skipping %s - not in top paying companies list\n", company)
 			}
 			continue
 		}
 
 		if debug {
-			fmt.Printf("Fetching jobs from Lever for %s\n", company)
+			fmt.Fprintf(os.Stderr, "Fetching jobs from Lever for %s\n", company)
 		}
 
+		attempted++
 		jobs, err := fetchLeverJobs(httpClient, company, debug)
-		if err != nil {
-			if debug {
-				fmt.Printf("Error fetching jobs for %s: %v\n", company, err)
-			}
+		if errors.Is(err, errBoardNotFound) {
+			missing++
+			progress.Warnings = append(progress.Warnings, models.SourceWarning{Code: "board_not_found", Board: company, Company: formatLeverCompanyName(company)})
+			progress.Update(results)
 			continue
+		}
+		if err != nil {
+			failed++
+			if debug {
+				fmt.Fprintf(os.Stderr, "Error fetching jobs for %s: %v\n", company, err)
+			}
+			if len(jobs) == 0 {
+				continue
+			}
 		}
 
 		if debug {
-			fmt.Printf("Found %d total jobs for %s\n", len(jobs), company)
+			fmt.Fprintf(os.Stderr, "Found %d total jobs for %s\n", len(jobs), company)
 		}
 
+		completed++
 		// Filter and process jobs
 		matchingJobs := 0
 		for _, job := range jobs {
@@ -154,25 +168,25 @@ func ScrapeLever(description string, pages int, debug bool, proxyURL string, pro
 
 			results = append(results, jobInfo)
 			if debug {
-				fmt.Printf("Added job: %s at %s (%s) - Salary: %s\n", jobInfo.Title, jobInfo.Company, jobInfo.Location, salary)
+				fmt.Fprintf(os.Stderr, "Added job: %s at %s (%s) - Salary: %s\n", jobInfo.Title, jobInfo.Company, jobInfo.Location, salary)
 			}
 		}
 
 		if debug && matchingJobs > 0 {
-			fmt.Printf("Found %d matching jobs for %s\n", matchingJobs, company)
+			fmt.Fprintf(os.Stderr, "Found %d matching jobs for %s\n", matchingJobs, company)
 		}
 
-		progress.FoundJobs = len(results)
+		progress.Update(results)
 
 		// Add delay between companies
 		delay := time.Duration(rand.Int63n(int64(maxLeverDelay-minLeverDelay))) + minLeverDelay
 		if debug {
-			fmt.Printf("Waiting %v before next company\n", delay)
+			fmt.Fprintf(os.Stderr, "Waiting %v before next company\n", delay)
 		}
-		time.Sleep(delay)
+		sourceSleep(delay)
 	}
 
-	return results, nil
+	return results, boardCoverageError(completed, failed, missing, attempted)
 }
 
 // fetchLeverJobs fetches all job listings from a company's Lever board using the public API
@@ -198,6 +212,9 @@ func fetchLeverJobs(httpClient *http.Client, company string, debug bool) ([]Leve
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errBoardNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("received non-200 status code: %d", resp.StatusCode)
 	}
@@ -213,7 +230,7 @@ func fetchLeverJobs(httpClient *http.Client, company string, debug bool) ([]Leve
 		if len(preview) > 500 {
 			preview = preview[:500] + "..."
 		}
-		fmt.Printf("Lever API response preview:\n%s\n", preview)
+		fmt.Fprintf(os.Stderr, "Lever API response preview:\n%s\n", preview)
 	}
 
 	// Lever returns {"ok":false,"error":"..."} for invalid/inactive boards
@@ -226,7 +243,19 @@ func fetchLeverJobs(httpClient *http.Client, company string, debug bool) ([]Leve
 		return nil, fmt.Errorf("failed to parse JSON response: %v", err)
 	}
 
-	return jobs, nil
+	if jobs == nil {
+		return nil, fmt.Errorf("missing postings array in source response")
+	}
+	valid := make([]LeverJob, 0, len(jobs))
+	for _, job := range jobs {
+		if strings.TrimSpace(job.ID) != "" && strings.TrimSpace(job.Text) != "" && strings.TrimSpace(job.HostedURL) != "" {
+			valid = append(valid, job)
+		}
+	}
+	if len(valid) != len(jobs) {
+		return valid, &models.CoverageError{Completed: len(valid), Failed: len(jobs) - len(valid)}
+	}
+	return valid, nil
 }
 
 // extractLeverSalary extracts salary information from a Lever job posting
@@ -259,7 +288,7 @@ func extractLeverSalary(job LeverJob, debug bool) string {
 
 	if salaryMatch := utils.FindSalaryInText(fullText); salaryMatch != "" {
 		if debug {
-			fmt.Printf("Found salary in text: %s\n", salaryMatch)
+			fmt.Fprintf(os.Stderr, "Found salary in text: %s\n", salaryMatch)
 		}
 		return salaryMatch
 	}
@@ -301,7 +330,7 @@ func formatLeverCompanyName(slug string) string {
 		"jumpcloud":          "JumpCloud",
 		"hive":               "Hive",
 		"neon":               "Neon",
-		"canarytechnologies":  "Canary Technologies",
+		"canarytechnologies": "Canary Technologies",
 		"prosper":            "Prosper",
 		"nextgenfed":         "NextGen Federal Systems",
 		"greenlight":         "Greenlight",

@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -26,12 +27,13 @@ const (
 // Note: Monster uses bot protection (CAPTCHA) which may block automated requests.
 // This scraper attempts HTML parsing but may return empty results if blocked.
 func ScrapeMonster(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
-	httpClient := client.CreateProxyHTTPClient(proxyURL)
+	httpClient := sourceClient(proxyURL)
 	var results []models.SalaryInfo
+	completed, failed := 0, 0
 
 	if debug {
-		fmt.Printf("Searching Monster for jobs with description: %s\n", description)
-		fmt.Println("Note: Monster uses bot protection - results may be limited")
+		fmt.Fprintf(os.Stderr, "Searching Monster for jobs with description: %s\n", description)
+		fmt.Fprintln(os.Stderr, "Note: Monster uses bot protection - results may be limited")
 	}
 
 	// Format search query
@@ -42,7 +44,7 @@ func ScrapeMonster(description string, pages int, debug bool, proxyURL string, p
 		searchURL := fmt.Sprintf("%s?q=%s&page=%d", monsterSearchURL, query, page)
 
 		if debug {
-			fmt.Printf("Fetching page %d: %s\n", page, searchURL)
+			fmt.Fprintf(os.Stderr, "Fetching page %d: %s\n", page, searchURL)
 		}
 
 		// Get the search results page with retries
@@ -51,52 +53,59 @@ func ScrapeMonster(description string, pages int, debug bool, proxyURL string, p
 
 		for retry := 0; retry < monsterMaxRetries; retry++ {
 			pageResults, err = fetchMonsterSearchPage(httpClient, searchURL, topPayOnly, debug)
-			if err == nil {
+			if err == nil || len(pageResults) > 0 {
 				break
 			}
 
 			if strings.Contains(err.Error(), "blocked") || strings.Contains(err.Error(), "captcha") {
 				if debug {
-					fmt.Printf("Monster appears to be blocking requests (bot protection)\n")
+					fmt.Fprintf(os.Stderr, "Monster appears to be blocking requests (bot protection)\n")
 				}
 				// Return what we have so far instead of failing completely
-				fmt.Println("Warning: Monster is using bot protection. Consider using other sources.")
-				return results, nil
+				fmt.Fprintln(os.Stderr, "Warning: Monster is using bot protection. Consider using other sources.")
+				return results, &models.CoverageError{Completed: completed, Failed: pages - completed}
 			}
 
 			if retry < monsterMaxRetries-1 {
 				delay := time.Duration(rand.Int63n(int64(maxMonsterDelay-minMonsterDelay))) + minMonsterDelay
 				if debug {
-					fmt.Printf("Retry %d: waiting %v before retry\n", retry+1, delay)
+					fmt.Fprintf(os.Stderr, "Retry %d: waiting %v before retry\n", retry+1, delay)
 				}
-				time.Sleep(delay)
+				sourceSleep(delay)
 			}
 		}
 
 		if err != nil {
 			if debug {
-				fmt.Printf("Error fetching page %d: %v\n", page, err)
+				fmt.Fprintf(os.Stderr, "Error fetching page %d: %v\n", page, err)
 			}
-			continue
+			failed++
+			if len(pageResults) == 0 {
+				continue
+			}
 		}
 
+		completed++
 		results = append(results, pageResults...)
-		progress.FoundJobs = len(results)
+		progress.Update(results)
 
 		if debug {
-			fmt.Printf("Found %d jobs on page %d (total: %d)\n", len(pageResults), page, len(results))
+			fmt.Fprintf(os.Stderr, "Found %d jobs on page %d (total: %d)\n", len(pageResults), page, len(results))
 		}
 
 		// Add delay between pages
 		if page < pages {
 			delay := time.Duration(rand.Int63n(int64(maxMonsterDelay-minMonsterDelay))) + minMonsterDelay
 			if debug {
-				fmt.Printf("Waiting %v before next page\n", delay)
+				fmt.Fprintf(os.Stderr, "Waiting %v before next page\n", delay)
 			}
-			time.Sleep(delay)
+			sourceSleep(delay)
 		}
 	}
 
+	if failed > 0 {
+		return results, &models.CoverageError{Completed: completed, Failed: failed}
+	}
 	return results, nil
 }
 
@@ -150,7 +159,7 @@ func fetchMonsterSearchPage(httpClient *http.Client, searchURL string, topPayOnl
 		if len(preview) > 1000 {
 			preview = preview[:1000] + "..."
 		}
-		fmt.Printf("Monster response preview:\n%s\n", preview)
+		fmt.Fprintf(os.Stderr, "Monster response preview:\n%s\n", preview)
 	}
 
 	// Parse the HTML
@@ -160,6 +169,7 @@ func fetchMonsterSearchPage(httpClient *http.Client, searchURL string, topPayOnl
 	}
 
 	var results []models.SalaryInfo
+	recognized, unreadable := false, 0
 
 	// Monster uses various selectors for job cards - try multiple patterns
 	jobCardSelectors := []string{
@@ -199,11 +209,7 @@ func fetchMonsterSearchPage(httpClient *http.Client, searchURL string, topPayOnl
 
 			// Skip if essential fields are missing
 			if title == "" || company == "" {
-				return
-			}
-
-			// Check if company is in top paying list if filter is enabled
-			if topPayOnly && !utils.IsTopPayingCompany(company, debug) {
+				unreadable++
 				return
 			}
 
@@ -227,6 +233,15 @@ func fetchMonsterSearchPage(httpClient *http.Client, searchURL string, topPayOnl
 				} else {
 					jobURL = href
 				}
+			}
+
+			if strings.TrimSpace(jobURL) == "" {
+				unreadable++
+				return
+			}
+			recognized = true
+			if topPayOnly && !utils.IsTopPayingCompany(company, debug) {
+				return
 			}
 
 			// Extract salary information
@@ -260,16 +275,22 @@ func fetchMonsterSearchPage(httpClient *http.Client, searchURL string, topPayOnl
 
 			results = append(results, jobInfo)
 			if debug {
-				fmt.Printf("Added job: %s at %s (%s)\n", title, company, location)
+				fmt.Fprintf(os.Stderr, "Added job: %s at %s (%s)\n", title, company, location)
 			}
 		})
 
 		// If we found results with this selector, don't try others
-		if len(results) > 0 {
+		if doc.Find(selector).Length() > 0 {
 			break
 		}
 	}
 
+	if !recognized {
+		return nil, fmt.Errorf("unrecognized search response; coverage unknown")
+	}
+	if unreadable > 0 {
+		return results, &models.CoverageError{Completed: 1, Failed: unreadable}
+	}
 	return results, nil
 }
 

@@ -215,8 +215,7 @@ func cleanExpiredSessions() {
 // --- Auth helpers ---
 
 func isAuthEnabled() bool {
-	store := loadUsers()
-	return len(store.Users) > 0
+	return authenticationMode() != "open"
 }
 
 func authenticateRequest(r *http.Request) *User {
@@ -246,6 +245,9 @@ func isValidUsername(s string) bool {
 
 func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !authenticationAvailable(w) {
+			return
+		}
 		if !isAuthEnabled() {
 			r.Header.Set("X-Auth-User", "anonymous")
 			r.Header.Set("X-Auth-Role", "admin")
@@ -267,6 +269,9 @@ func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 func requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !authenticationAvailable(w) {
+			return
+		}
 		if !isAuthEnabled() {
 			r.Header.Set("X-Auth-User", "anonymous")
 			r.Header.Set("X-Auth-Role", "admin")
@@ -297,7 +302,14 @@ func requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 func seedAdminUser() {
 	userStoreMu.Lock()
 	defer userStoreMu.Unlock()
-	store := loadUsersUnsafe()
+	store, err := readUsersUnsafe()
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Print("Admin initialization refused: user storage unavailable")
+			return
+		}
+		store = &UserStoreData{Users: make(map[string]User)}
+	}
 	if len(store.Users) > 0 {
 		return
 	}
@@ -337,6 +349,12 @@ func startSessionCleanup() {
 // --- Handlers ---
 
 func handleAuthCheck(w http.ResponseWriter, r *http.Request) {
+	mode := authenticationMode()
+	if mode == "setup" || mode == "unavailable" {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{"authenticated": false, "mode": mode})
+		return
+	}
 	if !isAuthEnabled() {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -363,6 +381,9 @@ func handleAuthCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleLoginPage(w http.ResponseWriter, r *http.Request) {
+	if !authenticationAvailable(w) {
+		return
+	}
 	if user := authenticateRequest(r); user != nil {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
@@ -372,6 +393,9 @@ func handleLoginPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
+	if !authenticationAvailable(w) {
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -695,6 +719,9 @@ var loginPageHTML = `<!DOCTYPE html>
 </html>`
 
 func handleRegister(w http.ResponseWriter, r *http.Request) {
+	if !authenticationAvailable(w) {
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return

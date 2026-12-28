@@ -2,9 +2,11 @@ package scraper
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -109,38 +111,50 @@ var greenhouseCompanies = []string{
 
 // ScrapeGreenhouse scrapes job listings from Greenhouse job boards
 func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
-	httpClient := client.CreateProxyHTTPClient(proxyURL)
+	httpClient := sourceClient(proxyURL)
 	var results []models.SalaryInfo
+	completed, failed, missing, attempted := 0, 0, 0, 0
 
 	if debug {
-		fmt.Printf("Searching Greenhouse for jobs with description: %s\n", description)
+		fmt.Fprintf(os.Stderr, "Searching Greenhouse for jobs with description: %s\n", description)
 	}
 
 	for _, company := range greenhouseCompanies {
 		// Skip if not in top paying companies when filter is enabled
 		if topPayOnly && !utils.IsTopPayingCompany(company, debug) {
 			if debug {
-				fmt.Printf("Skipping %s - not in top paying companies list\n", company)
+				fmt.Fprintf(os.Stderr, "Skipping %s - not in top paying companies list\n", company)
 			}
 			continue
 		}
 
 		if debug {
-			fmt.Printf("Fetching jobs from Greenhouse for %s\n", company)
+			fmt.Fprintf(os.Stderr, "Fetching jobs from Greenhouse for %s\n", company)
 		}
 
+		attempted++
 		jobs, err := fetchGreenhouseJobs(httpClient, company, debug)
-		if err != nil {
-			if debug {
-				fmt.Printf("Error fetching jobs for %s: %v\n", company, err)
-			}
+		if errors.Is(err, errBoardNotFound) {
+			missing++
+			progress.Warnings = append(progress.Warnings, models.SourceWarning{Code: "board_not_found", Board: company, Company: formatCompanyName(company)})
+			progress.Update(results)
 			continue
+		}
+		if err != nil {
+			failed++
+			if debug {
+				fmt.Fprintf(os.Stderr, "Error fetching jobs for %s: %v\n", company, err)
+			}
+			if len(jobs) == 0 {
+				continue
+			}
 		}
 
 		if debug {
-			fmt.Printf("Found %d total jobs for %s\n", len(jobs), company)
+			fmt.Fprintf(os.Stderr, "Found %d total jobs for %s\n", len(jobs), company)
 		}
 
+		completed++
 		// Filter jobs by description and process them
 		matchingJobs := 0
 		for _, job := range jobs {
@@ -169,10 +183,10 @@ func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string
 				if salaryMatch := utils.FindSalaryInText(jobDetail.Content); salaryMatch != "" {
 					salary = salaryMatch
 					if debug {
-						fmt.Printf("Found salary %s for job %s\n", salary, job.Title)
+						fmt.Fprintf(os.Stderr, "Found salary %s for job %s\n", salary, job.Title)
 					}
 				}
-				
+
 				// Also check metadata for salary info
 				for _, meta := range jobDetail.Metadata {
 					metaName := strings.ToLower(meta.Name)
@@ -200,25 +214,25 @@ func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string
 
 			results = append(results, jobInfo)
 			if debug {
-				fmt.Printf("Added job: %s at %s (%s)\n", jobInfo.Title, jobInfo.Company, jobInfo.Location)
+				fmt.Fprintf(os.Stderr, "Added job: %s at %s (%s)\n", jobInfo.Title, jobInfo.Company, jobInfo.Location)
 			}
 		}
 
 		if debug && matchingJobs > 0 {
-			fmt.Printf("Found %d matching jobs for %s\n", matchingJobs, company)
+			fmt.Fprintf(os.Stderr, "Found %d matching jobs for %s\n", matchingJobs, company)
 		}
 
-		progress.FoundJobs = len(results)
+		progress.Update(results)
 
 		// Add delay between companies to be respectful
 		delay := time.Duration(rand.Int63n(int64(maxGreenhouseDelay-minGreenhouseDelay))) + minGreenhouseDelay
 		if debug {
-			fmt.Printf("Waiting %v before next company\n", delay)
+			fmt.Fprintf(os.Stderr, "Waiting %v before next company\n", delay)
 		}
-		time.Sleep(delay)
+		sourceSleep(delay)
 	}
 
-	return results, nil
+	return results, boardCoverageError(completed, failed, missing, attempted)
 }
 
 // fetchGreenhouseJobs fetches all job listings from a company's Greenhouse board
@@ -243,6 +257,9 @@ func fetchGreenhouseJobs(httpClient *http.Client, company string, debug bool) ([
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errBoardNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("received non-200 status code: %d", resp.StatusCode)
 	}
@@ -258,7 +275,7 @@ func fetchGreenhouseJobs(httpClient *http.Client, company string, debug bool) ([
 		if len(preview) > 500 {
 			preview = preview[:500] + "..."
 		}
-		fmt.Printf("Greenhouse API response preview:\n%s\n", preview)
+		fmt.Fprintf(os.Stderr, "Greenhouse API response preview:\n%s\n", preview)
 	}
 
 	var jobsResponse GreenhouseJobsResponse
@@ -266,7 +283,19 @@ func fetchGreenhouseJobs(httpClient *http.Client, company string, debug bool) ([
 		return nil, fmt.Errorf("failed to parse JSON response: %v", err)
 	}
 
-	return jobsResponse.Jobs, nil
+	if jobsResponse.Jobs == nil {
+		return nil, fmt.Errorf("missing jobs array in source response")
+	}
+	valid := make([]GreenhouseJob, 0, len(jobsResponse.Jobs))
+	for _, job := range jobsResponse.Jobs {
+		if job.ID > 0 && strings.TrimSpace(job.Title) != "" && strings.TrimSpace(job.AbsoluteURL) != "" {
+			valid = append(valid, job)
+		}
+	}
+	if len(valid) != len(jobsResponse.Jobs) {
+		return valid, &models.CoverageError{Completed: len(valid), Failed: len(jobsResponse.Jobs) - len(valid)}
+	}
+	return valid, nil
 }
 
 // fetchGreenhouseJobDetail fetches detailed job information including content

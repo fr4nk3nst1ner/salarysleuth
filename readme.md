@@ -2,6 +2,20 @@
 Program that checks the median salaries of software engineers for companies that have a job posting with a certain keyword in their job description. It searches job boards like LinkedIn for job postings and uses levels.fyi to retrieve salary information for companies.
 
 ## Usage
+
+Searches report each source as successful, partial, failed, or canceled. A failed
+or partial source returns a nonzero exit status while retaining the jobs already
+found. Diagnostics go to stderr. `-pages` must be positive. `-json` emits version 1
+JSON Lines: cumulative jobs per source followed by a final outcome. Only a final
+`success` permits retirement for covered companies, excluding named missing-board
+warnings. Greenhouse/Lever HTTP 404 boards are configuration warnings rather than
+request failures; their companies' saved jobs must be retained. More than half of
+attempted boards returning 404 makes the source incomplete (all missing is failed).
+Other errors still fail coverage. The stream includes optional `warnings` records
+with `code`, `board` and `company`; consumers must honor them before retiring jobs.
+The tracker implements this preservation. Company-list maintenance is later work.
+Interrupted searches retain the
+last emitted partial jobs; consumers must not treat a missing final event as success.
 ```bash
 salarysleuth [-description job_characteristic] [-city location] [-title title_keyword] [-pages num_pages] 
              [-source source_name] [-remote] [-internships] [-top-pay] [-top-paying-companies]
@@ -12,8 +26,9 @@ salarysleuth [-description job_characteristic] [-city location] [-title title_ke
 * `-description job_characteristic` - Job characteristic or keyword to search for in the job description
 * `-city location` - City name to search for jobs, or 'United States' for nationwide search
 * `-title title_keyword` - Optional: Keyword to search for in job titles
-* `-pages num_pages` - Number of pages to scrape (default: 1)
-* `-source source_name` - Source to scrape (linkedin, greenhouse, lever, monster, indeed). If not specified, searches LinkedIn.
+* `-pages num_pages` - Number of pages for page-based sources (default: 10); Greenhouse/Lever scan their configured company lists.
+* `-source source_name` - Source to scrape (linkedin, greenhouse, lever, monster, indeed). Default: LinkedIn, Greenhouse and Lever.
+* `-json` - Versioned per-source JSON Lines with cumulative jobs and final coverage status.
 * `-remote` - Only show remote positions (includes jobs with "remote", "work from home", or "United States" location)
 * `-internships` - Only show jobs with "intern" or "internship" in the title
 * `-top-pay` - Only show jobs from companies listed in levels.fyi's top paying companies list
@@ -82,7 +97,7 @@ docker run -it salarysleuth salarysleuth --help
 ```bash
 git clone https://github.com/fr4nk3nst1ner/salarysleuth.git
 cd salarysleuth
-go build -o salarysleuth
+go build -o salarysleuth ./cmd/salarysleuth
 ./salarysleuth -help
 ```
 

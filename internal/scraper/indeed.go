@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -26,12 +27,13 @@ const (
 // Note: Indeed uses Cloudflare protection which may block automated requests.
 // This scraper attempts HTML parsing but may return empty results if blocked.
 func ScrapeIndeed(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
-	httpClient := client.CreateProxyHTTPClient(proxyURL)
+	httpClient := sourceClient(proxyURL)
 	var results []models.SalaryInfo
+	completed, failed := 0, 0
 
 	if debug {
-		fmt.Printf("Searching Indeed for jobs with description: %s\n", description)
-		fmt.Println("Note: Indeed uses Cloudflare protection - results may be limited")
+		fmt.Fprintf(os.Stderr, "Searching Indeed for jobs with description: %s\n", description)
+		fmt.Fprintln(os.Stderr, "Note: Indeed uses Cloudflare protection - results may be limited")
 	}
 
 	// Format search query
@@ -43,7 +45,7 @@ func ScrapeIndeed(description string, pages int, debug bool, proxyURL string, pr
 		searchURL := fmt.Sprintf("%s/jobs?q=%s&l=&start=%d", indeedBaseURL, query, start)
 
 		if debug {
-			fmt.Printf("Fetching page %d: %s\n", page+1, searchURL)
+			fmt.Fprintf(os.Stderr, "Fetching page %d: %s\n", page+1, searchURL)
 		}
 
 		// Get the search results with retries
@@ -52,53 +54,59 @@ func ScrapeIndeed(description string, pages int, debug bool, proxyURL string, pr
 
 		for retry := 0; retry < indeedMaxRetries; retry++ {
 			pageResults, err = fetchIndeedPage(httpClient, searchURL, topPayOnly, debug)
-			if err == nil {
+			if err == nil || len(pageResults) > 0 {
 				break
 			}
 
 			if strings.Contains(err.Error(), "cloudflare") || strings.Contains(err.Error(), "blocked") {
 				if debug {
-					fmt.Printf("Indeed appears to be blocking requests (Cloudflare protection)\n")
+					fmt.Fprintf(os.Stderr, "Indeed appears to be blocking requests (Cloudflare protection)\n")
 				}
 				// Return what we have so far instead of failing completely
-				fmt.Println("Warning: Indeed is using Cloudflare protection. Consider using other sources.")
-				return results, nil
+				fmt.Fprintln(os.Stderr, "Warning: Indeed is using Cloudflare protection. Consider using other sources.")
+				return results, &models.CoverageError{Completed: completed, Failed: pages - completed}
 			}
 
 			if retry < indeedMaxRetries-1 {
 				delay := time.Duration(rand.Int63n(int64(maxIndeedDelay-minIndeedDelay))) + minIndeedDelay
 				if debug {
-					fmt.Printf("Retry %d: waiting %v before retry\n", retry+1, delay)
+					fmt.Fprintf(os.Stderr, "Retry %d: waiting %v before retry\n", retry+1, delay)
 				}
-				time.Sleep(delay)
+				sourceSleep(delay)
 			}
 		}
 
 		if err != nil {
 			if debug {
-				fmt.Printf("Error fetching page %d: %v\n", page+1, err)
+				fmt.Fprintf(os.Stderr, "Error fetching page %d: %v\n", page+1, err)
 			}
-			// Continue to next page instead of failing
-			continue
+			failed++
+			if len(pageResults) == 0 {
+				continue
+			}
 		}
 
+		completed++
 		results = append(results, pageResults...)
-		progress.FoundJobs = len(results)
+		progress.Update(results)
 
 		if debug {
-			fmt.Printf("Found %d jobs on page %d (total: %d)\n", len(pageResults), page+1, len(results))
+			fmt.Fprintf(os.Stderr, "Found %d jobs on page %d (total: %d)\n", len(pageResults), page+1, len(results))
 		}
 
 		// Add delay between pages
 		if page < pages-1 {
 			delay := time.Duration(rand.Int63n(int64(maxIndeedDelay-minIndeedDelay))) + minIndeedDelay
 			if debug {
-				fmt.Printf("Waiting %v before next page\n", delay)
+				fmt.Fprintf(os.Stderr, "Waiting %v before next page\n", delay)
 			}
-			time.Sleep(delay)
+			sourceSleep(delay)
 		}
 	}
 
+	if failed > 0 {
+		return results, &models.CoverageError{Completed: completed, Failed: failed}
+	}
 	return results, nil
 }
 
@@ -152,7 +160,7 @@ func fetchIndeedPage(httpClient *http.Client, searchURL string, topPayOnly bool,
 		if len(preview) > 1000 {
 			preview = preview[:1000] + "..."
 		}
-		fmt.Printf("Indeed response preview:\n%s\n", preview)
+		fmt.Fprintf(os.Stderr, "Indeed response preview:\n%s\n", preview)
 	}
 
 	// Parse the HTML
@@ -162,6 +170,7 @@ func fetchIndeedPage(httpClient *http.Client, searchURL string, topPayOnly bool,
 	}
 
 	var results []models.SalaryInfo
+	recognized, unreadable := false, 0
 
 	// Indeed uses various selectors for job cards - try multiple patterns
 	jobCardSelectors := []string{
@@ -199,11 +208,7 @@ func fetchIndeedPage(httpClient *http.Client, searchURL string, topPayOnly bool,
 
 			// Skip if essential fields are missing
 			if title == "" || company == "" {
-				return
-			}
-
-			// Check if company is in top paying list if filter is enabled
-			if topPayOnly && !utils.IsTopPayingCompany(company, debug) {
+				unreadable++
 				return
 			}
 
@@ -215,6 +220,15 @@ func fetchIndeedPage(httpClient *http.Client, searchURL string, topPayOnly bool,
 				jobURL = indeedBaseURL + href
 			} else if jk, exists := s.Attr("data-jk"); exists {
 				jobURL = fmt.Sprintf("%s/viewjob?jk=%s", indeedBaseURL, jk)
+			}
+
+			if strings.TrimSpace(jobURL) == "" {
+				unreadable++
+				return
+			}
+			recognized = true
+			if topPayOnly && !utils.IsTopPayingCompany(company, debug) {
+				return
 			}
 
 			// Extract salary information
@@ -252,16 +266,22 @@ func fetchIndeedPage(httpClient *http.Client, searchURL string, topPayOnly bool,
 
 			results = append(results, jobInfo)
 			if debug {
-				fmt.Printf("Added job: %s at %s (%s)\n", title, company, location)
+				fmt.Fprintf(os.Stderr, "Added job: %s at %s (%s)\n", title, company, location)
 			}
 		})
 
 		// If we found results with this selector, don't try others
-		if len(results) > 0 {
+		if doc.Find(selector).Length() > 0 {
 			break
 		}
 	}
 
+	if !recognized {
+		return nil, fmt.Errorf("unrecognized search response; coverage unknown")
+	}
+	if unreadable > 0 {
+		return results, &models.CoverageError{Completed: 1, Failed: unreadable}
+	}
 	return results, nil
 }
 

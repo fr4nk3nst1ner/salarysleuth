@@ -2,39 +2,40 @@ package scraper
 
 import (
 	"fmt"
+	"math/rand"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"os"
 	"strings"
-	"time"
-	"math/rand"
 	"sync"
-//	"regexp"
+	"time"
+	//	"regexp"
 
 	"github.com/PuerkitoBio/goquery"
-	"github.com/fr4nk3nst1ner/salarysleuth/internal/models"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/client"
+	"github.com/fr4nk3nst1ner/salarysleuth/internal/models"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/utils"
 )
 
 const (
 	linkedinJobSearchURL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
-	linkedinBaseURL     = "https://www.linkedin.com"
-	levelsBaseURL      = "https://www.levels.fyi/js/salaryData.json"
-	maxRetries         = 3
-	minDelay          = 2 * time.Second
-	maxDelay          = 4 * time.Second
-	rateLimitDelay    = 15 * time.Second
-	maxConcurrent     = 3
+	linkedinBaseURL      = "https://www.linkedin.com"
+	levelsBaseURL        = "https://www.levels.fyi/js/salaryData.json"
+	maxRetries           = 3
+	minDelay             = 2 * time.Second
+	maxDelay             = 4 * time.Second
+	rateLimitDelay       = 15 * time.Second
+	maxConcurrent        = 3
 )
 
 // getLinkedInHeaders returns headers that mimic a mobile browser
 func getLinkedInHeaders(referer string) http.Header {
 	headers := http.Header{}
-	
+
 	// Use mobile user agent
 	headers.Set("User-Agent", client.MobileUserAgents[rand.Intn(len(client.MobileUserAgents))])
-	
+
 	// Common mobile headers
 	headers.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 	headers.Set("Accept-Language", "en-US,en;q=0.9")
@@ -47,12 +48,12 @@ func getLinkedInHeaders(referer string) http.Header {
 	headers.Set("Sec-Fetch-Dest", "document")
 	headers.Set("Sec-Ch-Ua-Mobile", "?1")
 	headers.Set("Sec-Ch-Ua-Platform", `"Android"`)
-	
+
 	// Add referer if provided
 	if referer != "" {
 		headers.Set("Referer", referer)
 	}
-	
+
 	return headers
 }
 
@@ -63,8 +64,8 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cookie jar: %v", err)
 	}
-	
-	httpClient := client.CreateProxyHTTPClient(proxyURL)
+
+	httpClient := sourceClient(proxyURL)
 	httpClient.Jar = jar
 
 	var results []models.SalaryInfo
@@ -78,7 +79,7 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 		wg.Add(1)
 		go func(pageNum int) {
 			defer wg.Done()
-			semaphore <- struct{}{} // Acquire semaphore
+			semaphore <- struct{}{}        // Acquire semaphore
 			defer func() { <-semaphore }() // Release semaphore
 
 			// Create new params for this goroutine
@@ -93,7 +94,7 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 				// 2 = Remote
 				// 3 = Hybrid
 				pageParams.Add("f_WT", "2") // Remote work filter
-				
+
 				// If no specific city is provided, search nationwide for remote jobs
 				if city == "" {
 					pageParams.Add("location", "United States")
@@ -105,8 +106,8 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 			}
 			pageParams.Add("position", "1")
 			pageParams.Add("pageNum", "0")
-			pageParams.Add("f_TPR", "") // Anytime 
-			pageParams.Add("f_E", "") // Experience level: All 
+			pageParams.Add("f_TPR", "")    // Anytime
+			pageParams.Add("f_E", "")      // Experience level: All
 			pageParams.Add("sortBy", "DD") // Sort by date
 
 			// Add start parameter for pagination
@@ -117,7 +118,7 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 
 			searchURL := fmt.Sprintf("%s?%s", linkedinJobSearchURL, pageParams.Encode())
 			if debug {
-				fmt.Printf("Scraping page %d: %s\n", pageNum+1, searchURL)
+				fmt.Fprintf(os.Stderr, "Scraping page %d: %s\n", pageNum+1, searchURL)
 			}
 
 			// Retry logic for fetching the page
@@ -125,15 +126,15 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 			var fetchErr error
 			for retry := 0; retry < maxRetries; retry++ {
 				if retry > 0 && debug {
-					fmt.Printf("Retry %d for page %d\n", retry+1, pageNum+1)
+					fmt.Fprintf(os.Stderr, "Retry %d for page %d\n", retry+1, pageNum+1)
 				}
 
 				// Add shorter random delay between requests
 				delay := time.Duration(rand.Int63n(int64(maxDelay-minDelay))) + minDelay
 				if debug {
-					fmt.Printf("Waiting %v before request\n", delay)
+					fmt.Fprintf(os.Stderr, "Waiting %v before request\n", delay)
 				}
-				time.Sleep(delay)
+				sourceSleep(delay)
 
 				doc, fetchErr = fetchPage(httpClient, searchURL, pageNum > 0, debug)
 				if fetchErr == nil {
@@ -142,9 +143,9 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 
 				if strings.Contains(fetchErr.Error(), "429") {
 					if debug {
-						fmt.Printf("Rate limited, waiting %v before retry\n", rateLimitDelay)
+						fmt.Fprintf(os.Stderr, "Rate limited, waiting %v before retry\n", rateLimitDelay)
 					}
-					time.Sleep(rateLimitDelay)
+					sourceSleep(rateLimitDelay)
 					continue
 				}
 			}
@@ -155,12 +156,13 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 			}
 
 			// Find job listings
+			validCards := 0
 			var pageResults []models.SalaryInfo
 			doc.Find("div.base-card").Each(func(i int, s *goquery.Selection) {
 				// Skip blurred content
 				if s.HasClass("blurred-content") || s.Parent().HasClass("blurred-content") || s.Find("div.blurred-content").Length() > 0 {
 					if debug {
-						fmt.Printf("Skipping blurred job card\n")
+						fmt.Fprintf(os.Stderr, "Skipping blurred job card\n")
 					}
 					return
 				}
@@ -170,6 +172,10 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 				location := strings.TrimSpace(s.Find("span.job-search-card__location").Text())
 				jobURL, _ := s.Find("a.base-card__full-link").Attr("href")
 
+				if title == "" || company == "" || jobURL == "" {
+					return
+				}
+				validCards++
 				if !utils.IsValidJob(title, location, titleKeyword, remoteOnly, internshipsOnly, topPayOnly, company) {
 					return
 				}
@@ -180,18 +186,18 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 
 				// Look for salary information
 				var salary string
-				
+
 				// Try the dedicated salary element first
 				salaryElem := s.Find("span.job-search-card__salary-info")
 				if salaryElem.Length() > 0 {
 					salary = strings.TrimSpace(salaryElem.Text())
 				}
-				
+
 				// If no salary found, try other sections
 				if salary == "" {
 					salary = findSalaryInJobCard(s)
 				}
-				
+
 				// If no salary found, mark as not available
 				if salary == "" {
 					salary = "Not Available"
@@ -199,23 +205,26 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 
 				jobInfo := models.SalaryInfo{
 					Company:     companyName,
-					Title:      title,
-					Location:   location,
-					URL:        jobURL,
+					Title:       title,
+					Location:    location,
+					URL:         jobURL,
 					SalaryRange: salary,
-					Source:     "linkedin",
+					Source:      "linkedin",
 				}
 
 				pageResults = append(pageResults, jobInfo)
 				if debug {
-					fmt.Printf("Added job: %s at %s (%s)\n", title, company, location)
+					fmt.Fprintf(os.Stderr, "Added job: %s at %s (%s)\n", title, company, location)
 				}
 			})
 
+			if doc.Find("div.base-card").Length() > validCards {
+				errorsChan <- fmt.Errorf("unrecognized job cards")
+			}
 			if len(pageResults) > 0 {
 				resultsChan <- pageResults
 			} else if debug {
-				fmt.Printf("No jobs found on page %d\n", pageNum+1)
+				fmt.Fprintf(os.Stderr, "No jobs found on page %d\n", pageNum+1)
 			}
 		}(page)
 	}
@@ -230,7 +239,7 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 	// Collect results and errors
 	for pageResults := range resultsChan {
 		results = append(results, pageResults...)
-		progress.FoundJobs = len(results)
+		progress.Update(results)
 	}
 
 	// Check for errors
@@ -240,7 +249,11 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 	}
 
 	if len(errors) > 0 {
-		return results, fmt.Errorf("encountered errors while scraping: %v", errors)
+		completed := pages - len(errors)
+		if completed == 0 && len(results) > 0 {
+			completed = 1 // Some postings were readable even though no page was fully covered.
+		}
+		return results, &models.CoverageError{Completed: completed, Failed: len(errors)}
 	}
 
 	return results, nil
@@ -303,7 +316,7 @@ func fetchPage(httpClient *http.Client, url string, addReferrer bool, debug bool
 	}
 
 	if debug {
-		fmt.Printf("Response body:\n%s\n", string(body))
+		fmt.Fprintf(os.Stderr, "Response body:\n%s\n", string(body))
 	}
 
 	// Create a new reader with the same content for goquery
@@ -312,6 +325,9 @@ func fetchPage(httpClient *http.Client, url string, addReferrer bool, debug bool
 		return nil, fmt.Errorf("failed to parse HTML: %v", err)
 	}
 
+	if strings.TrimSpace(string(body)) != "" && doc.Find("div.base-card").Length() == 0 {
+		return nil, fmt.Errorf("unrecognized search response; coverage unknown")
+	}
 	return doc, nil
 }
 
@@ -333,7 +349,7 @@ func visitHomepage(httpClient *http.Client, debug bool) error {
 	for key, values := range headers {
 		req.Header[key] = values
 	}
-	
+
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to fetch homepage: %v", err)
@@ -351,8 +367,8 @@ func visitHomepage(httpClient *http.Client, debug bool) error {
 	}
 
 	if debug {
-		fmt.Printf("Homepage response body:\n%s\n", string(body))
+		fmt.Fprintf(os.Stderr, "Homepage response body:\n%s\n", string(body))
 	}
 
 	return nil
-} 
+}
