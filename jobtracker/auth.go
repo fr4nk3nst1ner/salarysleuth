@@ -462,18 +462,18 @@ var loginPageHTML = `<!DOCTYPE html>
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 	<style>
-		/* Gruvbox dark: https://github.com/morhetz/gruvbox */
+		/* Gruvbox dark (https://github.com/morhetz/gruvbox), with less yellow: aqua accents and more neutral text. */
 		:root {
 			color-scheme: dark;
 			--bg-primary: #1d2021;
 			--bg-secondary: #282828;
 			--bg-card: #32302f;
-			--accent-primary: #b8bb26;
-			--accent-secondary: #8ec07c;
-			--accent-glow: rgba(184, 187, 38, 0.15);
-			--text-primary: #ebdbb2;
-			--text-secondary: #bdae93;
-			--text-muted: #a89984;
+			--accent-primary: #8ec07c;
+			--accent-secondary: #689d6a;
+			--accent-glow: rgba(142, 192, 124, 0.15);
+			--text-primary: #e6dfd0;
+			--text-secondary: #b9b0a2;
+			--text-muted: #a69c8f;
 			--border-color: #504945;
 			--danger: #fb4934;
 		}
@@ -492,8 +492,8 @@ var loginPageHTML = `<!DOCTYPE html>
 			position: fixed;
 			inset: 0;
 			background:
-				radial-gradient(ellipse at 20% 20%, rgba(184, 187, 38, 0.08) 0%, transparent 50%),
-				radial-gradient(ellipse at 80% 80%, rgba(142, 192, 124, 0.06) 0%, transparent 50%);
+				radial-gradient(ellipse at 20% 20%, rgba(142, 192, 124, 0.08) 0%, transparent 50%),
+				radial-gradient(ellipse at 80% 80%, rgba(104, 157, 106, 0.06) 0%, transparent 50%);
 			pointer-events: none;
 			z-index: -1;
 		}
@@ -620,7 +620,7 @@ var loginPageHTML = `<!DOCTYPE html>
 		<div id="register-section" class="login-card" style="display:none;margin-top:1rem">
 			<h2>Register</h2>
 			<div id="reg-error" class="form-error"></div>
-			<div id="reg-success" class="form-error" style="color:var(--accent-primary);background:rgba(184, 187, 38,0.1)"></div>
+			<div id="reg-success" class="form-error" style="color:var(--accent-primary);background:rgba(142, 192, 124,0.1)"></div>
 			<form onsubmit="return doRegister(event)">
 				<div class="form-group">
 					<label for="reg-token">Registration Token</label>
