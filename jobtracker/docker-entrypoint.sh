@@ -19,7 +19,7 @@ case "${1:-web}" in
         if [[ $# -ne 2 ]]; then echo "Usage: $1 PATH" >&2; exit 2; fi
         # A folder that isn't mounted disappears with the container.
         if [[ "$1" == backup ]] && [[ ! -d "$2" || "$(df --output=target "$2" | tail -1)" == / ]]; then
-            echo "$2 is not a mounted folder. Add -v /your/folder:$2 to docker compose run." >&2; exit 2
+            echo "$2 is not an existing mounted folder. Add -v /your/folder:$2 to docker compose run." >&2; exit 2
         fi
         exec /app/jobtracker "-$1" "$2" ;;
     *) echo "Usage: [web|scrape|scrape-and-web|backup FOLDER|check-backup FILE|restore FILE]" >&2; exit 2 ;;

@@ -390,6 +390,11 @@ func restoreBackup(file string, now time.Time) (string, map[string][]byte, error
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return "", nil, err
 	}
+	// The data directory itself may be a link: work in the folder it points to.
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", nil, err
+	}
 	if err := refuseLinks(root); err != nil {
 		return "", nil, err
 	}
@@ -477,8 +482,11 @@ func refuseLinks(root string) error {
 		if err != nil || full == root {
 			return err
 		}
-		if name := info.Name(); info.IsDir() && filepath.Dir(full) == root && skipInBackup(name) {
-			return filepath.SkipDir
+		if filepath.Dir(full) == root && skipInBackup(info.Name()) { // Never moved.
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("nothing was changed: %s is a link. Replace it with the file it points to, then restore", full)

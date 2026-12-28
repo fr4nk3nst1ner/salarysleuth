@@ -335,8 +335,23 @@ func TestBackupFollowsLinksButRestoreRefusesThem(t *testing.T) {
 	if _, _, err := restoreBackup(file, backupTime); err == nil || !strings.Contains(err.Error(), "link") || !sameFiles(before, snapshot(t)) {
 		t.Errorf("restore over a link: %v", err)
 	}
+	// The same applies when the data directory is itself a link.
+	actual := config.DataDir
+	config.DataDir = filepath.Join(t.TempDir(), "data")
+	if err := os.Symlink(actual, config.DataDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := restoreBackup(file, backupTime); err == nil || !strings.Contains(err.Error(), "link") {
+		t.Errorf("restore over a link in a linked data directory: %v", err)
+	}
 	os.Remove(link)
-	if _, _, err := restoreBackup(file, backupTime); err != nil {
+	// Logs are never moved, so a linked one is fine, as is a trailing slash.
+	os.Remove(filepath.Join(actual, "cron.log"))
+	os.Symlink(real, filepath.Join(actual, "cron.log"))
+	os.Mkdir(filepath.Join(actual, replacedPrefix+"old"), 0700)
+	os.Symlink(real, filepath.Join(actual, replacedPrefix+"old", "users.json"))
+	config.DataDir += string(filepath.Separator)
+	if _, _, err := restoreBackup(file, backupTime); err != nil || !sameFiles(files, snapshot(t)) {
 		t.Error(err)
 	}
 }
