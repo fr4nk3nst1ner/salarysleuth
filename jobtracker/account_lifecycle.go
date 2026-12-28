@@ -41,6 +41,10 @@ func loadRequestAlerts(w http.ResponseWriter, r *http.Request) (UserAlertConfig,
 		jsonError(w, "Account no longer active", http.StatusUnauthorized)
 		return UserAlertConfig{}, false
 	}
+	if cfg.loadErr != nil {
+		jsonError(w, "Cannot load alert settings; existing file kept", http.StatusInternalServerError)
+		return UserAlertConfig{}, false
+	}
 	return cfg, true
 }
 
@@ -80,7 +84,53 @@ func withAlertOwner(username string, cfg UserAlertConfig, action func() error) e
 }
 
 func sendOwnedTelegramNotification(username string, cfg UserAlertConfig, text string) error {
-	return withAlertOwner(username, cfg, func() error { return sendUserTelegramNotification(cfg.Telegram, text) })
+	return sendCurrentAlert(username, cfg, text, false)
+}
+
+func sendCurrentAlert(username string, cfg UserAlertConfig, text string, test bool) error {
+	return withAlertOwner(username, cfg, func() error {
+		alertsMu.Lock()
+		current, err := readUserAlertsUnsafe(username)
+		if err == nil && current.Revision != cfg.Revision {
+			err = errAlertSettingsChanged
+		}
+		if err == nil && cfg.sendScheduleID != "" {
+			found := false
+			for _, sched := range current.Schedules {
+				if sched.ID == cfg.sendScheduleID && sched.Revision == cfg.sendScheduleRevision && sched.Enabled {
+					found = true
+					break
+				}
+			}
+			if !found {
+				err = errAlertSettingsChanged
+			}
+		}
+		if err == nil && (current.Telegram.BotToken == "" || current.Telegram.ChatID == "" || (!test && (!current.Telegram.Enabled || !current.Telegram.Verified))) {
+			err = fmt.Errorf("telegram not configured")
+		}
+		if err != nil {
+			alertsMu.Unlock()
+			return err
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		send := &alertSend{cancel: cancel, scheduleID: cfg.sendScheduleID}
+		if alertSends[username] == nil {
+			alertSends[username] = make(map[*alertSend]bool)
+		}
+		alertSends[username][send] = true
+		alertsMu.Unlock()
+		defer func() {
+			cancel()
+			alertsMu.Lock()
+			delete(alertSends[username], send)
+			if len(alertSends[username]) == 0 {
+				delete(alertSends, username)
+			}
+			alertsMu.Unlock()
+		}()
+		return telegramAlertSender(ctx, current.Telegram.BotToken, current.Telegram.ChatID, text)
+	})
 }
 
 func sendOwnedTelegramJobAlert(username string, cfg UserAlertConfig, name string, jobs []Job) error {

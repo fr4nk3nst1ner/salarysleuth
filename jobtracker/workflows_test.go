@@ -276,7 +276,7 @@ func TestPhase2DeletedUserCannotSendFromStaleSnapshot(t *testing.T) {
 	previous := telegramAlertSender
 	entered, release := make(chan struct{}), make(chan struct{})
 	calls := 0
-	telegramAlertSender = func(_, _, _ string) error { calls++; close(entered); <-release; return nil }
+	telegramAlertSender = func(_ context.Context, _, _, _ string) error { calls++; close(entered); <-release; return nil }
 	t.Cleanup(func() { telegramAlertSender = previous })
 	sent := make(chan error, 1)
 	go func() { sent <- sendOwnedTelegramNotification("alice", cfg, "synthetic") }()

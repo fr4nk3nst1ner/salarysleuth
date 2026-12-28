@@ -89,6 +89,9 @@ func shouldRunNow(sched ScheduledScan, now time.Time) bool {
 }
 
 func executeScheduledScan(username string, cfg UserAlertConfig, schedIdx int) {
+	if schedIdx < 0 || schedIdx >= len(cfg.Schedules) || cfg.loadErr != nil {
+		return
+	}
 	if err := withAlertOwner(username, cfg, func() error { return nil }); err != nil {
 		return
 	}
@@ -115,12 +118,24 @@ func executeScheduledScan(username string, cfg UserAlertConfig, schedIdx int) {
 		}
 	}
 
-	cfg.Schedules[schedIdx].LastRun = time.Now().Format(time.RFC3339)
-	cfg.Schedules[schedIdx].LastResult = resultMsg
-	if err := saveUserAlerts(username, cfg); err != nil {
-		log.Printf("Scheduler: failed to save state for %s: %v", username, err)
+	current, saveErr := mutateUserAlerts(username, cfg, alertEdit{}, func(current *UserAlertConfig) error {
+		for i := range current.Schedules {
+			if current.Schedules[i].ID == sched.ID && current.Schedules[i].Revision == sched.Revision {
+				current.Schedules[i].LastRun = time.Now().Format(time.RFC3339)
+				current.Schedules[i].LastResult = resultMsg
+				return nil
+			}
+		}
+		return errAlertSettingsChanged
+	})
+	if saveErr != nil {
+		log.Printf("Scheduler: state not saved for %s: %v", username, saveErr)
 		return
 	}
+	// Send with the settings as they are now, so an edit during the scan does not
+	// drop this alert when it is still valid. Later relevant edits cancel it.
+	cfg = current
+	cfg.sendScheduleID, cfg.sendScheduleRevision = sched.ID, sched.Revision
 
 	if len(jobs) > 0 {
 		if err != nil {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -131,6 +132,10 @@ func sendTelegramMessage(text string) error {
 var telegramHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 func sendTelegramMessageWithCreds(botToken, chatID, text string) error {
+	return sendTelegramMessageWithContext(context.Background(), botToken, chatID, text)
+}
+
+func sendTelegramMessageWithContext(ctx context.Context, botToken, chatID, text string) error {
 	url := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", botToken)
 
 	msg := TelegramMessage{
@@ -144,7 +149,20 @@ func sendTelegramMessageWithCreds(botToken, chatID, text string) error {
 		return fmt.Errorf("failed to marshal message: %v", err)
 	}
 
-	resp, err := telegramHTTPClient.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	post := func(data []byte) (*http.Response, error) {
+		// Cancellation is registered atomically with settings validation. Keep it
+		// on every request so an acknowledged edit also prevents a late fallback.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		return telegramHTTPClient.Do(req)
+	}
+	resp, err := post(jsonData)
 	if err != nil {
 		return fmt.Errorf("failed to send Telegram request")
 	}
@@ -154,7 +172,7 @@ func sendTelegramMessageWithCreds(botToken, chatID, text string) error {
 		msg.ParseMode = ""
 		msg.Text = stripMarkdown(text)
 		jsonData, _ = json.Marshal(msg)
-		resp2, err := telegramHTTPClient.Post(url, "application/json", bytes.NewBuffer(jsonData))
+		resp2, err := post(jsonData)
 		if err != nil {
 			return fmt.Errorf("failed to retry Telegram request")
 		}

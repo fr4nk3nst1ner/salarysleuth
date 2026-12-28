@@ -29,6 +29,19 @@ func TestMain(m *testing.M) {
 			event.Status = "success"
 			event.Final = true
 			event.Jobs = nil
+		case "held-empty":
+			os.WriteFile(os.Getenv("ALERT_SCAN_READY")+"."+source, []byte("ready"), 0600)
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				if _, err := os.Stat(os.Getenv("ALERT_SCAN_RELEASE")); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					os.Exit(2)
+				}
+				time.Sleep(time.Millisecond)
+			}
+			event.Status, event.Final, event.Jobs = "success", true, nil
 		case "success":
 			event.Status = "success"
 			event.Final = true
@@ -249,6 +262,10 @@ func TestPhase1ScheduledPartialResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := UserAlertConfig{Schedules: []ScheduledScan{{ID: "synthetic", Name: "Synthetic", Type: "custom", Query: "synthetic"}}}
+	if err := saveUserAlerts("synthetic", cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg = loadUserAlerts("synthetic")
 	executeScheduledScan("synthetic", cfg, 0) // Telegram is disabled; no outbound request.
 	if !strings.Contains(loadUserAlerts("synthetic").Schedules[0].LastResult, "Incomplete scan") {
 		t.Fatal("scheduled failure presented as healthy empty search")
