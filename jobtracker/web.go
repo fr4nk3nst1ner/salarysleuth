@@ -882,28 +882,32 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>OffSec Jobs | SalarySleuth Tracker</title>
-	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' style='stop-color:%2300ff88'/%3E%3Cstop offset='100%25' style='stop-color:%2300cc6a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='20' fill='%230a0a0f'/%3E%3Cpath d='M50 15 L80 30 L80 55 C80 70 65 82 50 88 C35 82 20 70 20 55 L20 30 Z' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ctext x='50' y='62' text-anchor='middle' font-family='monospace' font-size='28' font-weight='bold' fill='%2300ff88'%3E$%3C/text%3E%3C/svg%3E">
+	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' style='stop-color:%23b8bb26'/%3E%3Cstop offset='100%25' style='stop-color:%238ec07c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='20' fill='%231d2021'/%3E%3Cpath d='M50 15 L80 30 L80 55 C80 70 65 82 50 88 C35 82 20 70 20 55 L20 30 Z' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ctext x='50' y='62' text-anchor='middle' font-family='monospace' font-size='28' font-weight='bold' fill='%23b8bb26'%3E$%3C/text%3E%3C/svg%3E">
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 	<style>
+		/* Gruvbox dark: https://github.com/morhetz/gruvbox */
 		:root {
-			--bg-primary: #0a0a0f;
-			--bg-secondary: #12121a;
-			--bg-card: #16161f;
-			--bg-card-hover: #1c1c28;
-			--accent-primary: #00ff88;
-			--accent-secondary: #00cc6a;
-			--accent-glow: rgba(0, 255, 136, 0.15);
-			--text-primary: #e8e8ed;
-			--text-secondary: #8888a0;
-			--text-muted: #5a5a70;
-			--border-color: #2a2a3a;
-			--danger: #ff4757;
-			--warning: #ffa502;
+			color-scheme: dark;
+			--bg-primary: #1d2021;
+			--bg-secondary: #282828;
+			--bg-card: #32302f;
+			--bg-card-hover: #3c3836;
+			--accent-primary: #b8bb26;
+			--accent-secondary: #8ec07c;
+			--accent-glow: rgba(184, 187, 38, 0.15);
+			--text-primary: #ebdbb2;
+			--text-secondary: #bdae93;
+			--text-muted: #a89984;
+			--border-color: #504945;
+			--danger: #fb4934;
+			--warning: #fe8019;
 		}
 
 		* { margin: 0; padding: 0; box-sizing: border-box; }
+		hr { border: 0; border-top: 1px solid var(--border-color); }
+		::placeholder { color: var(--text-muted); opacity: 1; }
 
 		body {
 			font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -918,8 +922,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			position: fixed;
 			inset: 0;
 			background: 
-				radial-gradient(ellipse at 20% 20%, rgba(0, 255, 136, 0.08) 0%, transparent 50%),
-				radial-gradient(ellipse at 80% 80%, rgba(0, 204, 106, 0.06) 0%, transparent 50%);
+				radial-gradient(ellipse at 20% 20%, rgba(184, 187, 38, 0.08) 0%, transparent 50%),
+				radial-gradient(ellipse at 80% 80%, rgba(142, 192, 124, 0.06) 0%, transparent 50%);
 			pointer-events: none;
 			z-index: -1;
 		}
@@ -999,7 +1003,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-size: 0.9rem;
 			cursor: pointer;
 			appearance: none;
-			background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238888a0' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+			background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23bdae93' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
 			background-repeat: no-repeat;
 			background-position: right 0.8rem center;
 		}
@@ -1142,33 +1146,33 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		.badge-category {
-			background: rgba(0, 255, 136, 0.15);
+			background: rgba(184, 187, 38, 0.15);
 			color: var(--accent-primary);
-			border: 1px solid rgba(0, 255, 136, 0.3);
+			border: 1px solid rgba(184, 187, 38, 0.3);
 		}
 
 		.badge-level {
-			background: rgba(255, 165, 2, 0.15);
+			background: rgba(254, 128, 25, 0.15);
 			color: var(--warning);
-			border: 1px solid rgba(255, 165, 2, 0.3);
+			border: 1px solid rgba(254, 128, 25, 0.3);
 		}
 
 		.badge-cert {
-			background: rgba(138, 43, 226, 0.2);
-			color: #b38fff;
-			border: 1px solid rgba(138, 43, 226, 0.4);
+			background: rgba(211, 134, 155, 0.2);
+			color: #d3869b;
+			border: 1px solid rgba(211, 134, 155, 0.4);
 		}
 
 		.badge-remote {
-			background: rgba(0, 191, 255, 0.15);
-			color: #00bfff;
-			border: 1px solid rgba(0, 191, 255, 0.3);
+			background: rgba(131, 165, 152, 0.15);
+			color: #83a598;
+			border: 1px solid rgba(131, 165, 152, 0.3);
 		}
 
 		.badge-excluded {
-			background: rgba(255, 71, 87, 0.2);
+			background: rgba(251, 73, 52, 0.2);
 			color: var(--danger);
-			border: 1px solid rgba(255, 71, 87, 0.3);
+			border: 1px solid rgba(251, 73, 52, 0.3);
 		}
 
 		@keyframes pulse {
@@ -1210,16 +1214,16 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 		.salary-badge small { font-size: 0.6rem; opacity: 0.7; font-weight: 400; }
 		.levels-link { color: var(--accent-primary); text-decoration: underline; text-underline-offset: 2px; }
-		.levels-link:hover { color: #fff; }
+		.levels-link:hover { color: #fbf1c7; }
 		.salary-badge.levels {
-			background: linear-gradient(135deg, #1a472a 0%, #0d2818 100%);
+			background: linear-gradient(135deg, #3d4220 0%, #32361a 100%);
 			color: var(--accent-primary);
-			border: 1px solid rgba(0, 255, 136, 0.3);
+			border: 1px solid rgba(184, 187, 38, 0.3);
 		}
 		.salary-badge.posting {
-			background: linear-gradient(135deg, #2a2a1a 0%, #1a1a0d 100%);
-			color: #ffd700;
-			border: 1px solid rgba(255, 215, 0, 0.3);
+			background: linear-gradient(135deg, #4f422e 0%, #3c3522 100%);
+			color: #fabd2f;
+			border: 1px solid rgba(250, 189, 47, 0.3);
 		}
 
 		.job-meta {
@@ -1329,7 +1333,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-size: 0.85rem;
 			margin-bottom: 1rem;
 			padding: 0.5rem;
-			background: rgba(255, 71, 87, 0.1);
+			background: rgba(251, 73, 52, 0.1);
 			border-radius: 6px;
 		}
 		.form-success {
@@ -1337,7 +1341,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-size: 0.85rem;
 			margin-bottom: 1rem;
 			padding: 0.5rem;
-			background: rgba(0, 255, 136, 0.1);
+			background: rgba(184, 187, 38, 0.1);
 			border-radius: 6px;
 		}
 		.form-actions {
@@ -1462,14 +1466,14 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.admin-table td {
 			padding: 0.5rem;
 			color: var(--text-primary);
-			border-bottom: 1px solid rgba(42, 42, 58, 0.5);
+			border-bottom: 1px solid rgba(80, 73, 69, 0.5);
 		}
 		.admin-table code { font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; color: var(--text-secondary); }
-		.badge-role-admin { background: rgba(255, 165, 2, 0.15); color: var(--warning); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; font-weight: 600; }
-		.badge-role-user { background: rgba(0, 191, 255, 0.15); color: #00bfff; padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; font-weight: 600; }
-		.badge-status-used { background: rgba(136, 136, 160, 0.15); color: var(--text-muted); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
-		.badge-status-expired { background: rgba(255, 71, 87, 0.15); color: var(--danger); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
-		.badge-status-active { background: rgba(0, 255, 136, 0.15); color: var(--accent-primary); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
+		.badge-role-admin { background: rgba(254, 128, 25, 0.15); color: var(--warning); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; font-weight: 600; }
+		.badge-role-user { background: rgba(131, 165, 152, 0.15); color: #83a598; padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; font-weight: 600; }
+		.badge-status-used { background: rgba(168, 153, 132, 0.15); color: var(--text-muted); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
+		.badge-status-expired { background: rgba(251, 73, 52, 0.15); color: var(--danger); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
+		.badge-status-active { background: rgba(184, 187, 38, 0.15); color: var(--accent-primary); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
 
 		.search-group { grid-column: 1 / -1; }
 		.search-group input {
@@ -1596,7 +1600,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.toast.success { border-color: var(--accent-primary); }
 		.toast.error { border-color: var(--danger); }
 		.toast.warning { border-color: var(--warning); }
-		.toast.info { border-color: #00bfff; }
+		.toast.info { border-color: #83a598; }
 		.toast-icon {
 			font-size: 1.25rem;
 			flex-shrink: 0;
@@ -1664,13 +1668,13 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			align-items: flex-start;
 			gap: 0.75rem;
 			padding: 0.75rem;
-			border-bottom: 1px solid rgba(42, 42, 58, 0.5);
+			border-bottom: 1px solid rgba(80, 73, 69, 0.5);
 			transition: background 0.2s;
 		}
 		.history-entry:hover { background: var(--bg-card); border-radius: 8px; }
 		.history-entry:last-child { border-bottom: none; }
 		.history-clickable { cursor: pointer; }
-		.history-clickable:hover { background: rgba(0, 255, 135, 0.08); border-radius: 8px; }
+		.history-clickable:hover { background: rgba(184, 187, 38, 0.08); border-radius: 8px; }
 		.history-view-hint { color: var(--accent-primary); font-size: 0.7rem; margin-left: 0.5rem; }
 		.history-icon {
 			flex-shrink: 0;
@@ -1683,12 +1687,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-size: 0.85rem;
 		}
 		.history-icon.filter-type {
-			background: rgba(0, 255, 136, 0.1);
+			background: rgba(184, 187, 38, 0.1);
 			color: var(--accent-primary);
 		}
 		.history-icon.search-type {
-			background: rgba(0, 191, 255, 0.1);
-			color: #00bfff;
+			background: rgba(131, 165, 152, 0.1);
+			color: #83a598;
 		}
 		.history-details { flex: 1; min-width: 0; }
 		.history-summary {
@@ -1713,9 +1717,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-size: 0.6rem;
 			padding: 0.1rem 0.35rem;
 			border-radius: 3px;
-			background: rgba(0, 255, 136, 0.1);
+			background: rgba(184, 187, 38, 0.1);
 			color: var(--accent-primary);
-			border: 1px solid rgba(0, 255, 136, 0.2);
+			border: 1px solid rgba(184, 187, 38, 0.2);
 		}
 		.history-result-count {
 			font-family: 'JetBrains Mono', monospace;
@@ -1778,7 +1782,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.save-btn.saved {
 			border-color: var(--warning);
 			color: var(--warning);
-			background: rgba(255, 165, 2, 0.1);
+			background: rgba(254, 128, 25, 0.1);
 		}
 		.job-actions {
 			display: flex;
@@ -2068,7 +2072,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				</div>
 				<div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
 					<button onclick="saveTelegramConfig()" class="refresh-btn" style="font-size:0.85rem">Save</button>
-					<button onclick="testTelegram()" class="refresh-btn" style="font-size:0.85rem;background:var(--bg-card);border:1px solid var(--accent-primary)">Send Test Message</button>
+					<button onclick="testTelegram()" class="refresh-btn" style="font-size:0.85rem;background:var(--bg-card);color:var(--accent-primary);border:1px solid var(--accent-primary)">Send Test Message</button>
 					<span id="tg-status" style="font-size:0.8rem;color:var(--text-secondary)"></span>
 				</div>
 			</div>
@@ -3545,7 +3549,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				} else {
 					showToast('error', 'Test Failed', data.error);
 					status.textContent = '❌ ' + (data.error || 'Test failed');
-					status.style.color = 'var(--error)';
+					status.style.color = 'var(--danger)';
 				}
 			});
 		}
@@ -3654,7 +3658,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				html += '</div>';
 				html += '<div style="display:flex;gap:0.4rem">';
 				html += '<button data-action="toggle-schedule" data-id="' + escapeHtml(s.id) + '" data-enabled="' + !s.enabled + '" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem">' + (s.enabled ? 'Disable' : 'Enable') + '</button>';
-				html += '<button data-action="delete-schedule" data-id="' + escapeHtml(s.id) + '" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem;border-color:var(--error);color:var(--error)">Delete</button>';
+				html += '<button data-action="delete-schedule" data-id="' + escapeHtml(s.id) + '" class="btn-login" style="padding:0.2rem 0.5rem;font-size:0.75rem;border-color:var(--danger);color:var(--danger)">Delete</button>';
 				html += '</div>';
 				html += '</div>';
 			});
