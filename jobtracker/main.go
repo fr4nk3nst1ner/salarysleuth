@@ -81,6 +81,9 @@ func main() {
 	webPort := flag.Int("port", 8080, "Web server port")
 	pages := flag.Int("pages", 20, "Number of pages to scrape")
 	description := flag.String("description", "Offensive Security", "Job description to search for")
+	backupTo := flag.String("backup", "", "Write a checked backup of the data directory into this folder")
+	checkFile := flag.String("check-backup", "", "Check a backup file without changing anything")
+	restoreFile := flag.String("restore", "", "Replace the data directory with this backup (stop the tracker first)")
 	flag.Parse()
 
 	// Determine data directory
@@ -110,9 +113,22 @@ func main() {
 		Description:      *description,
 	}
 
+	if *backupTo != "" || *checkFile != "" || *restoreFile != "" {
+		if err := runBackupCommand(*backupTo, *checkFile, *restoreFile); err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// Ensure data directory exists
 	if err := os.MkdirAll(config.DataDir, 0755); err != nil {
 		log.Fatalf("Failed to create data directory: %v", err)
+	}
+	if *webOnly || *runScraper {
+		if err := restoreInterrupted(); err != nil {
+			log.Fatal(err)
+		}
 	}
 
 	if *webOnly {
@@ -144,6 +160,9 @@ func main() {
 		fmt.Println("  -port N    Web server port (default: 8080)")
 		fmt.Println("  -pages N   Number of pages to scrape (default: 20)")
 		fmt.Println("  -description \"text\"  Job description to search for")
+		fmt.Println("  -backup DIR         Write a checked backup of your data into DIR")
+		fmt.Println("  -check-backup FILE  Check a backup without changing anything")
+		fmt.Println("  -restore FILE       Replace your data with a backup (stop the tracker first)")
 		fmt.Println("\nExamples:")
 		fmt.Println("  go run . -scrape              # Run scraper and send notifications")
 		fmt.Println("  go run . -web                 # Start web server only")

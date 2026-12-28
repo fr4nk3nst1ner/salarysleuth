@@ -26,11 +26,18 @@ func readStore(path, field string, out interface{}) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var shape map[string]json.RawMessage
-	if json.Unmarshal(data, &shape) != nil || shape[field] == nil || json.Unmarshal(data, out) != nil {
-		return false, fmt.Errorf("%s: %w", filepath.Base(path), errStoreDamaged)
+	if err := decodeStore(data, field, out); err != nil {
+		return false, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	return true, nil
+}
+
+func decodeStore(data []byte, field string, out interface{}) error {
+	var shape map[string]json.RawMessage
+	if json.Unmarshal(data, &shape) != nil || shape[field] == nil || json.Unmarshal(data, out) != nil {
+		return errStoreDamaged
+	}
+	return nil
 }
 
 func brokenLink(path string) bool {

@@ -15,5 +15,8 @@ case "${1:-web}" in
     scrape) run_scraper ;;
     web) start_web ;;
     scrape-and-web) run_scraper; start_web ;;
-    *) echo "Usage: [web|scrape|scrape-and-web]" >&2; exit 2 ;;
+    backup|check-backup|restore)
+        if [[ $# -ne 2 ]]; then echo "Usage: $1 PATH" >&2; exit 2; fi
+        exec /app/jobtracker "-$1" "$2" ;;
+    *) echo "Usage: [web|scrape|scrape-and-web|backup FOLDER|check-backup FILE|restore FILE]" >&2; exit 2 ;;
 esac

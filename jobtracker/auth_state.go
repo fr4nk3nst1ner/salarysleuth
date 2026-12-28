@@ -15,8 +15,12 @@ func readUsersUnsafe() (*UserStoreData, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeUsers(data)
+}
+
+func decodeUsers(data []byte) (*UserStoreData, error) {
 	var store UserStoreData
-	if err = json.Unmarshal(data, &store); err != nil {
+	if err := json.Unmarshal(data, &store); err != nil {
 		return nil, fmt.Errorf("invalid user storage")
 	}
 	if store.Users == nil {
