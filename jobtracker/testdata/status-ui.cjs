@@ -22,6 +22,7 @@ const context = {
   resetSearchUI() {}, checkRefreshStatus() {}, clearInterval() {},
   setTimeout() { reloads++; }, location: { reload() {} },
   escapeHtml: text => text,
+  activeSearchRunID: 'test-run', searchRequestSequence: 0,
   searchPollingInterval: 1, refreshPollingInterval: 1, lastPartialCount: 0,
   console
 };
@@ -33,17 +34,28 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   for (const status of ['partial', 'failed', 'canceled', 'success']) {
     displayed = undefined; toast = undefined;
-    response = { status, is_searching: false, query: 'synthetic', results: [{ id: 'useful' }], source_summary: 'lever: ' + status };
+    response = { run_id: 'test-run', status, is_searching: false, query: 'synthetic', results: [{ id: 'useful' }], source_summary: 'lever: ' + status };
     context.pollSearchStatus(); await tick();
     assert.equal(displayed.length, 1, status + ' keeps useful results');
     assert.equal(elements.get('source-health').textContent, response.source_summary);
     assert.match(toast.title.toLowerCase(), new RegExp(status === 'success' ? 'complete' : status));
     assert.equal(toast.type === 'success', status === 'success');
   }
-  response = { status: 'running', is_searching: true, partial_count: 1, partial_results: [{ id: 'early' }], source_summary: 'lever: failed', message: 'Waiting for other sources' };
+  response = { run_id: 'test-run', status: 'running', is_searching: true, partial_count: 1, partial_results: [{ id: 'early' }], source_summary: 'lever: failed', message: 'Waiting for other sources' };
   context.pollSearchStatus(); await tick();
   assert.equal(displayed[0].id, 'early');
   assert.equal(elements.get('source-health').textContent, 'lever: failed');
+  let resolveOld;
+  context.fetch = () => new Promise(resolve => { resolveOld = resolve; });
+  context.pollSearchStatus();
+  context.activeSearchRunID = 'new-run';
+  context.searchRequestSequence++;
+  displayed = undefined; toast = undefined;
+  resolveOld({ json: async () => ({ run_id: 'test-run', status: 'success', results: [{ id: 'stale' }] }) });
+  await tick();
+  assert.equal(displayed, undefined, 'old response cannot replace a newer search');
+  assert.equal(toast, undefined);
+  context.fetch = async () => ({ json: async () => response });
   for (const status of ['partial', 'failed', 'canceled', 'success', 'unknown']) {
     toast = undefined;
     response = { status, is_refreshing: false, source_summary: 'linkedin: ' + status };

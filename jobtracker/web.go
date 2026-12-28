@@ -77,18 +77,6 @@ func getNextRefreshTime() time.Time {
 	return time.Date(nextDay.Year(), nextDay.Month(), nextDay.Day(), 0, 0, 0, 0, state.LastRefresh.Location())
 }
 
-// Custom search state
-var (
-	searchMutex     sync.Mutex
-	isSearching     bool
-	searchResults   []TaggedJob
-	searchQuery     string
-	searchError     string
-	searchCancel    context.CancelFunc
-	searchCancelled bool
-	searchSources   map[string]SourceHealth
-)
-
 func startWebServer() {
 	seedAdminUser()
 	startSessionCleanup()
@@ -143,206 +131,6 @@ func startWebServer() {
 	}
 
 	log.Fatal(http.ListenAndServe(addr, nil))
-}
-
-func cancelCurrentSearch() {
-	if searchCancel != nil {
-		searchCancel()
-		searchCancel = nil
-	}
-}
-
-func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req struct {
-		Query string `json:"query"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		jsonError(w, "Invalid request", http.StatusBadRequest)
-		return
-	}
-	req.Query = strings.TrimSpace(req.Query)
-	if req.Query == "" || len(req.Query) < 3 {
-		jsonError(w, "Search query must be at least 3 characters", http.StatusBadRequest)
-		return
-	}
-	if len(req.Query) > 100 {
-		jsonError(w, "Search query too long", http.StatusBadRequest)
-		return
-	}
-
-	searchMutex.Lock()
-	if isSearching {
-		log.Printf("Cancelling previous search %q to start new search %q", searchQuery, req.Query)
-		cancelCurrentSearch()
-		// Wait briefly for the goroutine to clean up
-		searchMutex.Unlock()
-		time.Sleep(500 * time.Millisecond)
-		searchMutex.Lock()
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	isSearching = true
-	searchQuery = req.Query
-	searchResults = nil
-	searchError = ""
-	searchCancel = cancel
-	searchCancelled = false
-	searchSources = make(map[string]SourceHealth)
-	searchMutex.Unlock()
-
-	user := r.Header.Get("X-Auth-User")
-	queryForHistory := req.Query
-	go func() {
-		defer func() {
-			searchMutex.Lock()
-			isSearching = false
-			searchCancel = nil
-			cancel()
-			searchMutex.Unlock()
-		}()
-
-		log.Printf("Custom search started by %s: %q (sources run in parallel, 3 min per source)", user, queryForHistory)
-
-		sources := []string{"linkedin", "greenhouse", "lever"}
-		perSourceTimeout := 3 * time.Minute
-		var wg sync.WaitGroup
-
-		for _, src := range sources {
-			wg.Add(1)
-			go func(source string) {
-				defer wg.Done()
-				srcCtx, srcCancel := context.WithTimeout(ctx, perSourceTimeout)
-				defer srcCancel()
-
-				outcome := scanSource(srcCtx, queryForHistory, config.Pages, source)
-				cfg, configErr := LoadConfig()
-				if configErr != nil {
-					cfg = getDefaultConfig()
-				}
-				tagged := TagJobs(outcome.Jobs, cfg)
-				searchMutex.Lock()
-				searchSources[source] = SourceHealth{Status: outcome.Status, LastAttempt: time.Now(), Warnings: outcome.Warnings}
-				searchResults = append(searchResults, tagged...)
-				searchMutex.Unlock()
-				log.Printf("Custom search source %s: %s (%d jobs)", source, outcome.Status, len(tagged))
-			}(src)
-		}
-
-		wg.Wait()
-
-		if ctx.Err() == context.Canceled {
-			log.Printf("Custom search cancelled: %q", queryForHistory)
-			searchMutex.Lock()
-			searchCancelled = true
-			searchError = "Search was cancelled"
-			searchMutex.Unlock()
-			return
-		}
-
-		searchMutex.Lock()
-		totalResults := len(searchResults)
-		for _, h := range searchSources {
-			if h.Status != "success" && totalResults == 0 {
-				searchError = "Incomplete search: sources failed, were partial, or were canceled; saved jobs unchanged"
-			}
-		}
-		resultsSnapshot := make([]TaggedJob, len(searchResults))
-		copy(resultsSnapshot, searchResults)
-		searchMutex.Unlock()
-
-		entryID := generateEntryID()
-		resultsFile := ""
-		if totalResults > 0 {
-			resultsFile = saveSearchResults(entryID, resultsSnapshot)
-		}
-		addHistoryEntry(user, SearchHistoryEntry{
-			ID: entryID, Timestamp: time.Now(),
-			Type: "custom_search", Query: queryForHistory,
-			ResultCount: totalResults, ResultsFile: resultsFile,
-		})
-
-		log.Printf("Custom search complete: %q found %d total jobs", queryForHistory, totalResults)
-	}()
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"message": "Search started for: " + req.Query,
-	})
-}
-
-func handleCancelSearch(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	searchMutex.Lock()
-	if !isSearching {
-		searchMutex.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"success": false,
-			"message": "No search is currently running",
-		})
-		return
-	}
-	q := searchQuery
-	cancelCurrentSearch()
-	searchMutex.Unlock()
-
-	log.Printf("Search cancelled via API: %q", q)
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"message": "Search for \"" + q + "\" has been cancelled",
-	})
-}
-
-func handleSearchStatus(w http.ResponseWriter, r *http.Request) {
-	searchMutex.Lock()
-	searching := isSearching
-	query := searchQuery
-	results := append([]TaggedJob(nil), searchResults...)
-	health := make(map[string]SourceHealth, len(searchSources))
-	for source, state := range searchSources {
-		health[source] = state
-	}
-	errMsg := searchError
-	cancelled := searchCancelled
-	searchMutex.Unlock()
-
-	status := scanStatus(health, len(results))
-	if searching {
-		status = "running"
-	} else if cancelled {
-		status = "canceled"
-	} else if errMsg != "" && status == "unknown" {
-		status = "failed"
-	}
-	response := map[string]interface{}{
-		"sources": health, "source_summary": sourceSummary(JobStore{Sources: health}),
-		"status": status, "is_searching": searching, "query": query,
-		"results": results, "count": len(results),
-	}
-	if searching {
-		response["partial_count"] = len(results)
-		response["partial_results"] = results
-		response["message"] = fmt.Sprintf("Searching for: %s... Found %d jobs so far, waiting for more sources...", query, len(results))
-	}
-	if cancelled {
-		response["cancelled"] = true
-		response["message"] = "Search was canceled; useful results retained"
-	}
-	if errMsg != "" {
-		response["error"] = errMsg
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(response)
 }
 
 func handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -2680,6 +2468,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		var resultsCleared = false;
 		var lastPartialCount = 0;
 		var searchPollingInterval = null;
+		var activeSearchRunID = null;
+		var searchRequestSequence = 0;
 
 		function checkAuth() {
 			fetch('/api/auth/check', { credentials: 'same-origin' })
@@ -2761,9 +2551,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		// --- Custom Search ---
 
 		function checkActiveSearch() {
+			var sequence = searchRequestSequence;
 			fetch('/api/search/status', { credentials: 'same-origin' })
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
+					if (sequence !== searchRequestSequence) return;
+					activeSearchRunID = data.run_id || null;
 					if (data.is_searching) {
 						var btn = document.getElementById('custom-search-btn');
 						var btnText = document.getElementById('custom-search-btn-text');
@@ -2811,6 +2604,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				showToast('warning', 'Too Short', 'Search query must be at least 3 characters');
 				return;
 			}
+			var sequence = ++searchRequestSequence;
+			activeSearchRunID = null;
+			if (searchPollingInterval) { clearInterval(searchPollingInterval); searchPollingInterval = null; }
 			var btn = document.getElementById('custom-search-btn');
 			var btnText = document.getElementById('custom-search-btn-text');
 			var cancelBtn = document.getElementById('cancel-search-btn');
@@ -2841,7 +2637,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			})
 			.then(function(res) { return res.json().then(function(d) { return { status: res.status, data: d }; }); })
 			.then(function(result) {
-				if (result.data.success) {
+				if (sequence !== searchRequestSequence) return;
+				if (result.data.success && result.data.run_id) {
+					activeSearchRunID = result.data.run_id;
 					if (!searchPollingInterval) {
 						searchPollingInterval = setInterval(pollSearchStatus, 4000);
 					}
@@ -2851,16 +2649,20 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				}
 			})
 			.catch(function() {
+				if (sequence !== searchRequestSequence) return;
 				statusMsg.textContent = 'Connection error. Please try again.';
 				resetSearchUI();
 			});
 		}
 
 		function cancelSearch() {
-			fetch('/api/search/cancel', { method: 'POST', credentials: 'same-origin' })
+			var runID = activeSearchRunID, sequence = searchRequestSequence;
+			if (!runID) return;
+			fetch('/api/search/cancel', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run_id: runID }) })
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
-					document.getElementById('search-status-msg').textContent = data.success ? 'Canceling search; keeping useful results...' : data.message;
+					if (sequence !== searchRequestSequence || runID !== activeSearchRunID) return;
+					document.getElementById('search-status-msg').textContent = data.success ? 'Canceling search; keeping useful results...' : (data.error || data.message);
 					if (!searchPollingInterval) searchPollingInterval = setInterval(pollSearchStatus, 4000);
 					pollSearchStatus();
 				})
@@ -2909,9 +2711,19 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function pollSearchStatus() {
-			fetch('/api/search/status', { credentials: 'same-origin' })
+			var runID = activeSearchRunID, sequence = searchRequestSequence;
+			if (!runID) return;
+			fetch('/api/search/status?run_id=' + encodeURIComponent(runID), { credentials: 'same-origin' })
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
+					if (sequence !== searchRequestSequence || runID !== activeSearchRunID) return;
+					if (data.error && !data.run_id) {
+						clearInterval(searchPollingInterval); searchPollingInterval = null;
+						resetSearchUI();
+						document.getElementById('search-status-msg').textContent = data.error;
+						return;
+					}
+					if (data.run_id !== runID) return;
 					updateSourceHealth(data);
 					var statusMsg = document.getElementById('search-status-msg');
 					if (data.is_searching) {
@@ -2944,6 +2756,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function closeSearchResults() {
+			searchRequestSequence++;
+			activeSearchRunID = null;
+			if (searchPollingInterval) { clearInterval(searchPollingInterval); searchPollingInterval = null; }
+			resetSearchUI();
 			viewingSearchResults = false;
 			currentSearchResults = [];
 			currentSearchQuery = '';
