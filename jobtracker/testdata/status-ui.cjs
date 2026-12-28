@@ -92,6 +92,13 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   await search({ success: true, run_id: 'starting' }, true);
   await load({ ...ended, run_id: 'starting' });
   assert.equal(displayed, undefined, 'closed while starting');
+  await search({ success: true, run_id: 'later' }, true);
+  context.closeSearchResults(); // For example, results opened from history.
+  await load({ ...ended, run_id: 'later' });
+  assert.equal(displayed, undefined, 'still closed after closing something else');
+  await search({ error: 'Too many searches' }, true);
+  await load({ ...ended, run_id: 'later' });
+  assert.equal(displayed, undefined, 'still closed after a search refused while starting');
   const panel = { classList: { remove(name) { this.removed = name; } }, scrollIntoView() { this.scrolled = true; } };
   context.revealPanel(panel);
   assert(panel.scrolled && panel.classList.removed === 'hidden', 'an opened panel is scrolled to');

@@ -2772,7 +2772,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			.then(function(res) { return res.json().then(function(d) { return { status: res.status, data: d }; }); })
 			.then(function(result) {
 				if (sequence !== searchRequestSequence) {
-					if (!viewingSearchResults) rememberClosedSearch(result.data.run_id); // Closed while starting.
+					if (!viewingSearchResults && result.data.run_id) { // Closed while starting.
+						latestSearchRunID = result.data.run_id;
+						rememberClosedSearch(latestSearchRunID);
+					}
 					return;
 				}
 				if (result.data.success && result.data.run_id) {
