@@ -81,7 +81,8 @@ jobs elsewhere in the list and to search worldwide too.
 
 **Posted pay:** LinkedIn shows most pay only on each job's own page. The tracker
 reads those pages one at a time, about one every 1 to 2 seconds, and only once
-per job. A daily scan can take up to 40 minutes, mostly for LinkedIn. A search
+per job. A daily scan can take up to 30 minutes, mostly for LinkedIn. After it,
+the web server reads up to 15 more pages every few minutes until none are left. A search
 shows its jobs first and adds pay for up to 90 seconds. Public searches can read
 600 of those pages an hour in total.
 

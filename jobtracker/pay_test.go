@@ -247,3 +247,37 @@ func TestScanKeepsOnlyTheLatestEvent(t *testing.T) {
 		t.Fatalf("%s, %d jobs, peak %d MB for 110 MB of output", outcome.Status, len(outcome.Jobs), peak>>20)
 	}
 }
+
+func TestPayIsReadSteadilyInUsefulOrder(t *testing.T) {
+	publicFixture(t)
+	var asked []string
+	fakePay(t, func(links []string, found func(link, pay string)) error {
+		asked = append(asked, links...)
+		for _, link := range links {
+			found(link, "$100,000")
+		}
+		return nil
+	})
+	now := time.Now()
+	jobs := []Job{
+		{ID: "abroad", URL: "abroad", Source: "linkedin", International: true, FirstSeen: now, LastSeen: now},
+		{ID: "copy", URL: "copy", Company: "X", Title: "T", Source: "linkedin", FirstSeen: now, LastSeen: now},
+		{ID: "board", URL: "board", Company: "X", Title: "T", Source: "lever", LastSeen: now},
+	}
+	for i := 0; i < 14; i++ {
+		jobs = append(jobs, Job{ID: fmt.Sprint(i), URL: fmt.Sprint(i), Source: "linkedin", FirstSeen: now.Add(-time.Duration(i+1) * time.Hour), LastSeen: now})
+	}
+	if err := saveJobStore(JobStore{Jobs: jobs}); err != nil {
+		t.Fatal(err)
+	}
+	readSomePay()
+	if len(asked) != payTurnPages || asked[0] != "0" || asked[13] != "13" {
+		t.Fatalf("asked %v", asked)
+	}
+	readSomePay()
+	readSomePay()
+	store, _ := readJobStore()
+	if len(asked) != 16 || len(payOrder(store.Jobs)) != 0 {
+		t.Fatalf("asked %d, left %d", len(asked), len(payOrder(store.Jobs)))
+	}
+}

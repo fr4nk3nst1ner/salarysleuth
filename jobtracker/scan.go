@@ -376,12 +376,16 @@ func refreshWith(ctx context.Context, scan func(context.Context, string, int) []
 		r.Jobs = filterOffsecJobs(r.Jobs)
 		outcomes = append(outcomes, r)
 	}
-	before, err := readJobStore()
+	var newJobs []Job
+	var before, after JobStore
+	err := withJobsLocked(func() (err error) {
+		if before, err = readJobStore(); err != nil {
+			return err
+		}
+		newJobs, after = mergeSourceResults(before, outcomes)
+		return saveJobStore(after)
+	})
 	if err != nil {
-		return nil, JobStore{}, err
-	}
-	newJobs, after := mergeSourceResults(before, outcomes)
-	if err := saveJobStore(after); err != nil {
 		return nil, before, err
 	}
 	return newJobs, after, outcomeError(outcomes)
