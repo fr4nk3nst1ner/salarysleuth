@@ -71,9 +71,15 @@ func TestPhase1MissingBoardsAreSeparateFromRequestFailures(t *testing.T) {
 				if len(missingWarnings) != scenario.missing {
 					t.Fatalf("missing board warnings: %+v", progress.Warnings)
 				}
-				for n, warning := range missingWarnings {
-					if warning.Code != "board_not_found" || warning.Board != fmt.Sprintf("missing%d", n) || warning.Company == "" {
-						t.Fatalf("unnamed or incorrect warning: %+v", warning)
+				named := make(map[string]bool) // Boards are read at the same time, so in any order.
+				for _, warning := range missingWarnings {
+					if warning.Company != "" {
+						named[warning.Board] = true
+					}
+				}
+				for n := range scenario.missing {
+					if !named[fmt.Sprintf("missing%d", n)] {
+						t.Fatalf("missing%d not reported: %+v", n, missingWarnings)
 					}
 				}
 			})

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/client"
@@ -19,6 +20,7 @@ import (
 
 const (
 	greenhouseAPIURL   = "https://api.greenhouse.io/v1/boards"
+	greenhouseWorkers  = 4 // Boards read at the same time.
 	minGreenhouseDelay = 200 * time.Millisecond
 	maxGreenhouseDelay = 500 * time.Millisecond
 	// Above this many matches, read one page with every job instead.
@@ -142,6 +144,32 @@ var greenhouseCompanies = []string{
 	"snorkelai",
 	"coreweave",
 	"togetherai",
+	// Found through their LinkedIn listings, December 2026.
+	"revolutional",
+	"accenturefederalservices",
+	"rocketlab",
+	"fanduel",
+	"10alabs",
+	"edmentum",
+	"lightspeeddms",
+	"sezzle",
+	"agilysys",
+	"voloridgeinvestmentmanagement",
+	"ripple",
+	"braze",
+	"selffinancial",
+	"collectivehealth",
+	"hillpointe",
+	"towerresearchcapital",
+	"muonspace",
+	"irely",
+	"crexi",
+	"flatironhealth",
+	"ebury",
+	"trace3",
+	"grvty",
+	"hiddenlayer",
+	"hpiq",
 }
 
 var removedGreenhouseBoards = []string{"doordash", "canva", "snap", "square", "rippling", "hashicorp", "confluent", "dbt", "miro", "loom", "monday", "retool", "framer"}
@@ -157,49 +185,19 @@ func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string
 	}
 	var results []models.SalaryInfo
 	completed, failed, missing, attempted := 0, 0, 0, 0
+	var lock sync.Mutex // Guards the results, counts and progress.
+	var workers sync.WaitGroup
+	next := make(chan string)
 
 	if debug {
 		fmt.Fprintf(os.Stderr, "Searching Greenhouse for jobs with description: %s\n", description)
 	}
 
-	for _, company := range greenhouseCompanies {
-		// Skip if not in top paying companies when filter is enabled
-		if topPayOnly && !utils.IsTopPayingCompany(company) {
-			if debug {
-				fmt.Fprintf(os.Stderr, "Skipping %s - not in top paying companies list\n", company)
-			}
-			continue
-		}
-
-		if debug {
-			fmt.Fprintf(os.Stderr, "Fetching jobs from Greenhouse for %s\n", company)
-		}
-
-		attempted++
+	read := func(company string) {
 		jobs, err := fetchGreenhouseJobs(httpClient, company, debug)
-		if errors.Is(err, errBoardNotFound) {
-			missing++
-			progress.Warnings = append(progress.Warnings, models.SourceWarning{Code: "board_not_found", Board: company, Company: formatCompanyName(company)})
-			progress.Update(results)
-			continue
-		}
-		if err != nil {
-			failed++
-			if debug {
-				fmt.Fprintf(os.Stderr, "Error fetching jobs for %s: %v\n", company, err)
-			}
-			if len(jobs) == 0 {
-				continue
-			}
-		}
-
 		if debug {
-			fmt.Fprintf(os.Stderr, "Found %d total jobs for %s\n", len(jobs), company)
+			fmt.Fprintf(os.Stderr, "Greenhouse: %d jobs for %s (%v)\n", len(jobs), company, err)
 		}
-
-		completed++
-		// Filter jobs by description and process them
-		matchingJobs := 0
 		wanted := make(map[int64]bool)
 		for _, job := range jobs {
 			if utils.TitleMatches(job.Title, description) && !job.optionalFieldsInvalid {
@@ -207,50 +205,59 @@ func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string
 			}
 		}
 		pay := greenhousePay(httpClient, company, wanted, debug)
+
+		lock.Lock()
+		defer lock.Unlock()
+		defer func() { progress.Update(results) }()
+		if errors.Is(err, errBoardNotFound) {
+			missing++
+			progress.Warnings = append(progress.Warnings, models.SourceWarning{Code: "board_not_found", Board: company, Company: formatCompanyName(company)})
+			return
+		}
+		if err != nil {
+			failed++
+			if len(jobs) == 0 {
+				return
+			}
+		}
+		completed++
 		for _, job := range jobs {
-			matched := utils.TitleMatches(job.Title, description)
-			if !matched {
+			if !utils.TitleMatches(job.Title, description) {
 				continue
 			}
-
-			matchingJobs++
-
 			salary := pay[job.ID]
 			if salary == "" {
 				salary = "Not Available"
 			}
-
-			// Format company name with proper capitalization
-			formattedCompany := formatCompanyName(company)
-
-			jobInfo := models.SalaryInfo{
-				Company:     formattedCompany,
+			results = append(results, models.SalaryInfo{
+				Company:     formatCompanyName(company),
 				Title:       job.Title,
 				Location:    job.Location.Name,
 				URL:         job.AbsoluteURL,
 				SalaryRange: salary,
 				Source:      "greenhouse",
-			}
-
-			results = append(results, jobInfo)
-			if debug {
-				fmt.Fprintf(os.Stderr, "Added job: %s at %s (%s)\n", jobInfo.Title, jobInfo.Company, jobInfo.Location)
-			}
+			})
 		}
-
-		if debug && matchingJobs > 0 {
-			fmt.Fprintf(os.Stderr, "Found %d matching jobs for %s\n", matchingJobs, company)
-		}
-
-		progress.Update(results)
-
-		// Add delay between companies to be respectful
-		delay := time.Duration(rand.Int63n(int64(maxGreenhouseDelay-minGreenhouseDelay))) + minGreenhouseDelay
-		if debug {
-			fmt.Fprintf(os.Stderr, "Waiting %v before next company\n", delay)
-		}
-		sourceSleep(delay)
 	}
+	for range greenhouseWorkers {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for company := range next {
+				read(company)
+				sourceSleep(minGreenhouseDelay + time.Duration(rand.Int63n(int64(maxGreenhouseDelay-minGreenhouseDelay))))
+			}
+		}()
+	}
+	for _, company := range greenhouseCompanies {
+		if topPayOnly && !utils.IsTopPayingCompany(company) {
+			continue
+		}
+		attempted++
+		next <- company
+	}
+	close(next)
+	workers.Wait()
 
 	return results, boardCoverageError(completed, failed, missing, attempted)
 }
@@ -444,69 +451,94 @@ func fetchGreenhouseJobDetail(httpClient *http.Client, company string, jobID int
 func formatCompanyName(slug string) string {
 	// Special cases for company names
 	specialNames := map[string]string{
-		"discord":           "Discord",
-		"airbnb":            "Airbnb",
-		"pinterest":         "Pinterest",
-		"dropbox":           "Dropbox",
-		"instacart":         "Instacart",
-		"doordash":          "DoorDash",
-		"lyft":              "Lyft",
-		"stripe":            "Stripe",
-		"coinbase":          "Coinbase",
-		"robinhood":         "Robinhood",
-		"figma":             "Figma",
-		"notion":            "Notion",
-		"airtable":          "Airtable",
-		"canva":             "Canva",
-		"gitlab":            "GitLab",
-		"twitch":            "Twitch",
-		"snap":              "Snap",
-		"square":            "Square",
-		"affirm":            "Affirm",
-		"brex":              "Brex",
-		"ramp":              "Ramp",
-		"chime":             "Chime",
-		"gusto":             "Gusto",
-		"rippling":          "Rippling",
-		"lattice":           "Lattice",
-		"vercel":            "Vercel",
-		"hashicorp":         "HashiCorp",
-		"datadog":           "Datadog",
-		"mongodb":           "MongoDB",
-		"elastic":           "Elastic",
-		"confluent":         "Confluent",
-		"snowflake":         "Snowflake",
-		"databricks":        "Databricks",
-		"dbt":               "dbt Labs",
-		"miro":              "Miro",
-		"loom":              "Loom",
-		"calendly":          "Calendly",
-		"zapier":            "Zapier",
-		"asana":             "Asana",
-		"monday":            "monday.com",
-		"clickup":           "ClickUp",
-		"linear":            "Linear",
-		"retool":            "Retool",
-		"webflow":           "Webflow",
-		"framer":            "Framer",
-		"bishopfox":         "Bishop Fox",
-		"specterops":        "SpecterOps",
-		"cobaltio":          "Cobalt",
-		"sentinellabs":      "SentinelOne",
-		"wizinc":            "Wiz",
-		"recordedfuture":    "Recorded Future",
-		"orcasecurity":      "Orca Security",
-		"safebreach":        "SafeBreach",
-		"securityscorecard": "SecurityScorecard",
-		"sumologic":         "Sumo Logic",
-		"scaleai":           "Scale AI",
-		"spacex":            "SpaceX",
-		"andurilindustries": "Anduril Industries",
-		"grafanalabs":       "Grafana Labs",
-		"pagerduty":         "PagerDuty",
-		"snorkelai":         "Snorkel AI",
-		"coreweave":         "CoreWeave",
-		"togetherai":        "Together AI",
+		"discord":                       "Discord",
+		"airbnb":                        "Airbnb",
+		"pinterest":                     "Pinterest",
+		"dropbox":                       "Dropbox",
+		"instacart":                     "Instacart",
+		"doordash":                      "DoorDash",
+		"lyft":                          "Lyft",
+		"stripe":                        "Stripe",
+		"coinbase":                      "Coinbase",
+		"robinhood":                     "Robinhood",
+		"figma":                         "Figma",
+		"notion":                        "Notion",
+		"airtable":                      "Airtable",
+		"canva":                         "Canva",
+		"gitlab":                        "GitLab",
+		"twitch":                        "Twitch",
+		"snap":                          "Snap",
+		"square":                        "Square",
+		"affirm":                        "Affirm",
+		"brex":                          "Brex",
+		"ramp":                          "Ramp",
+		"chime":                         "Chime",
+		"gusto":                         "Gusto",
+		"rippling":                      "Rippling",
+		"lattice":                       "Lattice",
+		"vercel":                        "Vercel",
+		"hashicorp":                     "HashiCorp",
+		"datadog":                       "Datadog",
+		"mongodb":                       "MongoDB",
+		"elastic":                       "Elastic",
+		"confluent":                     "Confluent",
+		"snowflake":                     "Snowflake",
+		"databricks":                    "Databricks",
+		"dbt":                           "dbt Labs",
+		"miro":                          "Miro",
+		"loom":                          "Loom",
+		"calendly":                      "Calendly",
+		"zapier":                        "Zapier",
+		"asana":                         "Asana",
+		"monday":                        "monday.com",
+		"clickup":                       "ClickUp",
+		"linear":                        "Linear",
+		"retool":                        "Retool",
+		"webflow":                       "Webflow",
+		"framer":                        "Framer",
+		"bishopfox":                     "Bishop Fox",
+		"specterops":                    "SpecterOps",
+		"cobaltio":                      "Cobalt",
+		"sentinellabs":                  "SentinelOne",
+		"wizinc":                        "Wiz",
+		"recordedfuture":                "Recorded Future",
+		"orcasecurity":                  "Orca Security",
+		"safebreach":                    "SafeBreach",
+		"securityscorecard":             "SecurityScorecard",
+		"sumologic":                     "Sumo Logic",
+		"scaleai":                       "Scale AI",
+		"spacex":                        "SpaceX",
+		"andurilindustries":             "Anduril Industries",
+		"grafanalabs":                   "Grafana Labs",
+		"pagerduty":                     "PagerDuty",
+		"snorkelai":                     "Snorkel AI",
+		"coreweave":                     "CoreWeave",
+		"togetherai":                    "Together AI",
+		"revolutional":                  "Revolutional",
+		"accenturefederalservices":      "Accenture Federal Services",
+		"rocketlab":                     "Rocket Lab",
+		"fanduel":                       "FanDuel",
+		"10alabs":                       "10a Labs",
+		"edmentum":                      "Edmentum",
+		"lightspeeddms":                 "Lightspeed DMS",
+		"sezzle":                        "Sezzle",
+		"agilysys":                      "Agilysys",
+		"voloridgeinvestmentmanagement": "Voloridge Investment Management, LLC",
+		"ripple":                        "Ripple",
+		"braze":                         "Braze",
+		"selffinancial":                 "Self Financial, Inc.",
+		"collectivehealth":              "Collective Health",
+		"hillpointe":                    "Hillpointe",
+		"towerresearchcapital":          "Tower Research Capital",
+		"muonspace":                     "Muon Space",
+		"irely":                         "iRely",
+		"crexi":                         "Crexi",
+		"flatironhealth":                "Flatiron Health",
+		"ebury":                         "Ebury",
+		"trace3":                        "Trace3",
+		"grvty":                         "GRVTY",
+		"hiddenlayer":                   "HiddenLayer",
+		"hpiq":                          "HP IQ",
 	}
 
 	if name, ok := specialNames[slug]; ok {

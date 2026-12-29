@@ -33,3 +33,11 @@ Linear and Plaid publish there now, so they are no longer coverage exclusions an
 their old Greenhouse and Lever listings can retire. Ramp moved from Greenhouse to
 Ashby too. Ashby's public feed is
 `https://api.ashbyhq.com/posting-api/job-board/<slug>?includeCompensation=true`.
+
+Later that day 47 boards were added by trying the names of companies whose jobs
+the tracker knew only from LinkedIn. Each lists a job title the same company had
+on LinkedIn. Jobgether was left out because it reposts other companies' jobs.
+
+Two systems were checked and not added. SmartRecruiters' `robots.txt` allows only
+LinkedIn, and its API policy prohibits scraping. Workday refuses automated
+requests with HTTP 429 and then a browser check. Neither should be worked around.

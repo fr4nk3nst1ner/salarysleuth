@@ -63,6 +63,27 @@ var ashbyBoards = []ashbyBoard{
 	{"skydio", "Skydio"}, {"sprig", "Sprig"}, {"strava", "Strava"}, {"substack", "Substack"},
 	{"tennr", "Tennr"}, {"uniswap", "Uniswap Labs"}, {"watershed", "Watershed"}, {"zapier", "Zapier"},
 	{"zip", "Zip"},
+	// Found through their LinkedIn listings, December 2026
+	{"crosby", "Crosby"},
+	{"norm", "Norm"},
+	{"cape", "Cape"},
+	{"outset", "Outset"},
+	{"tradinghub", "TradingHub"},
+	{"iterable", "Iterable"},
+	{"seon", "SEON"},
+	{"radai", "Rad AI"},
+	{"replicant", "Replicant"},
+	{"lio", "Lio"},
+	{"fluidstack", "Fluidstack"},
+	{"valon", "Valon"},
+	{"sovera", "Sovera Corporation"},
+	{"block-labs", "Block Labs"},
+	{"conduct", "Conduct"},
+	{"gr8-tech", "GR8_TECH"},
+	{"handshake", "Handshake"},
+	{"collective", "Collective"},
+	{"roadrunner", "Roadrunner"},
+	{"fortreum", "Fortreum"},
 }
 
 type ashbyAddress struct {

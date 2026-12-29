@@ -79,6 +79,8 @@ var leverCompanies = []string{
 	"mindtickle",
 	"highspot",
 	"kabam",
+	"finix",
+	"entrata",
 }
 
 var removedLeverBoards = []string{"secureframe", "threatconnect", "color"}
@@ -367,6 +369,8 @@ func formatLeverCompanyName(slug string) string {
 		"highspot":           "Highspot",
 		"color":              "Color Health",
 		"kabam":              "Kabam",
+		"finix":              "Finix",
+		"entrata":            "Entrata",
 	}
 
 	if name, ok := specialNames[slug]; ok {
