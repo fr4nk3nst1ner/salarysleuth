@@ -17,6 +17,7 @@ var pageFiles embed.FS
 
 var pageScripts = []string{
 	"list.js",
+	"pay.js",
 	"common.js",
 	"open.js",
 	"toast.js",

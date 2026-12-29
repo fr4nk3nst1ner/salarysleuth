@@ -130,6 +130,7 @@
 			</div>
 			<div class="results-actions">
 				<button id="close-search-results" class="btn-reset hidden" onclick="closeSearchResults()">Back to security jobs</button>
+				<button id="pay-btn" class="btn-reset" aria-expanded="false" aria-controls="pay-panel" onclick="togglePay()">Typical pay</button>
 				<button id="copy-link-btn" class="btn-reset" title="Copy a link to this list with its filters" onclick="copyLink()">Copy link</button>
 				<button id="email-alert-btn" class="btn-reset hidden" title="Get an email when new jobs match these filters" onclick="addEmailAlert()">Email me new ones</button>
 				<button id="clear-results-btn" class="btn-reset hidden" onclick="clearResultsForUser()">Clear list</button>
@@ -326,6 +327,18 @@
 				<div id="users-list"><p class="auth-hint">Loading...</p></div>
 			</div>
 		</div>
+
+		<section id="pay-panel" class="pay-panel hidden" aria-label="Typical pay">
+			<p id="pay-summary"></p>
+			<div id="pay-by" class="pay-by" role="group" aria-label="Compare pay by">
+				<button class="preset" data-action="pay-by" data-id="category">Specialty</button>
+				<button class="preset" data-action="pay-by" data-id="level">Level</button>
+				<button class="preset" data-action="pay-by" data-id="state">State</button>
+				<button class="preset" data-action="pay-by" data-id="company">Company</button>
+			</div>
+			<div id="pay-table"></div>
+			<p class="pay-note">Middle of the lowest and highest yearly base pay in job ads that post it, so bonus and stock are left out. Hourly pay is counted as a full-time year.</p>
+		</section>
 
 		<main class="jobs-grid" id="jobs-container">
 			<div class="empty-state">
