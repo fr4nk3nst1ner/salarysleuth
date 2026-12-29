@@ -59,6 +59,7 @@ func main() {
 	source := flag.String("source", "", "Source to scrape (linkedin, greenhouse, lever, ashby, monster, indeed). If not specified, searches all sources.")
 	remoteOnly := flag.Bool("remote", false, "Only show remote positions")
 	international := flag.Bool("international", false, "Include jobs outside the United States")
+	maxJobs := flag.Int("max-jobs", defaultMaxJobs, "Most jobs to take from one source; more makes the search incomplete")
 	days := flag.Int("days", 0, "Only LinkedIn jobs posted in the last days (0 for any time)")
 	postedPay := flag.Bool("posted-pay", false, "Read LinkedIn job links from stdin and stream the pay each one posts as JSON")
 	internshipsOnly := flag.Bool("internships", false, "Only show internship positions")
@@ -163,7 +164,7 @@ func main() {
 			fmt.Printf("\nSearching source: %s\n", src)
 		}
 
-		results, err = searchSource(src, searchOptions{description: *description, city: *city, title: *titleKeyword, proxy: *proxyURL, remote: *remoteOnly, internships: *internshipsOnly, topPay: *topPayOnly, debug: *debug, pages: *pages, days: *days, international: *international}, progress)
+		results, err = searchSource(src, searchOptions{description: *description, city: *city, title: *titleKeyword, proxy: *proxyURL, remote: *remoteOnly, internships: *internshipsOnly, topPay: *topPayOnly, debug: *debug, pages: *pages, days: *days, maxJobs: *maxJobs, international: *international}, progress)
 		trace.Flush()
 
 		for _, warning := range progress.Warnings {

@@ -53,3 +53,17 @@ func TestPhase2UnsupportedCityFailsBeforeSearch(t *testing.T) {
 		t.Fatal("unsupported city silently ignored or made requests")
 	}
 }
+
+func TestJobsOverTheLimitMakeASearchIncomplete(t *testing.T) {
+	old := scrapeLever
+	t.Cleanup(func() { scrapeLever = old })
+	scrapeLever = func(_ string, _ int, _ bool, _ string, _ *models.ScrapeProgress, _ bool) ([]models.SalaryInfo, error) {
+		return []models.SalaryInfo{{Title: "Security Intern 1", Location: "Remote"}, {Title: "Security Intern 2", Location: "Remote"}, {Title: "Security Intern 3", Location: "Remote"}}, nil
+	}
+	for limit, want := range map[int]string{2: "partial", 3: "success", 0: "success"} {
+		jobs, err := searchSource("lever", searchOptions{title: "Security", internships: true, maxJobs: limit}, &models.ScrapeProgress{})
+		if models.SourceStatus(err) != want || (limit > 0 && len(jobs) != limit) {
+			t.Errorf("limit %d: %d jobs, %v", limit, len(jobs), err)
+		}
+	}
+}

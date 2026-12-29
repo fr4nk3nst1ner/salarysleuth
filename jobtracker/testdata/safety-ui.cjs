@@ -20,7 +20,7 @@ vm.createContext(context);
 vm.runInContext(shipped('escapeHtml'),context);
 const hostile = `"'><img src=x onerror=globalThis.compromised=true>&`;
 assert.equal(context.escapeHtml(hostile),'&quot;&#39;&gt;&lt;img src=x onerror=globalThis.compromised=true&gt;&amp;','quotes must be escaped in attributes as well as text');
-for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','dayOf','timeAgo','isNewGroup','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
+for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','payContext','dayOf','timeAgo','isNewGroup','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
  vm.runInContext(shipped(name),context);
 }
 for(const bad of ['javascript:alert(1)','data:text/html,bad','//evil.test','/relative','java\nscript:alert(1)',' https://user:password@example.test']) {
@@ -39,6 +39,9 @@ if(!unlisted.includes('$146,000 - $234,000')||!unlisted.includes('https://www.le
 const paid=card({job:{...job,salary_range:'$320,000 - $405,000'},tags});
 assert(paid.includes('$320,000 - $405,000'),'posted pay shows');
 assert(!/Not Available/.test(card({job:{...job,salary_range:'Not Available'},tags})),'no pay is not shown as pay');
+const ranked=rank=>card({job:{...job,salary_range:'$1'},tags:{...tags,pay_rank:rank,pay_group:hostile,pay_employers:hostile}});
+assert(ranked(92).includes('Top 10% pay')&&ranked(80).includes('Top 25% pay')&&ranked(50).includes('Typical pay')&&ranked(5).includes('Lower pay than most'));
+assert(!paid.includes('pay-context'),'no comparison without enough similar jobs');outputs.push(ranked(92));
 context.renderSavedJobsList([{...job,job_id:hostile,saved_at:'2026-12-28',note:hostile,stage:hostile,stage_at:'2026-12-28'}]);outputs.push(elements.get('saved-jobs-list').innerHTML);
 outputs.push(context.renderHistoryEntry({type:'custom_search',id:hostile,query:hostile,result_count:1,results_file:'one.json'},false));
 outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile,place:hostile,min_pay:hostile,max_years:hostile,clearance:hostile,visa:hostile,source:hostile,exclude_words:hostile},result_count:1},false));

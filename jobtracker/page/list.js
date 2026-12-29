@@ -415,6 +415,17 @@ function timeAgo(day) {
 	return some(Math.floor(days / 365), 'year');
 }
 
+// How the pay compares with US jobs of the same level (pay_rank.go).
+function payContext(tags) {
+	var rank = Number(tags.pay_rank);
+	if (!rank) return '';
+	var name = function(kind, id) { var found = ((appConfig.Filters || {})[kind] || {})[id]; return found && found.DisplayName || id; };
+	var label = rank >= 90 ? 'Top 10% pay' : rank >= 75 ? 'Top 25% pay' : rank >= 25 ? 'Typical pay' : 'Lower pay than most';
+	var group = name('Levels', tags.level) + (tags.pay_group ? ', ' + name('Categories', tags.pay_group) : '');
+	var how = 'The middle of this range, compared with US pay posted by ' + Number(tags.pay_employers) + ' other employers (' + group + '). Pay differs a lot by place.';
+	return '<span class="pay-context' + (rank >= 75 ? ' high' : '') + '" title="' + escapeHtml(how) + '">' + label + ' <small>for similar US jobs</small></span>';
+}
+
 function renderJobCard(group) {
 	var taggedJob = mainListing(group.jobs);
 	var job = taggedJob.job;
@@ -465,7 +476,7 @@ function renderJobCard(group) {
 	var posted = postedPay(job);
 	salaryHTML = '<div class="salary-info">';
 	if (posted) {
-		salaryHTML += '<span class="salary-badge posting">' + escapeHtml(posted) + ' <small>posted</small></span>';
+		salaryHTML += '<span class="salary-badge posting">' + escapeHtml(posted) + ' <small>posted</small></span>' + payContext(tags);
 	}
 	var levelsUrl = 'https://www.levels.fyi/companies/' + encodeURIComponent(job.company.toLowerCase().trim().replace(/\s+/g, '-')) + '/salaries/';
 	var levelsLink = '<a href="' + escapeHtml(levelsUrl) + '" target="_blank" rel="noopener" class="levels-link">';

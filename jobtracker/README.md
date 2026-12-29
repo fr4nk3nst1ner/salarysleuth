@@ -104,12 +104,23 @@ A restore keeps the totals counted since the backup.
 
 ### Ready-made lists
 
-Software engineering jobs in the United States have a list of their own, which
-opens at once from the Software Engineer button instead of needing a search. The
-daily scan updates it after the main list, reading fewer LinkedIn pages, and
-keeps it in `lists/software.json`. `docker compose run --rm scraper lists` updates only
-these lists. A tracker with its own `SCRAPE_DESCRIPTION` doesn't get them; its button
-starts a search as before. More can be added in `lists.go`.
+Software engineering, DevOps and SRE, data and product management jobs in the
+United States have lists of their own, which open at once from their buttons
+instead of needing a search. The daily scan updates them after the main list,
+reading the company boards once for all of them and fewer LinkedIn pages, and
+keeps them in `lists/`. `docker compose run --rm scraper lists` updates only
+these lists. A tracker with its own `SCRAPE_DESCRIPTION` doesn't get them; their
+buttons start a search as before. More can be added in `lists.go`.
+
+### How a job's pay compares
+
+Cards in the main and ready-made lists say when posted pay is in the top 10% or
+25%, typical, or lower than most. The middle of the range is compared with other
+US employers' jobs of the same level, and in the same security specialty when
+enough of them post pay. Every employer counts the same, however many jobs it
+posts. Nothing is shown with fewer than 20 jobs from 8 other employers, for other
+currencies, or when the top of a range is over twice its bottom. It doesn't
+account for place or experience beyond the level in the title.
 
 ### What a scan covers
 

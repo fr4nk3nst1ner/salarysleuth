@@ -16,7 +16,10 @@ import (
 	"github.com/fr4nk3nst1ner/salarysleuth/jobtracker/internal/trace"
 )
 
-var scanSources = []string{"linkedin", "greenhouse", "lever", "ashby"}
+var (
+	boardSources = []string{"greenhouse", "lever", "ashby"}
+	scanSources  = append([]string{"linkedin"}, boardSources...)
+)
 
 type sourceWarning struct {
 	Code    string `json:"code"`
@@ -67,8 +70,9 @@ func outcomeError(outcomes []sourceOutcome) error {
 type scanScope struct {
 	international bool
 	refresh       bool
-	boardsAlso    string // One more search for company job boards only.
-	days          int    // LinkedIn jobs posted in the last days; 0 for any time.
+	boardsAlso    string   // One more search for company job boards only.
+	sources       []string // Only these; nil for all.
+	days          int      // LinkedIn jobs posted in the last days; 0 for any time.
 }
 
 type scanScopeKey struct{}
@@ -105,6 +109,9 @@ func scanSource(ctx context.Context, query string, pages int, source string) (re
 	if scope.international {
 		args = append(args, "-international")
 	}
+	if scope.refresh {
+		args = append(args, "-max-jobs", "20000") // The boards are read once for several lists.
+	}
 	if scope.days > 0 {
 		args = append(args, "-days", fmt.Sprint(scope.days))
 	}
@@ -117,7 +124,7 @@ func scanSource(ctx context.Context, query string, pages int, source string) (re
 	}
 	// Keep only the latest event: each one repeats every job so far.
 	scanner := bufio.NewScanner(output)
-	scanner.Buffer(make([]byte, 4096), 16*1024*1024)
+	scanner.Buffer(make([]byte, 4096), 64*1024*1024)
 	validFinal, invalid := false, false
 	for scanner.Scan() {
 		var event sourceOutcome
@@ -190,8 +197,12 @@ const (
 )
 
 func scanAll(ctx context.Context, query string, pages int) []sourceOutcome {
-	results := make(chan sourceOutcome, len(scanSources))
-	for _, source := range scanSources {
+	sources := scopeOf(ctx).sources
+	if sources == nil {
+		sources = scanSources
+	}
+	results := make(chan sourceOutcome, len(sources))
+	for _, source := range sources {
 		go func(source string) {
 			limit := sourceTimeout
 			if scopeOf(ctx).refresh {
@@ -203,12 +214,12 @@ func scanAll(ctx context.Context, query string, pages int) []sourceOutcome {
 		}(source)
 	}
 	bySource := make(map[string]sourceOutcome)
-	for range scanSources {
+	for range sources {
 		r := <-results
 		bySource[r.Source] = r
 	}
 	var outcomes []sourceOutcome
-	for _, source := range scanSources {
+	for _, source := range sources {
 		outcomes = append(outcomes, bySource[source])
 	}
 	return outcomes

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -74,6 +75,11 @@ type JobTags struct {
 	States         []string `json:"states,omitempty"` // US states, as two-letter codes.
 	PayLow         float64  `json:"pay_low,omitempty"`
 	PayHigh        float64  `json:"pay_high,omitempty"`
+
+	// How the pay compares with similar jobs; see rankPay.
+	PayRank      int    `json:"pay_rank,omitempty"`  // 1 to 99.
+	PayGroup     string `json:"pay_group,omitempty"` // The specialty compared with, or empty for the whole level.
+	PayEmployers int    `json:"pay_employers,omitempty"`
 }
 
 // TaggedJob represents a job with its tags
@@ -215,6 +221,9 @@ func titleHas(titleLower string, words []string) bool {
 	return false
 }
 
+// A product manager manages a product; "Manager, Product Management" is still a manager.
+var productManager = regexp.MustCompile(`\bproduct (?:manager|management|owner)s?\b`)
+
 // TagJob applies tags to a job based on configuration
 func TagJob(job Job, cfg *AppConfig) TaggedJob {
 	titleLower := strings.ToLower(job.Title)
@@ -236,6 +245,7 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 	}
 
 	// Executive, management, senior IC, mid, junior; other custom levels follow by ID.
+	levelTitle := productManager.ReplaceAllString(titleLower, "product")
 	levelIDs := []string{"executive", "management", "senior", "mid", "junior"}
 	var custom []string
 	for id := range cfg.Filters.Levels {
@@ -248,7 +258,7 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 	for _, levelID := range levelIDs {
 		level := cfg.Filters.Levels[levelID]
 		for _, kw := range level.Keywords {
-			if strings.Contains(titleLower, strings.ToLower(kw)) {
+			if strings.Contains(levelTitle, strings.ToLower(kw)) {
 				tags.Level = levelID
 				break
 			}
