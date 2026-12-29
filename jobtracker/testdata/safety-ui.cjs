@@ -21,6 +21,7 @@ const context = {
  },
  URL, Date, console, setTimeout(){},
  appConfig:{Filters:{}},savedJobIDs:{},isAuthenticated:true,currentUser:'owner',
+ viewingSearchResults:false,
  formatHistoryTime:()=> 'Just now'
 };
 vm.createContext(context);
@@ -37,6 +38,9 @@ assert.equal(context.safeJobURL('https://example.test/job?q="hello"'),'https://e
 const job={id:hostile,company:hostile,title:hostile,location:hostile,url:'javascript:alert(1)',source:hostile,salary_range:hostile};
 const tags={categories:[hostile],level:hostile,certifications:[hostile],exclude_reason:hostile,is_excluded:true};
 const outputs=[context.renderJobCard({job,tags})];
+assert.match(outputs[0],/badge-excluded/,'the default list marks excluded jobs');
+context.viewingSearchResults=true;outputs.push(context.renderJobCard({job,tags}));context.viewingSearchResults=false;
+assert(!/excluded/.test(outputs[1]),'a search for another job is not judged by the security rules');
 context.renderSavedJobsList([{...job,job_id:hostile,saved_at:'2026-12-28'}]);outputs.push(elements.get('saved-jobs-list').innerHTML);
 outputs.push(context.renderHistoryEntry({type:'custom_search',id:hostile,query:hostile,result_count:1,results_file:'one.json'},false));
 outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile},result_count:1},false));

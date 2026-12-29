@@ -894,11 +894,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>OffSec Jobs | SalarySleuth Tracker</title>
+	<title>SalarySleuth | Job Search</title>
 	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' style='stop-color:%2383a598'/%3E%3Cstop offset='100%25' style='stop-color:%235b8587'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='20' fill='%231d2021'/%3E%3Cpath d='M50 15 L80 30 L80 55 C80 70 65 82 50 88 C35 82 20 70 20 55 L20 30 Z' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ctext x='50' y='62' text-anchor='middle' font-family='monospace' font-size='28' font-weight='bold' fill='%2383a598'%3E$%3C/text%3E%3C/svg%3E">
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 	<style>
 		/* Gruvbox dark (https://github.com/morhetz/gruvbox), with less yellow: muted blue accents and more neutral text. */
 		:root {
@@ -914,6 +914,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			--text-secondary: #b9b0a2;
 			--text-muted: #a69c8f;
 			--border-color: #504945;
+			--border-soft: #3c3836;
+			--salary: #d8a657;
 			--danger: #fb4934;
 			--warning: #fe8019;
 		}
@@ -923,31 +925,43 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		::placeholder { color: var(--text-muted); opacity: 1; }
 
 		body {
-			font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+			font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 			background: var(--bg-primary);
 			color: var(--text-primary);
 			min-height: 100vh;
 			line-height: 1.6;
 		}
 
-		.container { max-width: 1400px; margin: 0 auto; padding: 1.5rem; }
+		a { color: var(--accent-primary); }
+		button, input, select { font-family: inherit; }
+		:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 
-		header {
-			text-align: center;
-			padding: 2rem 0 1.5rem;
-			border-bottom: 1px solid var(--border-color);
-			margin-bottom: 1.5rem;
-		}
+		.container { max-width: 1240px; margin: 0 auto; padding: 0 1.5rem 1.5rem; }
 
-		.logo {
-			font-family: 'JetBrains Mono', monospace;
-			font-size: 2.2rem;
-			font-weight: 700;
-			color: var(--accent-primary);
-			text-shadow: 0 0 30px var(--accent-glow);
-		}
+		.topbar { position: sticky; top: 0; z-index: 100; background: var(--bg-primary); border-bottom: 1px solid var(--border-soft); }
+		.topbar-inner { max-width: 1240px; margin: 0 auto; padding: 0.75rem 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; flex-wrap: wrap; }
+		.logo { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; color: var(--accent-primary); text-decoration: none; }
 		.logo span { color: var(--text-primary); }
-		.tagline { color: var(--text-secondary); font-size: 1rem; }
+		.topnav { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
+		.nav-btn { background: transparent; border: 0; border-radius: 8px; color: var(--text-secondary); padding: 0 0.7rem; height: 36px; font-size: 0.85rem; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s; }
+		.nav-btn:hover { background: var(--bg-card); color: var(--text-primary); }
+		#user-info { display: flex; align-items: center; gap: 0.25rem; margin-left: 0.5rem; padding-left: 0.75rem; border-left: 1px solid var(--border-color); }
+		#user-info .auth-hint { font-size: 0.8rem; }
+
+		.hero { padding: 2.75rem 0 1.75rem; }
+		.hero h1 { font-size: 2rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.2; }
+		.tagline { color: var(--text-secondary); font-size: 1rem; margin-top: 0.4rem; }
+		.hero-search { margin-top: 1.5rem; }
+		.hero-search-row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+		.hero-search-row input { flex: 1; min-width: 200px; height: 48px; padding: 0 1rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; color: var(--text-primary); font-size: 1rem; }
+		.hero-search-row input:focus { outline: none; border-color: var(--accent-primary); box-shadow: 0 0 0 3px var(--accent-glow); }
+		.hero-search-row button { height: 48px; padding: 0 1.4rem; font-size: 0.95rem; border-radius: 10px; }
+		.presets { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.85rem; }
+		.preset { height: 34px; padding: 0 0.9rem; border-radius: 17px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); font-size: 0.82rem; font-weight: 500; cursor: pointer; transition: all 0.15s; }
+		.preset:hover:not(:disabled) { border-color: var(--accent-primary); color: var(--text-primary); }
+		.preset:disabled { opacity: 0.5; cursor: not-allowed; }
+		.preset.active { background: rgba(131, 165, 152, 0.15); border-color: var(--accent-primary); color: var(--accent-primary); opacity: 1; }
+		#search-status-msg { margin-top: 0.85rem; font-size: 0.85rem; color: var(--text-secondary); }
 
 		.source-row { padding: 0.5rem 0; font-size: 0.85rem; overflow-wrap: anywhere; }
 		.source-row strong { text-transform: capitalize; }
@@ -956,322 +970,75 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.source-row details { margin-top: 0.25rem; color: var(--text-secondary); }
 		.source-row summary { cursor: pointer; }
 
-		.filters-panel {
-			background: var(--bg-secondary);
-			border: 1px solid var(--border-color);
-			border-radius: 12px;
-			padding: 1.25rem;
-			margin-bottom: 1.5rem;
-		}
+		.filters-panel { background: var(--bg-secondary); border: 1px solid var(--border-soft); border-radius: 12px; padding: 1rem; }
+		.filters-toggle { display: none; }
+		.filters-top { display: flex; gap: 0.6rem; }
+		.filters-top input { flex: 1; min-width: 0; }
+		.filters-body { margin-top: 0.75rem; }
+		.filters-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; }
+		.filters-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
+		.filters-row .field { flex: 1; min-width: 200px; }
+		.field { width: 100%; height: 40px; padding: 0 0.8rem; background: var(--bg-card); border: 1px solid transparent; border-radius: 8px; color: var(--text-primary); font-size: 0.875rem; transition: border-color 0.15s; }
+		.field:hover { border-color: var(--border-color); }
+		.field:focus { outline: none; border-color: var(--accent-primary); }
+		select.field { cursor: pointer; appearance: none; padding-right: 2rem; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23b9b0a2' stroke-width='1.5'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.75rem center; }
 
-		.filters-header {
-			display: flex;
-			justify-content: space-between;
-			align-items: center;
-			margin-bottom: 1rem;
-		}
+		.chip { position: relative; display: inline-flex; align-items: center; height: 34px; padding: 0 0.9rem; border-radius: 17px; border: 1px solid var(--border-color); color: var(--text-secondary); font-size: 0.82rem; font-weight: 500; white-space: nowrap; transition: all 0.15s; }
+		.chip:hover { color: var(--text-primary); border-color: var(--text-muted); }
+		.chip input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+		.chip:has(input:checked) { background: rgba(131, 165, 152, 0.15); border-color: var(--accent-primary); color: var(--accent-primary); }
+		.chip:has(input:focus-visible) { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 
-		.filters-header h2 {
-			font-size: 1rem;
-			color: var(--text-secondary);
-			font-weight: 500;
-		}
+		.btn-reset { background: transparent; border: 0; color: var(--text-secondary); height: 34px; padding: 0 0.7rem; border-radius: 8px; font-size: 0.82rem; font-weight: 500; cursor: pointer; white-space: nowrap; transition: all 0.15s; }
+		.btn-reset:hover { background: var(--bg-card); color: var(--text-primary); }
 
-		.filters-grid {
-			display: grid;
-			grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-			gap: 1rem;
-		}
+		.results-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; flex-wrap: wrap; margin: 1.75rem 0 1rem; }
+		.results-bar h2 { font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+		.results-meta { color: var(--text-muted); font-size: 0.82rem; }
+		.results-meta strong { color: var(--text-primary); font-weight: 600; }
+		.results-actions { display: flex; gap: 0.25rem; flex-wrap: wrap; }
 
-		.filter-group label {
-			display: block;
-			font-size: 0.75rem;
-			color: var(--text-muted);
-			text-transform: uppercase;
-			letter-spacing: 0.5px;
-			margin-bottom: 0.5rem;
-		}
+		.jobs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 1rem; }
 
-		.filter-group select {
-			width: 100%;
-			padding: 0.6rem 0.8rem;
-			background: var(--bg-card);
-			border: 1px solid var(--border-color);
-			border-radius: 8px;
-			color: var(--text-primary);
-			font-size: 0.9rem;
-			cursor: pointer;
-			appearance: none;
-			background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23b9b0a2' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
-			background-repeat: no-repeat;
-			background-position: right 0.8rem center;
-		}
+		.job-card { display: flex; flex-direction: column; background: var(--bg-secondary); border: 1px solid var(--border-soft); border-radius: 12px; padding: 1.25rem; min-width: 0; transition: border-color 0.15s, background 0.15s; }
+		.job-card:hover { border-color: var(--border-color); background: #2c2b2a; }
+		.job-card.excluded { opacity: 0.6; }
 
-		.filter-group select:focus {
-			outline: none;
-			border-color: var(--accent-primary);
-		}
+		.job-header { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }
+		.company-name { font-size: 0.82rem; font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
+		.job-age { font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
+		.job-age.new { color: var(--accent-primary); font-weight: 600; }
+		.job-title { font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); line-height: 1.35; overflow-wrap: anywhere; }
 
-		.checkbox-group {
-			display: flex;
-			align-items: center;
-			gap: 0.5rem;
-			padding: 0.6rem 0;
-		}
+		.job-meta { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin-top: 0.4rem; }
+		.job-meta span { display: flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; color: var(--text-muted); }
+		.job-meta svg { flex-shrink: 0; }
+		.job-source { text-transform: capitalize; }
 
-		.checkbox-group input[type="checkbox"] {
-			width: 18px;
-			height: 18px;
-			accent-color: var(--accent-primary);
-			cursor: pointer;
-		}
+		.salary-info { display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.9rem; }
+		.salary-badge { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+		.salary-badge small { font-size: 0.75rem; font-weight: 400; color: var(--text-muted); margin-left: 0.25rem; }
+		.salary-badge.posting { color: var(--salary); }
+		.salary-badge.levels { color: var(--salary); }
+		.levels-link { color: var(--text-secondary); text-underline-offset: 2px; }
+		.levels-link:hover { color: var(--text-primary); }
 
-		.checkbox-group span {
-			color: var(--text-primary);
-			font-size: 0.9rem;
-		}
+		.job-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.9rem; }
+		.job-tags:empty { display: none; }
+		.badge { font-size: 0.72rem; font-weight: 500; padding: 0.15rem 0.55rem; border-radius: 6px; background: var(--bg-card-hover); color: var(--text-secondary); }
+		.badge-category { background: rgba(131, 165, 152, 0.15); color: var(--accent-primary); }
+		.badge-cert { background: rgba(211, 134, 155, 0.15); color: #d3869b; }
+		.badge-excluded { background: rgba(251, 73, 52, 0.15); color: var(--danger); }
 
-		.btn-reset {
-			background: transparent;
-			border: 1px solid var(--border-color);
-			color: var(--text-secondary);
-			padding: 0.5rem 1rem;
-			border-radius: 6px;
-			font-size: 0.85rem;
-			cursor: pointer;
-			transition: all 0.2s;
-		}
-		.btn-reset:hover {
-			border-color: var(--accent-primary);
-			color: var(--accent-primary);
-		}
+		.job-actions { display: flex; gap: 0.5rem; align-items: center; margin-top: auto; padding-top: 1.1rem; }
+		.apply-btn { display: inline-flex; align-items: center; gap: 0.35rem; height: 36px; padding: 0 1rem; border-radius: 8px; background: rgba(131, 165, 152, 0.15); color: var(--accent-primary); font-size: 0.85rem; font-weight: 600; text-decoration: none; transition: all 0.15s; }
+		.apply-btn:hover { background: var(--accent-primary); color: var(--bg-primary); }
+		.apply-btn[aria-disabled] { opacity: 0.5; }
 
-		.stats-bar {
-			display: flex;
-			justify-content: center;
-			align-items: center;
-			gap: 2rem;
-			padding: 1rem;
-			background: var(--bg-secondary);
-			border-radius: 10px;
-			border: 1px solid var(--border-color);
-			margin-bottom: 1.5rem;
-			flex-wrap: wrap;
-		}
+		@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
 
-		.stat { text-align: center; }
-		.stat-value {
-			font-family: 'JetBrains Mono', monospace;
-			font-size: 1.5rem;
-			font-weight: 700;
-			color: var(--accent-primary);
-		}
-		.stat-label {
-			font-size: 0.75rem;
-			color: var(--text-muted);
-			text-transform: uppercase;
-			letter-spacing: 0.5px;
-		}
-
-		.jobs-grid {
-			display: grid;
-			grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-			gap: 1.25rem;
-		}
-
-		.job-card {
-			background: var(--bg-card);
-			border: 1px solid var(--border-color);
-			border-radius: 14px;
-			padding: 1.5rem;
-			transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-			position: relative;
-			overflow: hidden;
-		}
-
-		.job-card::before {
-			content: '';
-			position: absolute;
-			top: 0; left: 0; right: 0;
-			height: 3px;
-			background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
-			opacity: 0;
-			transition: opacity 0.3s;
-		}
-
-		.job-card:hover {
-			background: var(--bg-card-hover);
-			border-color: var(--accent-primary);
-			transform: translateY(-3px);
-			box-shadow: 0 15px 30px rgba(0, 0, 0, 0.3), 0 0 30px var(--accent-glow);
-		}
-		.job-card:hover::before { opacity: 1; }
-
-		.job-card.excluded {
-			opacity: 0.5;
-			border-color: var(--danger);
-		}
-
-		.job-header {
-			display: flex;
-			justify-content: space-between;
-			align-items: flex-start;
-			margin-bottom: 0.75rem;
-			gap: 0.5rem;
-		}
-
-		.company-info { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-		.company-name {
-			font-size: 0.85rem;
-			font-weight: 600;
-			color: var(--text-secondary);
-			text-transform: uppercase;
-			letter-spacing: 0.3px;
-		}
-
-		.badge {
-			font-size: 0.6rem;
-			font-weight: 700;
-			padding: 0.15rem 0.4rem;
-			border-radius: 4px;
-			text-transform: uppercase;
-			letter-spacing: 0.3px;
-		}
-
-		.badge-new {
-			background: var(--accent-primary);
-			color: var(--bg-primary);
-			animation: pulse 2s infinite;
-		}
-
-		.badge-category {
-			background: rgba(131, 165, 152, 0.15);
-			color: var(--accent-primary);
-			border: 1px solid rgba(131, 165, 152, 0.3);
-		}
-
-		.badge-level {
-			background: rgba(185, 176, 162, 0.1);
-			color: var(--text-secondary);
-			border: 1px solid rgba(185, 176, 162, 0.25);
-		}
-
-		.badge-cert {
-			background: rgba(211, 134, 155, 0.2);
-			color: #d3869b;
-			border: 1px solid rgba(211, 134, 155, 0.4);
-		}
-
-		.badge-remote {
-			background: rgba(169, 183, 160, 0.12);
-			color: #a9b7a0;
-			border: 1px solid rgba(169, 183, 160, 0.3);
-		}
-
-		.badge-excluded {
-			background: rgba(251, 73, 52, 0.2);
-			color: var(--danger);
-			border: 1px solid rgba(251, 73, 52, 0.3);
-		}
-
-		@keyframes pulse {
-			0%, 100% { opacity: 1; }
-			50% { opacity: 0.7; }
-		}
-
-		.job-title {
-			font-size: 1.15rem;
-			font-weight: 600;
-			color: var(--text-primary);
-			margin-bottom: 0.75rem;
-			line-height: 1.35;
-		}
-
-		.job-tags {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 0.4rem;
-			margin-bottom: 0.75rem;
-		}
-
-		.salary-info {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 0.4rem;
-			margin-bottom: 0.75rem;
-		}
-
-		.salary-badge {
-			display: inline-flex;
-			align-items: center;
-			gap: 0.25rem;
-			font-family: 'JetBrains Mono', monospace;
-			font-size: 0.75rem;
-			font-weight: 600;
-			padding: 0.4rem 0.6rem;
-			border-radius: 6px;
-		}
-		.salary-badge small { font-size: 0.6rem; opacity: 0.7; font-weight: 400; }
-		.levels-link { color: var(--accent-primary); text-decoration: underline; text-underline-offset: 2px; }
-		.levels-link:hover { color: #fbf1c7; }
-		.salary-badge.levels {
-			background: linear-gradient(135deg, #2c3836 0%, #263130 100%);
-			color: var(--accent-primary);
-			border: 1px solid rgba(131, 165, 152, 0.3);
-		}
-		.salary-badge.posting {
-			background: linear-gradient(135deg, #4f422e 0%, #3c3522 100%);
-			color: #fabd2f;
-			border: 1px solid rgba(250, 189, 47, 0.3);
-		}
-
-		.job-meta {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 0.75rem;
-			margin-bottom: 1rem;
-		}
-		.job-meta span {
-			display: flex;
-			align-items: center;
-			gap: 0.3rem;
-			font-size: 0.8rem;
-			color: var(--text-muted);
-		}
-		.job-meta svg { color: var(--text-secondary); }
-
-		.apply-btn {
-			display: inline-flex;
-			align-items: center;
-			gap: 0.4rem;
-			background: transparent;
-			color: var(--accent-primary);
-			border: 1px solid var(--accent-primary);
-			padding: 0.6rem 1.2rem;
-			border-radius: 8px;
-			font-size: 0.85rem;
-			font-weight: 600;
-			text-decoration: none;
-			transition: all 0.2s;
-		}
-		.apply-btn:hover {
-			background: var(--accent-primary);
-			color: var(--bg-primary);
-			box-shadow: 0 0 15px var(--accent-glow);
-		}
-		.apply-btn svg { transition: transform 0.2s; }
-		.apply-btn:hover svg { transform: translate(2px, -2px); }
-
-		footer {
-			text-align: center;
-			padding: 2rem 0;
-			margin-top: 2rem;
-			border-top: 1px solid var(--border-color);
-			color: var(--text-muted);
-			font-size: 0.8rem;
-		}
-		footer a { color: var(--accent-primary); text-decoration: none; }
-		footer code { background: var(--bg-card); padding: 0.2rem 0.4rem; border-radius: 4px; }
+		footer { text-align: center; padding: 1.5rem 0; margin-top: 2.5rem; border-top: 1px solid var(--border-soft); color: var(--text-muted); font-size: 0.8rem; }
+		footer a { text-decoration: none; }
 
 		.empty-state {
 			text-align: center;
@@ -1323,7 +1090,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			border-radius: 8px;
 			color: var(--text-primary);
 			font-size: 0.9rem;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 		}
 		.form-group input:focus { outline: none; border-color: var(--accent-primary); }
 		.form-group input::placeholder { color: var(--text-muted); }
@@ -1351,17 +1118,17 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.btn-primary {
 			flex: 1;
 			padding: 0.65rem 1rem;
-			background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+			background: var(--accent-primary);
 			color: var(--bg-primary);
 			border: none;
 			border-radius: 8px;
 			font-size: 0.9rem;
 			font-weight: 600;
 			cursor: pointer;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 			transition: all 0.2s;
 		}
-		.btn-primary:hover { transform: translateY(-1px); box-shadow: 0 5px 15px var(--accent-glow); }
+		.btn-primary:hover { background: #96b5aa; }
 		.btn-secondary {
 			flex: 1;
 			padding: 0.65rem 1rem;
@@ -1371,19 +1138,20 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			border-radius: 8px;
 			font-size: 0.9rem;
 			cursor: pointer;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 		}
 		.btn-secondary:hover { border-color: var(--text-secondary); }
 
 		.admin-panel {
 			background: var(--bg-secondary);
-			border: 1px solid var(--border-color);
+			border: 1px solid var(--border-soft);
+			scroll-margin-top: 5rem;
 			border-radius: 12px;
 			padding: 1.5rem;
 			margin-bottom: 1.5rem;
 		}
 		.admin-panel > h2 {
-			color: var(--accent-primary);
+			color: var(--text-primary);
 			font-size: 1.1rem;
 			margin-bottom: 1.25rem;
 			cursor: pointer;
@@ -1408,7 +1176,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			border-radius: 6px;
 			color: var(--text-primary);
 			font-size: 0.85rem;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 			cursor: pointer;
 		}
 		.admin-select:focus { outline: none; border-color: var(--accent-primary); }
@@ -1439,7 +1207,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			border-radius: 6px;
 			font-size: 0.75rem;
 			cursor: pointer;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 			white-space: nowrap;
 			transition: all 0.2s;
 		}
@@ -1474,24 +1242,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.badge-status-expired { background: rgba(251, 73, 52, 0.15); color: var(--danger); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
 		.badge-status-active { background: rgba(131, 165, 152, 0.15); color: var(--accent-primary); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
 
-		.search-group { grid-column: 1 / -1; }
-		.search-group input {
-			width: 100%;
-			padding: 0.6rem 0.8rem;
-			background: var(--bg-card);
-			border: 1px solid var(--border-color);
-			border-radius: 8px;
-			color: var(--text-primary);
-			font-size: 0.9rem;
-			font-family: 'Outfit', sans-serif;
-		}
-		.search-group input:focus {
-			outline: none;
-			border-color: var(--accent-primary);
-			box-shadow: 0 0 10px var(--accent-glow);
-		}
-		.search-group input::placeholder { color: var(--text-muted); }
-
 		.btn-login {
 			display: inline-flex;
 			align-items: center;
@@ -1507,7 +1257,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-weight: 600;
 			cursor: pointer;
 			transition: all 0.2s;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 			white-space: nowrap;
 		}
 		.btn-login:hover {
@@ -1527,7 +1277,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			align-items: center;
 			justify-content: center;
 			gap: 0.4rem;
-			background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+			background: var(--accent-primary);
 			color: var(--bg-primary);
 			border: none;
 			padding: 0 1rem;
@@ -1537,12 +1287,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-weight: 600;
 			cursor: pointer;
 			transition: all 0.3s;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 			white-space: nowrap;
 		}
 		.refresh-btn:hover:not(:disabled) {
-			transform: translateY(-2px);
-			box-shadow: 0 5px 20px var(--accent-glow);
+			background: #96b5aa;
 		}
 		.refresh-btn:disabled {
 			opacity: 0.5;
@@ -1550,6 +1299,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			background: var(--bg-card);
 			color: var(--text-muted);
 		}
+		.refresh-btn.quiet { background: transparent; border: 1px solid var(--border-color); color: var(--text-secondary); }
+		.refresh-btn.quiet:hover:not(:disabled) { background: var(--bg-card); color: var(--text-primary); }
 		.refresh-btn.refreshing {
 			animation: pulse 1.5s infinite;
 		}
@@ -1576,7 +1327,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		.toast-container {
 			position: fixed;
-			top: 1.5rem;
+			bottom: 1.5rem;
 			right: 1.5rem;
 			z-index: 1000;
 			display: flex;
@@ -1637,7 +1388,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		.history-panel {
 			background: var(--bg-secondary);
-			border: 1px solid var(--border-color);
+			border: 1px solid var(--border-soft);
+			scroll-margin-top: 5rem;
 			border-radius: 12px;
 			padding: 1.5rem;
 			margin-bottom: 1.5rem;
@@ -1649,7 +1401,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			margin-bottom: 1rem;
 		}
 		.history-panel > .history-header h2 {
-			color: var(--accent-primary);
+			color: var(--text-primary);
 			font-size: 1.1rem;
 			cursor: pointer;
 		}
@@ -1772,7 +1524,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			display: inline-flex;
 			align-items: center;
 			gap: 0.3rem;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 		}
 		.save-btn:hover {
 			border-color: var(--warning);
@@ -1783,14 +1535,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			color: var(--warning);
 			background: rgba(254, 128, 25, 0.1);
 		}
-		.job-actions {
-			display: flex;
-			gap: 0.6rem;
-			align-items: center;
-			flex-wrap: wrap;
-			margin-top: 0.25rem;
-		}
-
 		.saved-job-card {
 			background: var(--bg-card);
 			border: 1px solid var(--border-color);
@@ -1846,7 +1590,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-weight: 600;
 			cursor: pointer;
 			transition: all 0.2s;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 		}
 		.cancel-search-btn:hover {
 			background: var(--danger);
@@ -1854,118 +1598,131 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		@media (max-width: 768px) {
-			.container { padding: 1rem; }
-			.logo { font-size: 1.6rem; }
+			.container { padding: 0 1rem 1rem; }
+			.topbar { position: static; }
+			.topbar-inner { padding: 0.6rem 1rem; }
+			.topnav { margin: 0 -0.5rem; }
+			.nav-btn { padding: 0 0.5rem; }
+			#user-info { margin-left: 0; padding-left: 0.5rem; border-left: 0; }
+			.presets { flex-wrap: nowrap; overflow-x: auto; margin-right: -1rem; padding-right: 1rem; scrollbar-width: none; }
+			.preset { flex-shrink: 0; }
+			.results-actions { margin-left: -0.7rem; }
+			.hero { padding: 1.5rem 0 1.25rem; }
+			.hero h1 { font-size: 1.5rem; }
+			.filters-toggle { display: inline-flex; align-items: center; height: 40px; background: var(--bg-card); }
+			.filters-body:not(.open) { display: none; }
 			.filters-grid { grid-template-columns: 1fr 1fr; }
-			.stats-bar { gap: 1rem; }
-			.jobs-grid { grid-template-columns: 1fr; }
 			.toast-container { left: 1rem; right: 1rem; }
 			.toast { min-width: auto; }
+		}
+		@media (prefers-reduced-motion: reduce) {
+			*, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 		}
 	</style>
 </head>
 <body>
 	<div id="toast-container" class="toast-container"></div>
 	
-	<div class="container">
-		<header>
-			<h1 class="logo">Offsec<span>Jobs</span></h1>
-			<p class="tagline">Curated offensive security positions • @fr4nk3nst1ner</p>
-		</header>
+	<header class="topbar">
+		<div class="topbar-inner">
+			<a href="/" class="logo">Salary<span>Sleuth</span></a>
+			<nav class="topnav" id="auth-actions" aria-label="Account">
+				<button id="saved-jobs-btn" class="nav-btn hidden" onclick="toggleSavedJobsPanel()">Saved</button>
+				<button id="history-btn" class="nav-btn hidden" onclick="toggleHistoryPanel()">History</button>
+				<button id="alerts-btn" class="nav-btn hidden" onclick="toggleAlertsPanel()">Alerts</button>
+				<button id="admin-history-btn" class="nav-btn hidden" onclick="toggleAdminHistoryPanel()">All History</button>
+				<button id="admin-panel-btn" class="nav-btn hidden" onclick="toggleAdminPanel()">Admin</button>
+				<div id="user-info" style="display:none">
+					<span id="user-display" class="auth-hint"></span>
+					<button class="nav-btn" onclick="logout()">Logout</button>
+				</div>
+				<div id="anon-actions" style="display:none">
+					<button class="btn-login" onclick="login()">Sign In</button>
+				</div>
+			</nav>
+		</div>
+	</header>
 
-		<div class="filters-panel">
-			<div class="filters-header">
-				<h2>🔍 Filter Jobs</h2>
-				<button class="btn-reset" onclick="resetFilters()">Reset All</button>
+	<div class="container">
+		<section class="hero">
+			<h1>Find your next job</h1>
+			<p class="tagline">Search any job title and see what it pays.</p>
+			<p id="anon-search-hint" class="results-meta" style="display:none;margin-top:0.75rem"><a href="/login">Sign in</a> to search any job. The offensive security list below is open to everyone.</p>
+			<div id="custom-search-panel" class="hero-search hidden">
+				<div class="hero-search-row">
+					<input type="text" id="custom-search-input" aria-label="Job title to search for" placeholder="Any job title, e.g. Nurse" onkeydown="if(event.key==='Enter')runCustomSearch()">
+					<button id="custom-search-btn" onclick="runCustomSearch()" class="refresh-btn"><span id="custom-search-btn-text">Search</span></button>
+					<button id="cancel-search-btn" class="cancel-search-btn hidden" onclick="cancelSearch()">Cancel</button>
+				</div>
+				<div class="presets" aria-label="Quick searches">
+					<button class="preset active" data-action="preset" data-query="">Offensive Security</button>
+					<button class="preset" data-action="preset" data-query="Software Engineer">Software Engineer</button>
+					<button class="preset" data-action="preset" data-query="DevOps Engineer">DevOps Engineer</button>
+					<button class="preset" data-action="preset" data-query="Data Scientist">Data Scientist</button>
+					<button class="preset" data-action="preset" data-query="Product Manager">Product Manager</button>
+					<button class="preset" data-action="preset" data-query="IT Support">IT Support</button>
+				</div>
+				<div id="search-status-msg" style="display:none" role="status"></div>
 			</div>
-			<div class="filters-grid">
-				<div class="filter-group">
-					<label>Category</label>
-					<select id="filter-category" onchange="userApplyFilters()">
-						<option value="">All Categories</option>
+		</section>
+
+		<section class="filters-panel" aria-label="Filters">
+			<div class="filters-top">
+				<input type="text" id="search-input" class="field" aria-label="Filter this list" placeholder="Filter this list by title, company, or location" oninput="userApplyFilters()">
+				<button id="filters-toggle" class="btn-reset filters-toggle" aria-expanded="false" aria-controls="filters-body" onclick="toggleFilters()">Filters</button>
+			</div>
+			<div id="filters-body" class="filters-body">
+				<div class="filters-grid">
+				<div>
+					<select id="filter-category" class="field" aria-label="Category" onchange="userApplyFilters()">
+						<option value="">All categories</option>
 					</select>
 				</div>
-				<div class="filter-group">
-					<label>Experience Level</label>
-					<select id="filter-level" onchange="userApplyFilters()">
-						<option value="">All Levels</option>
+				<div>
+					<select id="filter-level" class="field" aria-label="Experience level" onchange="userApplyFilters()">
+						<option value="">All levels</option>
 					</select>
 				</div>
-				<div class="filter-group">
-					<label>Certification</label>
-					<select id="filter-cert" onchange="userApplyFilters()">
-						<option value="">Any Certification</option>
+				<div>
+					<select id="filter-cert" class="field" aria-label="Certification" onchange="userApplyFilters()">
+						<option value="">Any certification</option>
 					</select>
 				</div>
-				<div class="filter-group">
-					<label>Source</label>
-					<select id="filter-source" onchange="userApplyFilters()">
-						<option value="">All Sources</option>
+				<div>
+					<select id="filter-source" class="field" aria-label="Source" onchange="userApplyFilters()">
+						<option value="">All sources</option>
 					</select>
 				</div>
-				<div class="filter-group">
-					<label>Sort By</label>
-					<select id="filter-sort" onchange="userApplyFilters()">
-						<option value="newest">Newest First</option>
-						<option value="salary_high">Highest Salary</option>
-						<option value="salary_low">Lowest Salary</option>
+				<div>
+					<select id="filter-sort" class="field" aria-label="Sort by" onchange="userApplyFilters()">
+						<option value="newest">Newest first</option>
+						<option value="salary_high">Highest salary</option>
+						<option value="salary_low">Lowest salary</option>
 						<option value="company">Company A-Z</option>
 					</select>
 				</div>
-				<div class="filter-group">
-					<label>Options</label>
-					<div class="checkbox-group">
-						<input type="checkbox" id="filter-remote" onchange="userApplyFilters()">
-						<span>Remote Only</span>
-					</div>
 				</div>
-			<div class="filter-group">
-				<label>&nbsp;</label>
-				<div class="checkbox-group">
-					<input type="checkbox" id="filter-show-excluded" onchange="userApplyFilters()">
-					<span>Show Excluded</span>
+				<div class="filters-row">
+					<label class="chip"><input type="checkbox" id="filter-remote" onchange="userApplyFilters()">Remote</label>
+					<label class="chip"><input type="checkbox" id="filter-salary-only" onchange="userApplyFilters()">Has salary</label>
+					<label class="chip" id="filter-show-excluded-group"><input type="checkbox" id="filter-show-excluded" onchange="userApplyFilters()">Show excluded</label>
+					<label class="chip" id="filter-exact-match-group" style="display:none"><input type="checkbox" id="filter-exact-match" onchange="userApplyFilters()">Exact title match</label>
+					<input type="text" id="filter-exclude-words" class="field" aria-label="Hide titles containing" placeholder="Hide titles containing, e.g. senior, manager" oninput="userApplyFilters()">
+					<button class="btn-reset" onclick="resetFilters()">Reset</button>
 				</div>
 			</div>
-			<div class="filter-group">
-				<label>&nbsp;</label>
-				<div class="checkbox-group">
-					<input type="checkbox" id="filter-salary-only" onchange="userApplyFilters()">
-					<span>💰 Only Jobs with Salary</span>
-				</div>
-			</div>
-			<div class="filter-group" id="filter-exact-match-group" style="display:none">
-				<label>&nbsp;</label>
-				<div class="checkbox-group">
-					<input type="checkbox" id="filter-exact-match" onchange="userApplyFilters()">
-					<span>🎯 Exact Title Match</span>
-				</div>
-			</div>
-			<div class="filter-group search-group" style="min-width:220px">
-				<label>Exclude Title Words</label>
-				<input type="text" id="filter-exclude-words" placeholder="e.g. account, senior, manager" oninput="userApplyFilters()" style="width:100%">
-			</div>
-			<div id="search-container" class="filter-group search-group">
-				<label>Search (Title / Keywords)</label>
-				<input type="text" id="search-input" placeholder="Search by title, company, or location..." oninput="userApplyFilters()">
-			</div>
-		</div>
-	</div>
+		</section>
 
-		<div class="stats-bar">
-			<div class="stat">
-				<div class="stat-value" id="stat-showing">0</div>
-				<div class="stat-label">Showing</div>
+		<div class="results-bar">
+			<div>
+				<h2 id="results-title">Offensive security jobs</h2>
+				<p class="results-meta"><strong id="stat-showing">0</strong> of <span id="stat-total">0</span> jobs<span id="results-updated"> &middot; Updated <span id="stat-updated">{{LAST_UPDATED}}</span></span></p>
 			</div>
-			<div class="stat">
-				<div class="stat-value" id="stat-total">0</div>
-				<div class="stat-label">Total Jobs</div>
-			</div>
-			<div class="stat">
-				<div class="stat-value" id="stat-updated">{{LAST_UPDATED}}</div>
-				<div class="stat-label">Last Updated</div>
-			</div>
-			<div class="stat" id="auth-actions">
-				<button id="refresh-btn" class="refresh-btn hidden" onclick="refreshJobs()">
+			<div class="results-actions">
+				<button id="close-search-results" class="btn-reset hidden" onclick="closeSearchResults()">Back to offensive security</button>
+				<button id="clear-results-btn" class="btn-reset hidden" onclick="clearResultsForUser()">Clear list</button>
+				<button id="restore-results-btn" class="btn-reset hidden" onclick="restoreResults()">Restore list</button>
+				<button id="refresh-btn" class="refresh-btn quiet hidden" onclick="refreshJobs()">
 					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 						<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
 						<path d="M3 3v5h5"/>
@@ -1974,43 +1731,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					</svg>
 					<span id="refresh-btn-text">Refresh Jobs</span>
 				</button>
-				<button id="saved-jobs-btn" class="btn-login hidden" onclick="toggleSavedJobsPanel()">&#9733; Saved</button>
-				<button id="clear-results-btn" class="btn-login hidden" onclick="clearResultsForUser()" style="border-color:var(--warning);color:var(--warning)">&#10005; Clear Jobs</button>
-				<button id="restore-results-btn" class="btn-login hidden" onclick="restoreResults()" style="border-color:var(--accent-secondary);color:var(--accent-secondary)">&#8634; Restore Jobs</button>
-				<button id="history-btn" class="btn-login hidden" onclick="toggleHistoryPanel()">&#128337; History</button>
-				<button id="alerts-btn" class="btn-login hidden" onclick="toggleAlertsPanel()">&#128276; Alerts</button>
-				<button id="admin-panel-btn" class="btn-login hidden" onclick="toggleAdminPanel()">&#9881; Admin</button>
-				<button id="admin-history-btn" class="btn-login hidden" onclick="toggleAdminHistoryPanel()">&#128337; All History</button>
-				<div id="user-info" style="display:none">
-					<span id="user-display" class="auth-hint"></span>
-					<button class="btn-sm" onclick="logout()" style="margin-left:0.5rem;padding:0.2rem 0.5rem;font-size:0.7rem">Logout</button>
-				</div>
-				<div id="anon-actions" style="display:none">
-					<button class="btn-login" onclick="login()">Sign In</button>
-				</div>
 			</div>
-		</div>
-
-		<div id="custom-search-panel" class="filters-panel hidden">
-			<div class="filters-header">
-				<h2>Custom Job Search</h2>
-				<button id="close-search-results" class="btn-reset hidden" onclick="closeSearchResults()">Back to Default Jobs</button>
-			</div>
-			<p style="color:var(--text-secondary);font-size:0.85rem;margin-bottom:1rem">Run a new scraper search with a custom keyword. This searches across LinkedIn, Greenhouse, and Lever for any job title or keyword — not just the default offensive security roles.</p>
-			<div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap">
-				<input type="text" id="custom-search-input" placeholder="e.g. Cloud Security, DevSecOps, SIEM Engineer..." style="flex:1;min-width:200px;padding:0.65rem 1rem;background:var(--bg-card);border:1px solid var(--border-color);border-radius:8px;color:var(--text-primary);font-size:0.95rem;font-family:'Outfit',sans-serif" onkeydown="if(event.key==='Enter')runCustomSearch()">
-				<button id="custom-search-btn" onclick="runCustomSearch()" class="refresh-btn" style="flex-shrink:0">
-					<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-					<span id="custom-search-btn-text">Search</span>
-				</button>
-				<button id="cancel-search-btn" class="cancel-search-btn hidden" onclick="cancelSearch()">Cancel</button>
-			</div>
-			<div id="search-status-msg" style="display:none;margin-top:0.75rem;padding:0.6rem 0.8rem;background:var(--bg-card);border-radius:8px;font-size:0.85rem;color:var(--text-secondary)"></div>
 		</div>
 
 		<div id="saved-jobs-panel" class="history-panel hidden">
 			<div class="history-header">
-				<h2 onclick="toggleSavedJobsPanel()">&#9733; Saved Jobs</h2>
+				<h2 onclick="toggleSavedJobsPanel()">Saved jobs</h2>
 				<div class="history-header-actions">
 					<span id="saved-jobs-count" class="auth-hint"></span>
 					<button class="btn-reset" onclick="toggleSavedJobsPanel()">Close</button>
@@ -2023,7 +1749,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		<div id="history-panel" class="history-panel hidden">
 			<div class="history-header">
-				<h2 onclick="toggleHistoryPanel()">&#128337; Search History</h2>
+				<h2 onclick="toggleHistoryPanel()">Search history</h2>
 				<div class="history-header-actions">
 					<button class="btn-sm btn-danger" onclick="clearHistory()">Clear History</button>
 					<button class="btn-reset" onclick="toggleHistoryPanel()">Close</button>
@@ -2036,7 +1762,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		<div id="admin-history-panel" class="history-panel hidden">
 			<div class="history-header">
-				<h2 onclick="toggleAdminHistoryPanel()">&#128337; All Users History (Admin)</h2>
+				<h2 onclick="toggleAdminHistoryPanel()">All users' history</h2>
 				<div class="history-header-actions">
 					<button class="btn-reset" onclick="toggleAdminHistoryPanel()">Close</button>
 				</div>
@@ -2046,28 +1772,18 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			</div>
 		</div>
 
-		<main class="jobs-grid" id="jobs-container">
-			<div class="empty-state">
-				<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
-					<circle cx="11" cy="11" r="8"></circle>
-					<path d="m21 21-4.35-4.35"></path>
-				</svg>
-				<h2>Loading jobs...</h2>
-			</div>
-		</main>
-
-		<div id="alerts-panel" class="history-panel hidden" style="max-width:700px">
+		<div id="alerts-panel" class="history-panel hidden">
 			<div class="history-header">
-				<h2>&#128276; Alerts &amp; Schedules</h2>
-				<button onclick="toggleAlertsPanel()" class="btn-login" style="padding:0.3rem 0.8rem;font-size:0.8rem">Close</button>
+				<h2>Alerts and schedules</h2>
+				<button onclick="toggleAlertsPanel()" class="btn-reset">Close</button>
 			</div>
 
 			<div style="padding:1rem">
-				<h3 style="color:var(--accent-primary);margin-bottom:0.75rem">Telegram Setup</h3>
+				<h3 style="font-size:1rem;margin-bottom:0.5rem">Telegram Setup</h3>
 				<p style="color:var(--text-secondary);font-size:0.85rem;margin-bottom:0.75rem">Enter your Telegram Bot Token and Chat ID to receive job alerts. <a href="https://core.telegram.org/bots/tutorial" target="_blank" rel="noopener" style="color:var(--accent-primary)">How to create a bot</a></p>
 				<div style="display:flex;flex-direction:column;gap:0.5rem;margin-bottom:0.75rem">
-					<input type="password" id="tg-bot-token" placeholder="Bot Token (from @BotFather)" style="padding:0.5rem 0.75rem;background:var(--bg-card);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Outfit',sans-serif">
-					<input type="text" id="tg-chat-id" placeholder="Chat ID (from @userinfobot)" style="padding:0.5rem 0.75rem;background:var(--bg-card);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Outfit',sans-serif">
+					<input type="password" id="tg-bot-token" placeholder="Bot Token (from @BotFather)" style="padding:0.5rem 0.75rem;background:var(--bg-card);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Inter',sans-serif">
+					<input type="text" id="tg-chat-id" placeholder="Chat ID (from @userinfobot)" style="padding:0.5rem 0.75rem;background:var(--bg-card);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Inter',sans-serif">
 				</div>
 				<div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
 					<button onclick="saveTelegramConfig()" class="refresh-btn" style="font-size:0.85rem">Save</button>
@@ -2079,7 +1795,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			<hr style="border-color:var(--border-color);margin:0.5rem 1rem">
 
 			<div style="padding:1rem">
-				<h3 style="color:var(--accent-primary);margin-bottom:0.75rem">Scan Schedules</h3>
+				<h3 style="font-size:1rem;margin-bottom:0.5rem">Scan Schedules</h3>
 				<p style="color:var(--text-secondary);font-size:0.85rem;margin-bottom:0.75rem">Schedule automatic scans. Results are sent to your Telegram.</p>
 
 				<div id="schedules-list" style="margin-bottom:1rem"></div>
@@ -2087,16 +1803,16 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				<div style="background:var(--bg-card);border:1px solid var(--border-color);border-radius:8px;padding:1rem">
 					<h4 style="color:var(--text-primary);margin-bottom:0.75rem">Add Schedule</h4>
 					<div style="display:flex;flex-direction:column;gap:0.5rem">
-						<input type="text" id="sched-name" placeholder="Schedule name (e.g. Daily OffSec Check)" style="padding:0.5rem 0.75rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Outfit',sans-serif">
+						<input type="text" id="sched-name" placeholder="Schedule name (e.g. Daily OffSec Check)" style="padding:0.5rem 0.75rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Inter',sans-serif">
 						<div style="display:flex;gap:0.5rem;flex-wrap:wrap">
-							<select id="sched-type" onchange="onSchedTypeChange()" style="flex:1;min-width:140px;padding:0.5rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Outfit',sans-serif">
+							<select id="sched-type" onchange="onSchedTypeChange()" style="flex:1;min-width:140px;padding:0.5rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Inter',sans-serif">
 								<option value="default">Default OffSec Roles</option>
 								<option value="custom">Custom Search</option>
 							</select>
-							<input type="text" id="sched-query" placeholder="Search query..." style="flex:1;min-width:140px;padding:0.5rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Outfit',sans-serif;display:none">
+							<input type="text" id="sched-query" placeholder="Search query..." style="flex:1;min-width:140px;padding:0.5rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Inter',sans-serif;display:none">
 						</div>
 						<div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center">
-							<select id="sched-frequency" onchange="onSchedFreqChange()" style="min-width:120px;padding:0.5rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Outfit',sans-serif">
+							<select id="sched-frequency" onchange="onSchedFreqChange()" style="min-width:120px;padding:0.5rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Inter',sans-serif">
 								<option value="daily">Daily</option>
 								<option value="weekdays">Weekdays</option>
 								<option value="weekly">Weekly (Mon)</option>
@@ -2112,7 +1828,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 								<label style="font-size:0.75rem;color:var(--text-secondary);cursor:pointer"><input type="checkbox" value="6" class="sched-day-cb"> Sat</label>
 							</div>
 							<span style="font-size:0.85rem;color:var(--text-secondary)">at</span>
-							<input type="time" id="sched-time" value="09:00" style="padding:0.5rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Outfit',sans-serif">
+							<input type="time" id="sched-time" value="09:00" style="padding:0.5rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Inter',sans-serif">
 						</div>
 						<div style="display:flex;gap:0.5rem;align-items:center">
 							<label style="font-size:0.8rem;color:var(--text-secondary);cursor:pointer"><input type="checkbox" id="sched-notify-empty"> Notify even if no results</label>
@@ -2124,7 +1840,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		</div>
 
 		<div id="admin-panel" class="admin-panel hidden">
-			<h2 onclick="toggleAdminPanel()">&#9881; Admin Panel</h2>
+			<h2 onclick="toggleAdminPanel()">Admin</h2>
 			<div class="admin-section">
 				<h3>Job Sources</h3>
 				<div id="sources-list"><p class="auth-hint">Loading...</p></div>
@@ -2161,8 +1877,18 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			</div>
 		</div>
 
+		<main class="jobs-grid" id="jobs-container">
+			<div class="empty-state">
+				<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+					<circle cx="11" cy="11" r="8"></circle>
+					<path d="m21 21-4.35-4.35"></path>
+				</svg>
+				<h2>Loading jobs...</h2>
+			</div>
+		</main>
+
 		<footer>
-			<p>Powered by <a href="https://github.com/fr4nk3nst1ner/salarysleuth" target="_blank">SalarySleuth</a> • Edit <code>config.yaml</code> to customize filters</p>
+			<p>Powered by <a href="https://github.com/fr4nk3nst1ner/salarysleuth" target="_blank">SalarySleuth</a></p>
 		</footer>
 	</div>
 
@@ -2285,8 +2011,20 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			}
 		});
 
+		updateFilterCount();
 		renderJobs(filtered);
 		document.getElementById('stat-showing').textContent = filtered.length;
+	}
+
+	function updateFilterCount() {
+		var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
+			+ ['filter-remote', 'filter-salary-only', 'filter-show-excluded', 'filter-exact-match'].filter(function(id) { return document.getElementById(id).checked; }).length;
+		document.getElementById('filters-toggle').textContent = on ? 'Filters (' + on + ')' : 'Filters';
+	}
+
+	function toggleFilters() {
+		var open = document.getElementById('filters-body').classList.toggle('open');
+		document.getElementById('filters-toggle').setAttribute('aria-expanded', open);
 	}
 
 	function userApplyFilters() {
@@ -2324,7 +2062,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var job = taggedJob.job;
 			var tags = taggedJob.tags;
 			
-			var isNew = (Date.now() - new Date(job.first_seen).getTime()) < 24 * 60 * 60 * 1000;
+			var days = Math.floor((Date.now() - new Date(job.first_seen).getTime()) / 86400000);
+			var ageHTML = viewingSearchResults || !(days >= 0) || days > 3650 ? '' : '<span class="job-age' + (days ? '' : ' new') + '">' + (days ? days + 'd ago' : 'New') + '</span>';
+			// The exclude rules describe the offensive security list, not a search for another job.
+			var isExcluded = tags.is_excluded && !viewingSearchResults;
 			var isSaved = !!savedJobIDs[job.id];
 			
 			var tagsHTML = '';
@@ -2347,7 +2088,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				tagsHTML += '<span class="badge badge-remote">Remote</span>';
 			}
 			
-			if (tags.is_excluded) {
+			if (isExcluded) {
 				tagsHTML += '<span class="badge badge-excluded">' + escapeHtml(tags.exclude_reason) + '</span>';
 			}
 
@@ -2356,16 +2097,15 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				salaryHTML = '<div class="salary-info">';
 				if (job.level_salary) {
 					var levelsUrl = 'https://www.levels.fyi/companies/' + encodeURIComponent(job.company.toLowerCase().replace(/\s+/g, '-')) + '/salaries/';
-					salaryHTML += '<span class="salary-badge levels">💰 ' + escapeHtml(job.level_salary) + ' <small>(<a href="' + escapeHtml(levelsUrl) + '" target="_blank" rel="noopener" class="levels-link">Levels.fyi</a>)</small></span>';
+					salaryHTML += '<span class="salary-badge levels">' + escapeHtml(job.level_salary) + ' <small>est. by <a href="' + escapeHtml(levelsUrl) + '" target="_blank" rel="noopener" class="levels-link">Levels.fyi</a></small></span>';
 				}
 				if (job.salary_range) {
-					salaryHTML += '<span class="salary-badge posting">💵 ' + escapeHtml(job.salary_range) + ' <small>(Posted)</small></span>';
+					salaryHTML += '<span class="salary-badge posting">' + escapeHtml(job.salary_range) + ' <small>posted</small></span>';
 				}
 				salaryHTML += '</div>';
 			}
 
-			var cardClass = 'job-card' + (tags.is_excluded ? ' excluded' : '');
-			var newBadge = isNew ? '<span class="badge badge-new">NEW</span>' : '';
+			var cardClass = 'job-card' + (isExcluded ? ' excluded' : '');
 
 			var salaryStr = job.level_salary || job.salary_range || '';
 			var saveDataAttr = 'data-jobid="' + escapeHtml(job.id) + '" '
@@ -2384,21 +2124,19 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 			return '<article class="' + cardClass + '">' +
 				'<div class="job-header">' +
-					'<div class="company-info">' +
-						'<h2 class="company-name">' + escapeHtml(job.company) + '</h2>' +
-						newBadge +
-					'</div>' +
+					'<h2 class="company-name">' + escapeHtml(job.company) + '</h2>' +
+					ageHTML +
 				'</div>' +
 				'<h3 class="job-title">' + escapeHtml(job.title) + '</h3>' +
-				'<div class="job-tags">' + tagsHTML + '</div>' +
-				salaryHTML +
 				'<div class="job-meta">' +
 					'<span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> ' + escapeHtml(job.location) + '</span>' +
-					'<span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> ' + escapeHtml(job.source) + '</span>' +
+					'<span class="job-source"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> ' + escapeHtml(job.source) + '</span>' +
 				'</div>' +
+				salaryHTML +
+				'<div class="job-tags">' + tagsHTML + '</div>' +
 				'<div class="job-actions">' +
 					'<a ' + jobLinkAttributes(job.url) + ' target="_blank" rel="noopener noreferrer" class="apply-btn">' +
-						'Apply Now ' +
+						'Apply ' +
 						'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>' +
 					'</a>' +
 					saveBtn +
@@ -2430,6 +2168,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			if (!button) return;
 			var data = button.dataset;
 			switch (data.action) {
+				case 'preset': runPreset(data.query); break;
 				case 'save': toggleSaveJob(button); break;
 				case 'unsave': unsaveJob(data.id); break;
 				case 'delete-token': deleteToken(data.id); break;
@@ -2652,6 +2391,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				userInfo.style.display = '';
 				userDisplay.textContent = currentUser + ' (' + currentRole + ')';
 				anonActions.style.display = 'none';
+				document.getElementById('anon-search-hint').style.display = 'none';
 				loadSavedJobIDs();
 				checkActiveSearch();
 
@@ -2677,6 +2417,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				restoreResultsBtn.classList.add('hidden');
 				userInfo.style.display = 'none';
 				anonActions.style.display = '';
+				document.getElementById('anon-search-hint').style.display = '';
 			}
 		}
 
@@ -2735,7 +2476,21 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				.catch(function() {});
 		}
 
+		function runPreset(query) {
+			if (!query) {
+				document.getElementById('custom-search-input').value = '';
+				if (viewingSearchResults) closeSearchResults();
+				return;
+			}
+			if (!document.getElementById('custom-search-btn').disabled) document.getElementById('custom-search-input').value = query;
+			runCustomSearch();
+		}
+
 		function runCustomSearch() {
+			if (document.getElementById('custom-search-btn').disabled) {
+				showToast('info', 'Search Running', 'Cancel the current search before starting another.');
+				return;
+			}
 			var input = document.getElementById('custom-search-input');
 			var query = input.value.trim();
 			if (query.length < 3) {
@@ -2874,7 +2629,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var outcome = scanPresentation(data, 'Search');
 			var statusMsg = document.getElementById('search-status-msg');
 			statusMsg.style.display = 'block';
-			statusMsg.textContent = outcome.title + ': ' + results.length + ' jobs for "' + data.query + '". ' + (data.source_summary || data.error || outcome.message);
+			statusMsg.textContent = outcome.title + ': ' + results.length + (results.length === 1 ? ' job' : ' jobs') + ' for "' + data.query + '".' + (data.status === 'success' ? '' : ' ' + (data.source_summary || data.error || outcome.message));
 			if (results.length > 0) {
 				showSearchResults(results, data.query);
 			} else if (!notify) {
@@ -2951,22 +2706,33 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			applyFilters();
 		}
 
+		var salaryOnlyBeforeSearch = null;
+
+		// Category, certification and exclude rules only describe the offensive security list.
 		function toggleSearchFilters(isSearch) {
-			var catGroup = document.getElementById('filter-category').parentElement;
-			var certGroup = document.getElementById('filter-cert').parentElement;
-			if (isSearch) {
-				catGroup.style.display = 'none';
-				certGroup.style.display = 'none';
-			} else {
-				catGroup.style.display = '';
-				certGroup.style.display = '';
+			['filter-category', 'filter-cert', 'filter-show-excluded'].forEach(function(id) {
+				document.getElementById(id).parentElement.style.display = isSearch ? 'none' : '';
+			});
+			var salaryOnly = document.getElementById('filter-salary-only');
+			if (isSearch && salaryOnlyBeforeSearch === null) {
+				// Many postings list no salary, so a new search starts by showing them all.
+				salaryOnlyBeforeSearch = salaryOnly.checked;
+				salaryOnly.checked = false;
+			} else if (!isSearch && salaryOnlyBeforeSearch !== null) {
+				salaryOnly.checked = salaryOnlyBeforeSearch;
+				salaryOnlyBeforeSearch = null;
 			}
+			document.getElementById('results-title').textContent = isSearch ? 'Results for "' + currentSearchQuery + '"' : 'Offensive security jobs';
+			document.getElementById('results-updated').style.display = isSearch ? 'none' : '';
+			document.querySelectorAll('.preset').forEach(function(button) {
+				button.classList.toggle('active', isSearch ? button.dataset.query.toLowerCase() === currentSearchQuery.toLowerCase() : !button.dataset.query);
+			});
 		}
 
 		function clearResultsForUser() {
 			resultsCleared = true;
 			var container = document.getElementById('jobs-container');
-			container.innerHTML = '<div class="empty-state"><h2>Results Cleared</h2><p>Use Custom Job Search above to search for specific roles, or click Restore Default Jobs to bring back the default listings.</p></div>';
+			container.innerHTML = '<div class="empty-state"><h2>List cleared</h2><p>Search for any job above, or choose Restore list to bring these back.</p></div>';
 			document.getElementById('stat-showing').textContent = '0';
 			document.getElementById('clear-results-btn').classList.add('hidden');
 			var restoreBtn = document.getElementById('restore-results-btn');
@@ -3043,8 +2809,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			}
 		}
 
-		// Panels can open below the visible part of the page.
+		// Panels share one spot above the job list, so open one at a time.
 		function revealPanel(panel) {
+			document.querySelectorAll('.history-panel, .admin-panel').forEach(function(other) { other.classList.add('hidden'); });
 			panel.classList.remove('hidden');
 			panel.scrollIntoView({ block: 'start' });
 		}

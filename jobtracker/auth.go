@@ -570,10 +570,10 @@ var loginPageHTML = `<!DOCTYPE html>
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Login | OffSec Jobs</title>
+	<title>Sign In | SalarySleuth</title>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 	<style>
 		/* Gruvbox dark (https://github.com/morhetz/gruvbox), with less yellow: muted blue accents and more neutral text. */
 		:root {
@@ -592,7 +592,7 @@ var loginPageHTML = `<!DOCTYPE html>
 		}
 		* { margin: 0; padding: 0; box-sizing: border-box; }
 		body {
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 			background: var(--bg-primary);
 			color: var(--text-primary);
 			min-height: 100vh;
@@ -605,11 +605,10 @@ var loginPageHTML = `<!DOCTYPE html>
 			max-width: 400px;
 		}
 		.logo {
-			font-family: 'JetBrains Mono', monospace;
-			font-size: 2rem;
+			font-size: 1.75rem;
+			letter-spacing: -0.03em;
 			font-weight: 700;
 			color: var(--accent-primary);
-			text-shadow: 0 0 30px var(--accent-glow);
 			text-align: center;
 			margin-bottom: 0.5rem;
 		}
@@ -650,13 +649,13 @@ var loginPageHTML = `<!DOCTYPE html>
 			border-radius: 8px;
 			color: var(--text-primary);
 			font-size: 1rem;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 			transition: border-color 0.2s;
 		}
 		.form-group input:focus {
 			outline: none;
 			border-color: var(--accent-primary);
-			box-shadow: 0 0 10px var(--accent-glow);
+			box-shadow: 0 0 0 3px var(--accent-glow);
 		}
 		.form-group input::placeholder { color: var(--text-muted); }
 		.form-error {
@@ -671,17 +670,17 @@ var loginPageHTML = `<!DOCTYPE html>
 		.btn-login {
 			width: 100%;
 			padding: 0.75rem;
-			background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+			background: var(--accent-primary);
 			color: var(--bg-primary);
 			border: none;
 			border-radius: 8px;
 			font-size: 1rem;
 			font-weight: 600;
 			cursor: pointer;
-			font-family: 'Outfit', sans-serif;
+			font-family: 'Inter', sans-serif;
 			transition: all 0.2s;
 		}
-		.btn-login:hover { transform: translateY(-1px); box-shadow: 0 5px 15px var(--accent-glow); }
+		.btn-login:hover { background: #96b5aa; }
 		.btn-login:disabled { opacity: 0.6; cursor: not-allowed; transform: none; box-shadow: none; }
 		.login-footer {
 			margin-top: 1.5rem;
@@ -700,8 +699,8 @@ var loginPageHTML = `<!DOCTYPE html>
 </head>
 <body>
 	<div class="login-container">
-		<h1 class="logo">Offsec<span>Jobs</span></h1>
-		<p class="tagline">Sign in to access search and management features</p>
+		<h1 class="logo">Salary<span>Sleuth</span></h1>
+		<p class="tagline">Sign in to search any job, save listings, and set alerts</p>
 		<div class="login-card">
 			<h2>Sign In</h2>
 			<div id="login-error" class="form-error"></div>
