@@ -5,18 +5,21 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"os"
 	"os/exec"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 const (
 	searchPayBudget  = 90 * time.Second
 	payTurnWait      = time.Minute
-	payTurnPages     = 15 // Then others get a turn.
-	refreshPayBudget = 15 * time.Minute
+	payTurnPages     = 15              // Then others get a turn.
+	refreshPayBudget = 5 * time.Minute // The web server reads the rest over time.
+	payEvery         = 4 * time.Minute
 	maxKnownPay      = 5000
 )
 
@@ -132,29 +135,97 @@ func readPostedPay(ctx context.Context, links []string, found func(link, pay str
 	return command.Wait()
 }
 
-// addPostedPay fills in pay for saved jobs that lack it, newest first, and
-// returns newJobs with the pay found for them.
+// payOrder lists the saved jobs that still need pay, most useful first: those
+// the page shows by default, then the newest.
+func payOrder(jobs []Job) []Job {
+	shown := make(map[string]bool)
+	for _, job := range alertable(jobs) {
+		shown[job.ID] = true
+	}
+	var waiting []Job
+	for _, job := range jobs {
+		if needsPay(job) {
+			waiting = append(waiting, job)
+		}
+	}
+	sort.SliceStable(waiting, func(i, j int) bool {
+		if a, b := shown[waiting[i].ID], shown[waiting[j].ID]; a != b {
+			return a
+		}
+		return waiting[i].FirstSeen.After(waiting[j].FirstSeen)
+	})
+	return waiting
+}
+
+// addPostedPay fills in pay for saved jobs that lack it and returns newJobs
+// with the pay found for them.
 func addPostedPay(ctx context.Context, store JobStore, newJobs []Job) ([]Job, JobStore) {
-	waiting := append([]Job(nil), store.Jobs...)
-	sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].FirstSeen.After(waiting[j].FirstSeen) })
 	read := make(map[string]string)
-	findPostedPay(ctx, waiting, refreshPayBudget, func() bool { return true }, func(link, pay string) { read[link] = pay })
+	findPostedPay(ctx, payOrder(store.Jobs), refreshPayBudget, func() bool { return true }, func(link, pay string) { read[link] = pay })
 	if len(read) == 0 {
 		return newJobs, store
 	}
-	// Reading takes minutes, so add to what is saved now.
-	latest, err := readJobStore()
+	setPostedPay(newJobs, read)
+	latest, err := savePostedPay(read)
 	if err != nil {
 		log.Printf("Posted pay was not saved: %v", err)
 		return newJobs, store
 	}
-	setPostedPay(latest.Jobs, read)
-	setPostedPay(newJobs, read)
-	if err := saveJobStore(latest); err != nil {
-		log.Printf("Posted pay was not saved: %v", err)
-		return newJobs, store
-	}
 	return newJobs, latest
+}
+
+// savePostedPay adds to what is saved now, since reading pages takes minutes.
+func savePostedPay(read map[string]string) (latest JobStore, err error) {
+	err = withJobsLocked(func() error {
+		if latest, err = readJobStore(); err != nil {
+			return err
+		}
+		setPostedPay(latest.Jobs, read)
+		return saveJobStore(latest)
+	})
+	return latest, err
+}
+
+// withJobsLocked keeps the web server and a separate scan from overwriting each
+// other's changes to jobs.json.
+func withJobsLocked(change func() error) error {
+	folder, err := os.Open(config.DataDir)
+	if err != nil {
+		return err
+	}
+	defer folder.Close() // Also releases the lock.
+	if err := syscall.Flock(int(folder.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	return change()
+}
+
+// readPayInBackground works through saved jobs a few pages at a time, because
+// LinkedIn soon refuses a long run of requests.
+func readPayInBackground(every time.Duration) {
+	for {
+		time.Sleep(every)
+		readSomePay()
+	}
+}
+
+func readSomePay() {
+	store, err := readJobStore()
+	if err != nil {
+		return // The page already reports damaged jobs.
+	}
+	waiting := payOrder(store.Jobs)
+	if len(waiting) > payTurnPages {
+		waiting = waiting[:payTurnPages]
+	}
+	read := make(map[string]string)
+	findPostedPay(context.Background(), waiting, 2*time.Minute, func() bool { return true }, func(link, pay string) { read[link] = pay })
+	if len(read) == 0 {
+		return
+	}
+	if _, err := savePostedPay(read); err != nil {
+		log.Printf("Posted pay was not saved: %v", err)
+	}
 }
 
 func setPostedPay(jobs []Job, read map[string]string) {
