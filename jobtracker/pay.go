@@ -185,9 +185,7 @@ func addPostedPay(ctx context.Context, store JobStore, newJobs []Job) ([]Job, Jo
 		return newJobs, store
 	}
 	setPostedPay(newJobs, read)
-	stored := storageSpan(ctx, "save posted pay")
-	latest, err := savePostedPay(read)
-	stored()
+	latest, err := savePostedPay(ctx, read)
 	if err != nil {
 		log.Printf("Posted pay was not saved: %v", err)
 		return newJobs, store
@@ -196,7 +194,8 @@ func addPostedPay(ctx context.Context, store JobStore, newJobs []Job) ([]Job, Jo
 }
 
 // savePostedPay adds to what is saved now, since reading pages takes minutes.
-func savePostedPay(read map[string]string) (latest JobStore, err error) {
+func savePostedPay(ctx context.Context, read map[string]string) (latest JobStore, err error) {
+	defer storageSpan(ctx, "save posted pay")()
 	err = withJobsLocked(func() error {
 		if latest, err = readJobStore(); err != nil {
 			return err
@@ -247,12 +246,17 @@ func readSomePay() {
 	if len(waiting) > payTurnPages {
 		waiting = waiting[:payTurnPages]
 	}
+	if len(waiting) == 0 {
+		return
+	}
+	ctx, span := trace.Start(context.Background(), trace.Internal, "background salary reading")
+	defer span.End("")
 	read := make(map[string]string)
-	findPostedPay(context.Background(), waiting, 2*time.Minute, func() bool { return true }, func(link, pay string) { read[link] = pay })
+	findPostedPay(ctx, waiting, 2*time.Minute, func() bool { return true }, func(link, pay string) { read[link] = pay })
 	if len(read) == 0 {
 		return
 	}
-	if _, err := savePostedPay(read); err != nil {
+	if _, err := savePostedPay(ctx, read); err != nil {
 		log.Printf("Posted pay was not saved: %v", err)
 	}
 }
