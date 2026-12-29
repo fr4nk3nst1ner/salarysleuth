@@ -30,7 +30,7 @@ func sendTelegramNotifications(newJobs []Job) {
 	// Build a consolidated message to avoid rate limits
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("🎯 *SalarySleuth Alert*\n\n"))
-	sb.WriteString(fmt.Sprintf("Found *%d new* offensive security job\\(s\\)\\!\n\n", len(newJobs)))
+	sb.WriteString(fmt.Sprintf("Found *%d new* security job\\(s\\)\\!\n\n", len(newJobs)))
 	sb.WriteString("━━━━━━━━━━━━━━━━━━━━\n\n")
 
 	// Group jobs (max 10 per message to avoid Telegram message length limits)
@@ -45,7 +45,7 @@ func sendTelegramNotifications(newJobs []Job) {
 		var batchMsg strings.Builder
 		if i == 0 {
 			batchMsg.WriteString(fmt.Sprintf("🎯 *SalarySleuth Alert*\n\n"))
-			batchMsg.WriteString(fmt.Sprintf("Found *%d new* offensive security job\\(s\\)\\!\n\n", len(newJobs)))
+			batchMsg.WriteString(fmt.Sprintf("Found *%d new* security job\\(s\\)\\!\n\n", len(newJobs)))
 			batchMsg.WriteString("━━━━━━━━━━━━━━━━━━━━\n\n")
 		}
 

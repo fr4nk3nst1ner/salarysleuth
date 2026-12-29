@@ -1677,7 +1677,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		<section class="hero">
 			<h1>Find your next job</h1>
 			<p class="tagline">Search any job title and see what it pays.</p>
-			<p id="anon-search-hint" class="results-meta" style="display:none;margin-top:0.75rem"><a href="/login">Sign in</a> <span id="anon-search-text">to search any job. The offensive security list below is open to everyone.</span></p>
+			<p id="anon-search-hint" class="results-meta" style="display:none;margin-top:0.75rem"><a href="/login">Sign in</a> <span id="anon-search-text">to search any job. The security list below is open to everyone.</span></p>
 			<div id="custom-search-panel" class="hero-search hidden">
 				<div class="hero-search-row">
 					<input type="text" id="custom-search-input" aria-label="Job title to search for" placeholder="Any job title, e.g. Nurse" onkeydown="if(event.key==='Enter')runCustomSearch()">
@@ -1685,7 +1685,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					<button id="cancel-search-btn" class="cancel-search-btn hidden" onclick="cancelSearch()">Cancel</button>
 				</div>
 				<div class="presets" aria-label="Quick searches">
-					<button class="preset active" data-action="preset" data-query="">Offensive Security</button>
+					<button class="preset active" data-action="preset" data-query="">Security</button>
 					<button class="preset" data-action="preset" data-query="Software Engineer">Software Engineer</button>
 					<button class="preset" data-action="preset" data-query="DevOps Engineer">DevOps Engineer</button>
 					<button class="preset" data-action="preset" data-query="Data Scientist">Data Scientist</button>
@@ -1746,11 +1746,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		<div class="results-bar">
 			<div>
-				<h2 id="results-title">Offensive security jobs</h2>
+				<h2 id="results-title">Security jobs</h2>
 				<p class="results-meta"><strong id="stat-showing">0</strong> of <span id="stat-total">0</span> jobs<span id="results-updated"> &middot; Updated <span id="stat-updated">{{LAST_UPDATED}}</span></span></p>
 			</div>
 			<div class="results-actions">
-				<button id="close-search-results" class="btn-reset hidden" onclick="closeSearchResults()">Back to offensive security</button>
+				<button id="close-search-results" class="btn-reset hidden" onclick="closeSearchResults()">Back to security jobs</button>
 				<button id="clear-results-btn" class="btn-reset hidden" onclick="clearResultsForUser()">Clear list</button>
 				<button id="restore-results-btn" class="btn-reset hidden" onclick="restoreResults()">Restore list</button>
 				<button id="refresh-btn" class="refresh-btn quiet hidden" onclick="refreshJobs()">
@@ -2116,7 +2116,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			
 			var days = Math.floor((Date.now() - new Date(job.first_seen).getTime()) / 86400000);
 			var ageHTML = viewingSearchResults || !(days >= 0) || days > 3650 ? '' : '<span class="job-age' + (days ? '' : ' new') + '">' + (days ? days + 'd ago' : 'New') + '</span>';
-			// The exclude rules describe the offensive security list, not a search for another job.
+			// The exclude rules describe the security list, not a search for another job.
 			var isExcluded = tags.is_excluded && !viewingSearchResults;
 			var isSaved = !!savedJobIDs[job.id];
 			
@@ -2462,7 +2462,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			} else {
 				customSearchPanel.classList.toggle('hidden', !publicSearch);
 				document.getElementById('anon-search-text').textContent = (openSignup ? 'or create a free account ' : '')
-					+ (publicSearch ? 'to save jobs, keep your searches and run more of them.' : 'to search any job. The offensive security list below is open to everyone.');
+					+ (publicSearch ? 'to save jobs, keep your searches and run more of them.' : 'to search any job. The security list below is open to everyone.');
 				if (publicSearch) checkActiveSearch();
 				refreshBtn.classList.add('hidden');
 				adminPanelBtn.classList.add('hidden');
@@ -2775,7 +2775,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		var salaryOnlyBeforeSearch = null;
 
-		// Category, certification and exclude rules only describe the offensive security list.
+		// Category, certification and exclude rules only describe the security list.
 		function toggleSearchFilters(isSearch) {
 			['filter-category', 'filter-cert', 'filter-show-excluded'].forEach(function(id) {
 				document.getElementById(id).parentElement.style.display = isSearch ? 'none' : '';
@@ -2789,7 +2789,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				salaryOnly.checked = salaryOnlyBeforeSearch;
 				salaryOnlyBeforeSearch = null;
 			}
-			document.getElementById('results-title').textContent = isSearch ? 'Results for "' + currentSearchQuery + '"' : 'Offensive security jobs';
+			document.getElementById('results-title').textContent = isSearch ? 'Results for "' + currentSearchQuery + '"' : 'Security jobs';
 			document.getElementById('results-updated').style.display = isSearch ? 'none' : '';
 			document.querySelectorAll('.preset').forEach(function(button) {
 				button.classList.toggle('active', isSearch ? button.dataset.query.toLowerCase() === currentSearchQuery.toLowerCase() : !button.dataset.query);

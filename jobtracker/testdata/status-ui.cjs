@@ -136,7 +136,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   fields['filter-salary-only'].checked = false;
   filters.toggleSearchFilters(false);
   assert.equal(fields['filter-salary-only'].checked, true, 'the default list gets its filter back');
-  assert.equal(fields['results-title'].textContent, 'Offensive security jobs');
+  assert.equal(fields['results-title'].textContent, 'Security jobs');
   delete context.localStorage;
   await load(ended);
   assert.equal(displayed.length, 1, 'works without browser storage');

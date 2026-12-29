@@ -43,6 +43,7 @@ type CategoryConfig struct {
 }
 
 type ExcludeConfig struct {
+	Keep           []string `yaml:"keep"` // Titles with these always stay.
 	DefensiveRoles []string `yaml:"defensive_roles"`
 	NonSecurity    []string `yaml:"non_security"`
 	Compliance     []string `yaml:"compliance"`
@@ -189,9 +190,9 @@ func getDefaultConfig() *AppConfig {
 				DisplayName: "Remote",
 			},
 			Exclude: ExcludeConfig{
-				DefensiveRoles: []string{"soc analyst", "incident response", "blue team"},
-				NonSecurity:    []string{"software engineer", "devops", "product manager"},
-				Compliance:     []string{"compliance", "grc", "governance"},
+				Keep: []string{"security engineer", "information security officer", "red team"},
+				NonSecurity: []string{"recruiter", "sales", "marketing", "customer success", "account executive", "account director", "account manager",
+					"counsel", "government affairs", "national security", "security officer", "security guard", "security operator", "physical security", "protective"},
 			},
 		},
 		Display: DisplayConfig{
@@ -200,6 +201,15 @@ func getDefaultConfig() *AppConfig {
 			DefaultSort: "newest",
 		},
 	}
+}
+
+func titleHas(titleLower string, words []string) bool {
+	for _, word := range words {
+		if strings.Contains(titleLower, strings.ToLower(word)) {
+			return true
+		}
+	}
+	return false
 }
 
 // TagJob applies tags to a job based on configuration
@@ -270,31 +280,15 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 	}
 
 	// Check exclusions
-	for _, kw := range cfg.Filters.Exclude.DefensiveRoles {
-		if strings.Contains(titleLower, strings.ToLower(kw)) {
-			tags.IsExcluded = true
-			tags.ExcludeReason = "Defensive role"
-			break
-		}
-	}
-
-	if !tags.IsExcluded {
-		for _, kw := range cfg.Filters.Exclude.NonSecurity {
-			if strings.Contains(titleLower, strings.ToLower(kw)) {
-				tags.IsExcluded = true
-				tags.ExcludeReason = "Non-security role"
-				break
-			}
-		}
-	}
-
-	if !tags.IsExcluded {
-		for _, kw := range cfg.Filters.Exclude.Compliance {
-			if strings.Contains(titleLower, strings.ToLower(kw)) {
-				tags.IsExcluded = true
-				tags.ExcludeReason = "Compliance/GRC role"
-				break
-			}
+	exclude := cfg.Filters.Exclude
+	if !titleHas(titleLower, exclude.Keep) {
+		switch {
+		case titleHas(titleLower, exclude.DefensiveRoles):
+			tags.IsExcluded, tags.ExcludeReason = true, "Defensive role"
+		case titleHas(titleLower, exclude.NonSecurity):
+			tags.IsExcluded, tags.ExcludeReason = true, "Non-security role"
+		case titleHas(titleLower, exclude.Compliance):
+			tags.IsExcluded, tags.ExcludeReason = true, "Compliance/GRC role"
 		}
 	}
 

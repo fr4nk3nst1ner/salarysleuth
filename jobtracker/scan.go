@@ -402,7 +402,7 @@ func refreshWith(ctx context.Context, scan func(context.Context, string, int) []
 		for _, j := range jobsBySource[source] {
 			r.Jobs = append(r.Jobs, j)
 		}
-		r.Jobs = filterOffsecJobs(r.Jobs)
+		r.Jobs = filterSecurityJobs(r.Jobs)
 		outcomes = append(outcomes, r)
 	}
 	var newJobs []Job
