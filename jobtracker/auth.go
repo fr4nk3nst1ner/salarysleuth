@@ -707,7 +707,7 @@ var loginPageHTML = `<!DOCTYPE html>
 	<div class="login-container">
 		<h1 class="logo">Salary<span>Sleuth</span></h1>
 		<p class="tagline">Sign in to search any job, save listings, and set alerts</p>
-		<div class="login-card">
+		<div class="login-card" id="login-section">
 			<h2>Sign In</h2>
 			<div id="login-error" class="form-error"></div>
 			<form onsubmit="return doLogin(event)">
@@ -722,13 +722,12 @@ var loginPageHTML = `<!DOCTYPE html>
 				<button type="submit" class="btn-login" id="login-btn">Sign In</button>
 			</form>
 			<div class="login-footer register-link">
-				<span id="signup-prompt">Have a registration token?</span> <a href="#register-section" onclick="showRegSection()">Create an account</a>
+				<span id="signup-prompt">Have a registration token?</span> <a href="#" onclick="return showRegSection()">Create an account</a>
 			</div>
 		</div>
-		<div id="register-section" class="login-card" style="display:none;margin-top:1rem">
+		<div id="register-section" class="login-card" style="display:none">
 			<h2>Create an account</h2>
 			<div id="reg-error" class="form-error"></div>
-			<div id="reg-success" class="form-error" style="color:var(--accent-primary);background:rgba(131, 165, 152,0.1)"></div>
 			<form onsubmit="return doRegister(event)">
 				<div class="form-group">
 					<label for="reg-username">Username</label>
@@ -746,7 +745,7 @@ var loginPageHTML = `<!DOCTYPE html>
 				<button type="submit" class="btn-login" id="reg-btn">Create Account</button>
 			</form>
 			<div class="login-footer register-link">
-				<a onclick="hideRegSection()">Back to sign in</a>
+				<a href="#" onclick="return hideRegSection()">Back to sign in</a>
 			</div>
 		</div>
 	</div>
@@ -791,18 +790,21 @@ var loginPageHTML = `<!DOCTYPE html>
 			return false;
 		}
 		function showRegSection() {
+			document.getElementById('login-section').style.display = 'none';
 			document.getElementById('register-section').style.display = 'block';
+			document.getElementById('reg-username').focus();
+			return false;
 		}
 		function hideRegSection() {
 			document.getElementById('register-section').style.display = 'none';
+			document.getElementById('login-section').style.display = 'block';
+			return false;
 		}
 		function doRegister(e) {
 			e.preventDefault();
 			var errEl = document.getElementById('reg-error');
-			var succEl = document.getElementById('reg-success');
 			var btn = document.getElementById('reg-btn');
 			errEl.style.display = 'none';
-			succEl.style.display = 'none';
 			btn.disabled = true;
 			fetch('/api/auth/register', {
 				method: 'POST',
@@ -815,14 +817,14 @@ var loginPageHTML = `<!DOCTYPE html>
 			})
 			.then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
 			.then(function(r) {
+				btn.disabled = false;
 				if (r.ok) {
-					succEl.textContent = r.data.message + '. Signing you in...';
-					succEl.style.display = 'block';
+					// If signing in fails, the sign-in form shows why and is ready to retry.
+					hideRegSection();
 					document.getElementById('username').value = r.data.username;
 					document.getElementById('password').value = document.getElementById('reg-password').value;
 					doLogin(e);
 				} else {
-					btn.disabled = false;
 					errEl.textContent = r.data.error || 'Registration failed';
 					errEl.style.display = 'block';
 				}
@@ -899,6 +901,13 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
+		// Count tries first, so names can't be checked without limit.
+		address := clientAddress(r)
+		if _, wait, _ := publicUsage.take(time.Now(), signupAttemptRules(address)); wait > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+			jsonError(w, fmt.Sprintf("Too many tries. Try again in %s.", waitText(wait)), http.StatusTooManyRequests)
+			return
+		}
 		userStoreMu.RLock()
 		us, err := readUsersUnsafe()
 		userStoreMu.RUnlock()
@@ -908,7 +917,6 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		address := clientAddress(r)
 		var wait time.Duration
 		if undo, wait, _ = publicUsage.take(time.Now(), signupRules(address)); wait > 0 {
 			log.Printf("Sign-up blocked: too many new accounts (from %s)", address)
@@ -987,8 +995,24 @@ func signupRefusal(us *UserStoreData, username string) (string, int) {
 	return "", 0
 }
 
+// lockAccountsForSignup never queues for the lock. An alert being sent can hold
+// it for a while, and a queued writer would block everyone who comes after.
+func lockAccountsForSignup() bool {
+	for deadline := time.Now().Add(signupLockWait); !userStoreMu.TryLock(); {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return true
+}
+
+var signupLockWait = 5 * time.Second
+
 func saveNewUser(user User, refusal func(*UserStoreData, string) (string, int)) (string, int) {
-	userStoreMu.Lock()
+	if !lockAccountsForSignup() {
+		return "Sign-up is busy. Try again in a moment.", http.StatusServiceUnavailable
+	}
 	defer userStoreMu.Unlock()
 	us, err := readUsersUnsafe()
 	if os.IsNotExist(err) && !user.selfRegistered() { // Open mode: the first invited account creates the file.

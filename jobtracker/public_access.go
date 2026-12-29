@@ -22,7 +22,8 @@ const (
 	signupCreator   = "signup"
 
 	publicSearchPages      = 5
-	maxPublicSearchWorkers = maxSearchWorkers - 1 // Keep one for invited accounts.
+	maxPublicSearchWorkers = maxSearchWorkers - 2 // The rest is for invited accounts.
+	maxPublicJobsPerSource = 300
 
 	maxAccounts           = 1000
 	maxPasswordLength     = 256
@@ -226,11 +227,32 @@ func newSearchRules(user User, address string) []usageRule {
 		return append(append(rules, usageRule{allGuestSearches, 100, 24 * time.Hour}), total...)
 	}
 	account := "account-search:" + user.Username
-	return append([]usageRule{{account, 10, time.Hour}, {account, 30, 24 * time.Hour}}, total...)
+	rules := []usageRule{{account, 10, time.Hour}, {account, 30, 24 * time.Hour}}
+	return append(append(rules, addressRules("member-search", address, 40, 24*time.Hour)...), total...)
 }
 
 func repeatSearchRules(address string) []usageRule {
 	return addressRules("repeat", address, 60, time.Hour)
+}
+
+// limitWrites slows a self-registered account that keeps saving or changing
+// things, since each change rewrites a file.
+func limitWrites(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if user := requestUser(r); r.Method != http.MethodGet && user.selfRegistered() {
+			rules := []usageRule{{"write:" + user.Username, 300, time.Hour}}
+			if _, wait, _ := publicUsage.take(time.Now(), rules); wait > 0 {
+				w.Header().Set("Retry-After", fmt.Sprint(int(wait/time.Second)+1))
+				jsonError(w, fmt.Sprintf("Too many changes. Try again in %s.", waitText(wait)), http.StatusTooManyRequests)
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
+func signupAttemptRules(address string) []usageRule {
+	return addressRules("signup-try", address, 20, time.Hour)
 }
 
 func signupRules(address string) []usageRule {
@@ -248,12 +270,11 @@ func waitText(wait time.Duration) string {
 
 type cachedSearch struct {
 	at       time.Time
-	pages    int
 	outcomes []sourceOutcome
 }
 
-// searchCache answers a repeated search without scraping again. Only complete
-// searches are kept.
+// searchCache answers a repeated public search without scraping again. Only
+// complete searches by the public are kept.
 type searchCache struct {
 	mu      sync.Mutex
 	entries map[string]cachedSearch
@@ -263,17 +284,17 @@ var recentSearches = &searchCache{entries: make(map[string]cachedSearch)}
 
 func searchKey(query string) string { return strings.Join(strings.Fields(strings.ToLower(query)), " ") }
 
-func (c *searchCache) get(query string, pages int, now time.Time) []sourceOutcome {
+func (c *searchCache) get(query string, now time.Time) []sourceOutcome {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entries[searchKey(query)]
-	if !ok || entry.pages < pages || now.Sub(entry.at) >= searchCacheFor {
+	if !ok || now.Sub(entry.at) >= searchCacheFor {
 		return nil
 	}
 	return entry.outcomes
 }
 
-func (c *searchCache) put(query string, pages int, outcomes []sourceOutcome, now time.Time) {
+func (c *searchCache) put(query string, outcomes []sourceOutcome, now time.Time) {
 	for _, outcome := range outcomes {
 		if outcome.Status != "success" {
 			return
@@ -282,9 +303,6 @@ func (c *searchCache) put(query string, pages int, outcomes []sourceOutcome, now
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	key := searchKey(query)
-	if old, ok := c.entries[key]; ok && old.pages > pages && now.Sub(old.at) < searchCacheFor {
-		return
-	}
 	delete(c.entries, key)
 	for len(c.entries) >= maxCachedSearches {
 		oldest := ""
@@ -295,5 +313,5 @@ func (c *searchCache) put(query string, pages int, outcomes []sourceOutcome, now
 		}
 		delete(c.entries, oldest)
 	}
-	c.entries[key] = cachedSearch{at: now, pages: pages, outcomes: outcomes}
+	c.entries[key] = cachedSearch{at: now, outcomes: outcomes}
 }

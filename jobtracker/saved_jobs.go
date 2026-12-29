@@ -27,9 +27,15 @@ type UserSavedJobs struct {
 
 var savedJobsMu sync.RWMutex
 
-const maxSavedJobs = 1000
+const (
+	maxSavedJobs  = 1000
+	maxSavedBytes = 2 << 20 // The whole file, which is read for every request.
+	maxSavedText  = 300
+	maxSavedID    = 200
+	maxSavedURL   = 2000
+)
 
-var errTooManySavedJobs = fmt.Errorf("You can save up to %d jobs. Remove some first.", maxSavedJobs)
+var errTooManySavedJobs = fmt.Errorf("Your saved list is full (up to %d jobs). Remove some first.", maxSavedJobs)
 
 func savedJobsDir() string {
 	return filepath.Join(config.DataDir, "saved_jobs")
@@ -59,6 +65,21 @@ func saveUserSavedJobsUnsafe(data *UserSavedJobs) error {
 	return writeStore(userSavedJobsFile(data.Username), out)
 }
 
+// shortened keeps saved text to a size a real listing needs.
+func (j SavedJob) shortened() SavedJob {
+	for _, text := range []*string{&j.Company, &j.Title, &j.Location, &j.Source, &j.Salary, &j.Note} {
+		*text = shorten(*text, maxSavedText)
+	}
+	return j
+}
+
+func shorten(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit])
+	}
+	return text
+}
+
 func addSavedJob(username string, job SavedJob) (bool, error) {
 	savedJobsMu.Lock()
 	defer savedJobsMu.Unlock()
@@ -76,6 +97,9 @@ func addSavedJob(username string, job SavedJob) (bool, error) {
 		return false, errTooManySavedJobs
 	}
 	store.Jobs = append(store.Jobs, job)
+	if out, err := json.MarshalIndent(store, "", "  "); err != nil || len(out) > maxSavedBytes {
+		return false, errTooManySavedJobs
+	}
 	if err := saveUserSavedJobsUnsafe(store); err != nil {
 		return false, err
 	}

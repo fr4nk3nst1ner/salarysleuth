@@ -100,10 +100,10 @@ func startWebServer() {
 	http.HandleFunc("/api/search", allowGuest(handleCustomSearch))
 	http.HandleFunc("/api/search/status", allowGuest(handleSearchStatus))
 	http.HandleFunc("/api/search/cancel", allowGuest(handleCancelSearch))
-	http.HandleFunc("/api/history", requireAuth(handleHistory))
+	http.HandleFunc("/api/history", requireAuth(limitWrites(handleHistory)))
 	http.HandleFunc("/api/history/results/", requireAuth(handleHistoryResults))
 	http.HandleFunc("/api/history/clear", requireAuth(handleClearHistory))
-	http.HandleFunc("/api/saved", requireAuth(handleSavedJobs))
+	http.HandleFunc("/api/saved", requireAuth(limitWrites(handleSavedJobs)))
 	http.HandleFunc("/api/saved/ids", requireAuth(handleSavedJobIDs))
 	http.HandleFunc("/api/alerts/config", requireInvited(handleAlertsConfig))
 	http.HandleFunc("/api/alerts/telegram/test", requireInvited(handleTestTelegram))
@@ -130,7 +130,7 @@ func startWebServer() {
 		log.Printf("Web server listening at %s (explicit WEB_OPEN_MODE; all features available without login)", addr)
 	}
 
-	log.Fatal(http.ListenAndServe(addr, nil))
+	log.Fatal(newServer(addr, http.DefaultServeMux).ListenAndServe())
 }
 
 func handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -382,8 +382,8 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 			ID:          generateEntryID(),
 			Timestamp:   time.Now(),
 			Type:        req.Type,
-			Query:       req.Query,
-			Filters:     req.Filters,
+			Query:       shorten(req.Query, maxHistoryText),
+			Filters:     req.Filters.shortened(),
 			ResultCount: req.ResultCount,
 		}
 		if !lockRequestAccount(w, r) {
@@ -537,6 +537,11 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "job_id is required", http.StatusBadRequest)
 			return
 		}
+		if len(req.JobID) > maxSavedID || len(req.URL) > maxSavedURL {
+			jsonError(w, "This job's link is too long to save", http.StatusBadRequest)
+			return
+		}
+		req = req.shortened()
 		req.SavedAt = time.Now()
 		if !lockRequestAccount(w, r) {
 			return
@@ -2031,11 +2036,15 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		document.getElementById('filters-toggle').setAttribute('aria-expanded', open);
 	}
 
+	var filterHistoryTimer = null;
+
 	function userApplyFilters() {
 		applyFilters();
 		if (!viewingSearchResults) {
 			var showing = document.getElementById('stat-showing').textContent;
-			saveFilterHistory(parseInt(showing) || 0);
+			// Wait until typing stops, so history gets the filter and not every letter.
+			clearTimeout(filterHistoryTimer);
+			filterHistoryTimer = setTimeout(function() { saveFilterHistory(parseInt(showing) || 0); }, 1000);
 		}
 	}
 
@@ -2462,7 +2471,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						statusMsg.textContent = data.message || ('Searching for: ' + data.query + '...');
 						if (data.query) input.value = data.query;
 
-						var partials = data.partial_results || [];
+						var partials = data.results || [];
 						if (partials.length > 0) {
 							showSearchResults(partials, data.query);
 							lastPartialCount = partials.length;
@@ -2648,6 +2657,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var statusMsg = document.getElementById('search-status-msg');
 			statusMsg.style.display = 'block';
 			statusMsg.textContent = outcome.title + ': ' + results.length + (results.length === 1 ? ' job' : ' jobs') + ' for "' + data.query + '".' + (data.status === 'success' ? '' : ' ' + (data.source_summary || data.error || outcome.message));
+			if (data.limited) statusMsg.textContent += ' Showing the first ' + data.limited + ' per site; try a more exact title.';
 			if (results.length > 0) {
 				showSearchResults(results, data.query);
 			} else if (!notify) {
@@ -2677,11 +2687,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					if (data.is_searching) {
 						var failed = Object.keys(data.sources || {}).filter(function(name) { return data.sources[name].status !== 'success'; });
 						statusMsg.textContent = data.message + failed.map(function(name) { return ' ' + name + ': ' + data.sources[name].status + '.'; }).join('');
-						var pc = data.partial_count || 0;
+						var partialResults = data.results || [];
+						var pc = partialResults.length;
 						if (pc > 0 && pc !== lastPartialCount) {
 							lastPartialCount = pc;
-							var partialResults = data.partial_results || [];
-							if (partialResults.length > 0) showSearchResults(partialResults, data.query);
+							showSearchResults(partialResults, data.query);
 						}
 						return;
 					}

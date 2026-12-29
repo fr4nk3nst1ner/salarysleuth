@@ -12,6 +12,8 @@ import (
 const (
 	historyRetentionDays = 30
 	maxHistoryEntries    = 500
+	maxHistoryText       = 100
+	maxOverviewEntries   = 50 // Per user in the admin's list.
 	maxStoredResults     = 50 // Searches whose results can be opened again.
 )
 
@@ -24,6 +26,13 @@ type SearchFilters struct {
 	ShowExcluded bool   `json:"show_excluded,omitempty"`
 	SalaryOnly   bool   `json:"salary_only,omitempty"`
 	SearchText   string `json:"search_text,omitempty"`
+}
+
+func (f SearchFilters) shortened() SearchFilters {
+	for _, text := range []*string{&f.Category, &f.Level, &f.Cert, &f.Sort, &f.SearchText} {
+		*text = shorten(*text, maxHistoryText)
+	}
+	return f
 }
 
 type SearchHistoryEntry struct {
@@ -213,7 +222,7 @@ func historyUsersUnsafe() ([]string, error) {
 	return users, nil
 }
 
-// readAllHistory returns history for every user (admin-only). A user whose file
+// readAllHistory returns recent history for every user (admin-only). A user whose file
 // can't be read maps to nil, so one bad file neither hides nor blocks the others.
 func readAllHistory() (map[string][]SearchHistoryEntry, error) {
 	historyMu.RLock()
@@ -229,6 +238,9 @@ func readAllHistory() (map[string][]SearchHistoryEntry, error) {
 			log.Printf("Storage error (search history): %v", err)
 			result[username] = nil
 		} else if len(valid) > 0 {
+			if len(valid) > maxOverviewEntries {
+				valid = append([]SearchHistoryEntry(nil), valid[:maxOverviewEntries]...)
+			}
 			result[username] = valid
 		}
 	}

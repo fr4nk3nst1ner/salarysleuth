@@ -45,7 +45,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     assert.match(toast.title.toLowerCase(), new RegExp(status === 'success' ? 'complete' : status));
     assert.equal(toast.type === 'success', status === 'success');
   }
-  response = { run_id: 'test-run', status: 'running', is_searching: true, partial_count: 1, partial_results: [{ id: 'early' }], sources: { lever: { status: 'failed' }, linkedin: { status: 'success' } }, message: 'Waiting for other sources' };
+  response = { run_id: 'test-run', status: 'running', is_searching: true, results: [{ id: 'early' }], sources: { lever: { status: 'failed' }, linkedin: { status: 'success' } }, message: 'Waiting for other sources' };
   context.pollSearchStatus(); await tick();
   assert.equal(displayed[0].id, 'early');
   assert.equal(healthLoads, 0);

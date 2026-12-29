@@ -91,7 +91,8 @@ func TestPhase2SearchCapacity(t *testing.T) {
 		t.Fatal("rejected start canceled current run")
 	}
 	bob := startTestRun(t, "bob", "bob query")
-	if _, err := searches.start("charlie", "fourth"); err == nil {
+	startTestRun(t, "dave", "dave query")
+	if _, err := searches.start("charlie", "fifth"); err == nil {
 		t.Fatal("global worker limit bypassed")
 	}
 	searches.finish(first.id)
