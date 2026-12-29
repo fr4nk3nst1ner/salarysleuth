@@ -287,8 +287,6 @@ func sendUserTelegramJobAlert(tg TelegramAlertConfig, scanName string, jobs []Jo
 			}
 			if job.SalaryRange != "" && job.SalaryRange != noPay {
 				msg += fmt.Sprintf("   💰 %s\n", escapeMarkdown(job.SalaryRange))
-			} else if job.LevelSalary != "" && job.LevelSalary != "No Data" {
-				msg += fmt.Sprintf("   💰 %s\n", escapeMarkdown(job.LevelSalary))
 			}
 			msg += fmt.Sprintf("   🔗 [Apply](%s)\n\n", job.URL)
 		}

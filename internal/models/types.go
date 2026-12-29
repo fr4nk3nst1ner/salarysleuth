@@ -7,7 +7,6 @@ type SalaryInfo struct {
 	Location    string `json:"location"`
 	URL         string `json:"url"`
 	SalaryRange string `json:"salary_range"`
-	LevelSalary string `json:"level_salary,omitempty"`
 	Source      string `json:"source"`
 	// International is set for jobs that are only outside the United States.
 	International bool `json:"international,omitempty"`

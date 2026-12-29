@@ -107,7 +107,7 @@ func ScrapeAshby(description string, pages int, debug bool, proxyURL string, pro
 	}
 	var boards []ashbyBoard
 	for _, board := range ashbyBoards {
-		if !topPayOnly || utils.IsTopPayingCompany(board.company, debug) {
+		if !topPayOnly || utils.IsTopPayingCompany(board.company) {
 			boards = append(boards, board)
 		}
 	}

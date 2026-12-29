@@ -1050,7 +1050,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.salary-badge { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 		.salary-badge small { font-size: 0.75rem; font-weight: 400; color: var(--text-muted); margin-left: 0.25rem; }
 		.salary-badge.posting { color: var(--salary); }
-		.salary-badge.levels { color: var(--salary); }
 		.levels-link { color: var(--text-secondary); text-underline-offset: 2px; }
 		.levels-link:hover { color: var(--text-primary); }
 
@@ -2074,7 +2073,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 	}
 
 	function extractSalary(job) {
-		var salary = postedPay(job.job) || job.job.level_salary || '';
+		var salary = postedPay(job.job);
 		var match = salary.match(/[$£€]\s?([0-9][0-9,]*(?:\.[0-9]+)?)\s?(k\b)?/i);
 		if (!match) return 0;
 		var amount = parseFloat(match[1].replace(/,/g, '')) * (match[2] ? 1000 : 1);
@@ -2082,7 +2081,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 	}
 
 	function hasSalary(job) {
-		return !!(job.job.level_salary || postedPay(job.job));
+		return !!postedPay(job.job);
 	}
 
 		function postedPay(job) {
@@ -2153,16 +2152,12 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			}
 			var levelsUrl = 'https://www.levels.fyi/companies/' + encodeURIComponent(job.company.toLowerCase().trim().replace(/\s+/g, '-')) + '/salaries/';
 			var levelsLink = '<a href="' + escapeHtml(levelsUrl) + '" target="_blank" rel="noopener" class="levels-link">';
-			if (job.level_salary) {
-				salaryHTML += '<span class="salary-badge levels">' + escapeHtml(job.level_salary) + ' <small>est. by ' + levelsLink + 'Levels.fyi</a></small></span>';
-			} else {
-				salaryHTML += '<span class="salary-badge"><small>' + levelsLink + 'Check Levels.fyi</a></small></span>';
-			}
+			salaryHTML += '<span class="salary-badge"><small>' + levelsLink + 'Check Levels.fyi</a></small></span>';
 			salaryHTML += '</div>';
 
 			var cardClass = 'job-card' + (isExcluded ? ' excluded' : '');
 
-			var salaryStr = posted || job.level_salary || '';
+			var salaryStr = posted;
 			var saveDataAttr = 'data-jobid="' + escapeHtml(job.id) + '" '
 				+ 'data-company="' + escapeHtml(job.company) + '" '
 				+ 'data-title="' + escapeHtml(job.title) + '" '

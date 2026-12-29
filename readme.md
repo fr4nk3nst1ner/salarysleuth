@@ -1,5 +1,5 @@
 # 💰 $alary $leuth 💰
-Program that checks the median salaries of software engineers for companies that have a job posting with a certain keyword in their job description. It searches job boards like LinkedIn for job postings and uses levels.fyi to retrieve salary information for companies.
+Searches LinkedIn and company job boards for a keyword and shows the pay each job posts. The web tracker links each job to its company's page on Levels.fyi.
 
 For the web tracker, accounts, storage, scheduling, backups and upgrading, follow
 the [tracker setup guide](jobtracker/README.md). Pull request checks are described
@@ -35,10 +35,10 @@ salarysleuth [-description job_characteristic] [-city location] [-title title_ke
 * `-json` - Versioned per-source JSON Lines with cumulative jobs and final coverage status.
 * `-remote` - Only show remote positions (includes jobs with "remote", "work from home", or "United States" location)
 * `-internships` - Only show jobs with "intern" or "internship" in the title
-* `-top-pay` - Only show jobs from companies listed in levels.fyi's top paying companies list
-* `-top-paying-companies` - Show the list of top paying companies from levels.fyi
-* `-table` - Show results in table format (only jobs with Levels.fyi data)
-* `-no-levels` - Skip fetching salary data from Levels.fyi
+* `-top-pay` - Only show jobs from a fixed list of top paying companies (March 2025)
+* `-top-paying-companies` - Show the list of top paying companies
+* `-table` - Show results in table format (only jobs with posted pay)
+* `-no-levels` - Does nothing; kept so that older scripts still run
 * `-proxy proxy_url` - Explicit HTTP(S) or SOCKS5 proxy for job-board requests; invalid URLs fail clearly.
 * `-debug` - Enable debug mode with verbose output
 * `-examples` - Display usage examples for the tool
@@ -66,7 +66,7 @@ salarysleuth -description "Metasploit" -city "San Francisco, CA" -source linkedi
 salarysleuth -description "Python" -top-pay
 ```
 
-- Display the list of top paying companies according to levels.fyi:
+- Display the list of top paying companies:
 ```bash
 salarysleuth -top-paying-companies
 ```
@@ -113,8 +113,7 @@ unsupported or combined response encodings produce an error.
 
 Use an absolute proxy URL, for example `-proxy http://127.0.0.1:8080`.
 HTTP, HTTPS, SOCKS5 and SOCKS5h proxies are accepted; keep proxy credentials out of
-shared command history. The flag routes job-board requests; salary lookups use
-their own standard HTTP client. `-no-levels` disables those lookups.
+shared command history. The flag routes job-board requests.
 An intercepting proxy needs its intended CA installed in the OS/container trust
 store. Go 1.27 supports an explicit PEM trust bundle via `SSL_CERT_FILE`,
 including on macOS; see [Go's trust-store documentation](https://pkg.go.dev/crypto/x509#SystemCertPool)
@@ -165,7 +164,7 @@ and the [pinned scanner's exit definitions](https://go.googlesource.com/vuln/+/r
 - [x] Return job titles in search results
 - [x] Create flag to return only remote jobs
 - [x] Add `-internships` flag to return only internships
-- [x] Add `-top-paying-companies` flag to show top paying companies from levels.fyi
+- [x] Add `-top-paying-companies` flag to show top paying companies
 - [x] Add `-table` flag to display results in table format
 - [x] Support multiple job sources (LinkedIn, Greenhouse, Lever, Ashby, Monster, Indeed)
 - [x] Add `-examples` flag to display usage examples
