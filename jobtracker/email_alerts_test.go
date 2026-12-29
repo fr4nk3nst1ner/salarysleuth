@@ -273,7 +273,7 @@ func TestFiltersAgree(t *testing.T) {
 		{Category: "penetration_testing"}, {Category: "none"}, {Level: "senior"}, {Level: "junior"}, {Certification: "oscp"}, {Source: "lever"},
 		{MinPay: 180000}, {MinPay: 200000}, {HasPay: true}, {Remote: true}, {Hide: "senior, ,Red team"}, {Hide: " , "},
 		{Place: "Texas"}, {Place: "tx"}, {Place: "Austin,  TX"}, {Place: "Austin, OR"}, {Place: "Washington"}, {Place: "Washington, DC", Excluded: true},
-		{Place: "new york"}, {Place: "a,b,c"}, {Place: ", TX"}, {Place: "york"}, {Place: "Tokyo", International: true}}
+		{Place: "new york"}, {Place: "D.C.", Excluded: true}, {Place: "Washington DC", Excluded: true}, {Place: "Washington, D.C.", Excluded: true}, {Place: "a,b,c"}, {Place: ", TX"}, {Place: "york"}, {Place: "Tokyo", International: true}}
 	var matches [][]bool
 	for _, filter := range filters {
 		row := []bool{}
@@ -287,5 +287,65 @@ func TestFiltersAgree(t *testing.T) {
 	command.Stdin = strings.NewReader(string(input))
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, output)
+	}
+}
+
+func TestFailedEmailsBackOff(t *testing.T) {
+	sent := emailFixture(t)
+	day := time.Now().Add(-20 * 24 * time.Hour)
+	saveJobs(t, Job{ID: "old", Title: "Old", Company: "Acme", Source: "lever", FirstSeen: day.Add(-time.Hour)})
+	member := signedIn("public", "192.0.2.1")
+	emailCall(member, "POST", `{"filter":{}}`)
+	confirmAddress(t, member, "me@example.com", sent)
+	saveJobs(t, Job{ID: "new", Title: "New", Company: "Acme", Source: "lever", FirstSeen: day})
+	tries := 0
+	emailSender = func(context.Context, emailMessage) error { tries++; return errRecipientRefused }
+	for hour := 1; hour < 24*10; hour++ {
+		sendEmailAlerts(day.Add(time.Duration(hour) * time.Hour))
+	}
+	saved, _ := readEmailAlertsUnsafe("public")
+	if tries != maxEmailRefusals || saved.Address != "" || len(saved.Alerts) != 1 {
+		t.Errorf("%d tries, %+v", tries, saved)
+	}
+	if used := len(publicUsage.counts[allEmails].times); used != 1 { // The code.
+		t.Errorf("failed emails used %d of the daily limit", used)
+	}
+}
+
+func TestEmailAddressesSharingAnInboxShareALimit(t *testing.T) {
+	sent := emailFixture(t)
+	for i, address := range []string{"some.one@gmail.com", "someone+1@gmail.com", "SomeOne@googlemail.com", "someone+2@gmail.com"} {
+		code, _ := emailCall(signedIn("public", "192.0.2.1"), "POST", `{"address":"`+address+`"}`)
+		if want := map[bool]int{true: 200, false: 429}[i < 3]; code != want {
+			t.Errorf("%s: %d", address, code)
+		}
+	}
+	if len(*sent) != 3 {
+		t.Error(len(*sent))
+	}
+}
+
+func TestStopLinkSurvivesConfirmingAgain(t *testing.T) {
+	sent := emailFixture(t)
+	member := signedIn("public", "192.0.2.1")
+	confirmAddress(t, member, "me@example.com", sent)
+	first, _ := readEmailAlertsUnsafe("public")
+	confirmAddress(t, member, "me@example.com", sent)
+	same, _ := readEmailAlertsUnsafe("public")
+	confirmAddress(t, member, "other@example.com", sent)
+	other, _ := readEmailAlertsUnsafe("public")
+	if first.StopToken == "" || same.StopToken != first.StopToken || other.StopToken == first.StopToken {
+		t.Error("stop links")
+	}
+}
+
+func TestBoardCopyKeepsTheRolesAge(t *testing.T) {
+	now := time.Now()
+	listing := func(source string, days int) TaggedJob {
+		return TaggedJob{Job: Job{ID: source, Company: "Acme", Title: "Red Team Lead", Source: source, FirstSeen: now.AddDate(0, 0, -days), LastSeen: now}}
+	}
+	kept := dropRepeats([]TaggedJob{listing("linkedin", 2), listing("greenhouse", 1)})
+	if len(kept) != 1 || kept[0].Job.Source != "greenhouse" || !kept[0].Job.FirstSeen.Equal(now.AddDate(0, 0, -2)) {
+		t.Errorf("%+v", kept)
 	}
 }

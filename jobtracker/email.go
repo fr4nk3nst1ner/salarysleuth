@@ -26,6 +26,9 @@ type emailMessage struct {
 	to, subject, text, html, unsubscribe string
 }
 
+// errRecipientRefused means the address itself is refused for good.
+var errRecipientRefused = errors.New("recipient refused")
+
 // emailSender is replaced in tests.
 var emailSender = sendEmail
 
@@ -152,7 +155,11 @@ func sendEmail(ctx context.Context, message emailMessage) error {
 		return fmt.Errorf("sender refused: %w", err)
 	}
 	if err := client.Rcpt(message.to); err != nil {
-		return errors.New("recipient refused")
+		var reply *textproto.Error // Its text can hold the address, so leave it out.
+		if errors.As(err, &reply) && reply.Code >= 500 {
+			return errRecipientRefused
+		}
+		return errors.New("recipient not accepted for now")
 	}
 	body, err := client.Data()
 	if err != nil {

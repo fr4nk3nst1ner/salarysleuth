@@ -2207,7 +2207,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		// "Texas" and "TX" mean the state. Anything else is looked for in the location.
 		function inPlace(taggedJob, place) {
-			var text = place.trim().toLowerCase().replace(/\s+/g, ' ');
+			var text = place.trim().toLowerCase().replace(/\s+/g, ' ').replace(/d\.c\./g, 'dc');
+			if (/^washington,? dc$/.test(text)) text = 'dc';
 			if (!text) return true;
 			var states = taggedJob.tags.states || [];
 			var stateOf = function(name) {
@@ -2241,18 +2242,40 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		// Newest job this browser had seen before this visit; 0 on a first visit.
-		var seenBefore = startVisit(allJobs, Date.now());
+		var seenBefore = startVisit(allJobs, Date.now(), reloadedItself());
 
-		function startVisit(jobs, now) {
+		// The page reloads itself every few minutes; that isn't someone visiting.
+		function reloadedItself() {
+			try {
+				var itself = sessionStorage.getItem('reloading') === '1';
+				sessionStorage.removeItem('reloading');
+				return itself;
+			} catch (err) { return false; }
+		}
+
+		function startVisit(jobs, now, automatic) {
 			try {
 				var visit = JSON.parse(localStorage.getItem('visit') || 'null') || {};
-				// Reloading within half an hour is still the same visit.
+				if (automatic) return visit.since || 0;
+				// Coming back within half an hour is still the same visit.
 				var since = now - (visit.at || 0) > 30 * 60000 ? visit.latest || 0 : visit.since || 0;
 				var latest = jobs.reduce(function(max, j) { return Math.max(max, new Date(j.job.first_seen).getTime() || 0); }, visit.latest || 0);
 				localStorage.setItem('visit', JSON.stringify({ at: now, since: since, latest: latest }));
 				return since;
 			} catch (err) { return 0; }
 		}
+
+		// Someone returning to a tab left open starts a new visit too.
+		var lastActive = Date.now();
+		function noteActivity() {
+			if (Date.now() - lastActive < 60000) return;
+			lastActive = Date.now();
+			var since = startVisit(allJobs, lastActive);
+			if (since === seenBefore) return;
+			seenBefore = since;
+			if (!viewingSearchResults && !resultsCleared) applyFilters();
+		}
+		['pointermove', 'keydown', 'touchstart'].forEach(function(name) { document.addEventListener(name, noteActivity, { passive: true }); });
 
 		function isNewGroup(group) {
 			return seenBefore > 0 && group.firstSeen > seenBefore;
@@ -3185,7 +3208,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				return '<button class="preset' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-action="saved-stage" data-id="' + stage + '">' +
 					(stage === 'all' ? 'All ' + savedJobs.length : stageNames[stage] + ' ' + counts[stage]) + '</button>';
 			}).join('');
+			var typing = document.activeElement, draft = typing && typing.dataset && typing.dataset.field === 'note' ? { id: typing.dataset.id, text: typing.value, at: typing.selectionStart } : null;
 			renderSavedJobsList(savedStage === 'all' ? savedJobs : savedJobs.filter(function(job) { return (job.stage || '') === savedStage; }));
+			// Redrawing must not drop a note someone is still typing.
+			var note = draft && Array.from(document.querySelectorAll('#saved-jobs-list [data-field=note]')).find(function(field) { return field.dataset.id === draft.id; });
+			if (note) { note.value = draft.text; note.focus({ preventScroll: true }); note.setSelectionRange(draft.at, draft.at); }
 		}
 
 		function updateSavedJob(field) {
@@ -3193,7 +3220,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var change = { job_id: jobId };
 			change[field.dataset.field] = field.value;
 			// Keep the text now, so changing a stage right after typing doesn't redraw the old note.
-			savedJobs.forEach(function(job) { if (job.job_id === jobId) job[field.dataset.field] = field.value; });
+			var saved = savedJobs.find(function(job) { return job.job_id === jobId; }) || {};
+			var before = saved[field.dataset.field];
+			saved[field.dataset.field] = field.value;
 			fetch('/api/saved', {
 				method: 'PATCH',
 				credentials: 'same-origin',
@@ -3209,11 +3238,18 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			})
 			.catch(function(err) {
 				alertFailed('Change not saved', err);
+				saved[field.dataset.field] = before; // Leaving the note again tries again.
 				if (field.dataset.field === 'stage') loadSavedJobsList(); // Show the stage it still has.
 			});
 		}
 		document.addEventListener('change', function(event) {
-			if (event.target.dataset && event.target.dataset.field) updateSavedJob(event.target);
+			if (event.target.dataset && event.target.dataset.field === 'stage') updateSavedJob(event.target);
+		});
+		document.addEventListener('focusout', function(event) {
+			var data = event.target.dataset || {};
+			if (data.field !== 'note') return;
+			var job = savedJobs.find(function(j) { return j.job_id === data.id; });
+			if (job && event.target.value !== (job.note || '')) updateSavedJob(event.target);
 		});
 
 		function renderSavedJobsList(jobs) {
@@ -3947,6 +3983,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			// Not while a panel is open: a note or a form could be half written.
 			var busy = document.querySelector('.history-panel:not(.hidden), .admin-panel:not(.hidden)');
 			if (!searchPollingInterval && !viewingSearchResults && !busy) {
+				try { sessionStorage.setItem('reloading', '1'); } catch (err) {}
 				location.reload();
 			}
 		}, 5 * 60 * 1000);

@@ -25,7 +25,8 @@ const (
 	emailCodeLifetime = 30 * time.Minute
 	emailCodeTries    = 5
 	emailAlertGap     = 20 * time.Hour   // At most one email a day.
-	emailRetryAfter   = time.Hour        // After the mail service refused one.
+	emailRetryAfter   = time.Hour        // After a failed send; doubles each time, up to a day.
+	maxEmailRefusals  = 5                // Then the address must be confirmed again.
 	emailSettleTime   = 30 * time.Minute // Posted pay is read after a scan saves its jobs.
 	emailDailyLimit   = 200              // For the whole site.
 	allEmails         = "all:email"
@@ -50,6 +51,8 @@ type UserEmailAlerts struct {
 	Alerts           []EmailAlert `json:"alerts"`
 	SeenThrough      time.Time    `json:"seen_through"` // First-seen time of the newest job handled.
 	NextAt           time.Time    `json:"next_at"`      // No email before this.
+	Failures         int          `json:"failures,omitempty"`
+	Refusals         int          `json:"refusals,omitempty"` // In a row, of this address.
 }
 
 // Lock order: userStoreMu, then emailAlertsMu. Never hold either while sending.
@@ -236,6 +239,16 @@ func newestFirstSeen(jobs []Job) (newest time.Time) {
 	return newest
 }
 
+// mailbox is the same for the spellings of an address that share one inbox.
+func mailbox(address string) string {
+	name, domain, _ := strings.Cut(strings.ToLower(address), "@")
+	name, _, _ = strings.Cut(name, "+")
+	if domain == "gmail.com" || domain == "googlemail.com" {
+		name, domain = strings.ReplaceAll(name, ".", ""), "gmail.com"
+	}
+	return name + "@" + domain
+}
+
 // sendEmailCode mails a code to an address, which gets nothing else until its
 // owner enters it. The limits stop this from bothering strangers.
 func sendEmailCode(w http.ResponseWriter, r *http.Request, username, text string) {
@@ -244,12 +257,12 @@ func sendEmailCode(w http.ResponseWriter, r *http.Request, username, text string
 		jsonError(w, "Enter an email address, such as you@example.com", http.StatusBadRequest)
 		return
 	}
-	undo, wait, blocked := publicUsage.take(time.Now(), []usageRule{
+	undo, wait, blocked := publicUsage.take(time.Now(), append(addressRules("email-code-from", clientAddress(r), 8, 24*time.Hour), []usageRule{
 		{"email-code:" + username, 5, 24 * time.Hour},
-		{"email-code-to:" + strings.ToLower(address), 3, 24 * time.Hour},
+		{"email-code-to:" + mailbox(address), 3, 24 * time.Hour},
 		{"all:email-code", 60, 24 * time.Hour},
 		{allEmails, emailDailyLimit, 24 * time.Hour},
-	})
+	}...))
 	if wait > 0 {
 		log.Printf("Email code not sent: limit %s", strings.SplitN(blocked, ":", 2)[0])
 		jsonError(w, fmt.Sprintf("Too many codes sent. Try again in %s.", waitText(wait)), http.StatusTooManyRequests)
@@ -296,8 +309,11 @@ func confirmEmailCode(username, code string) (UserEmailAlerts, error) {
 			saved.CodeTries++
 			refused = "That isn't the code in the email. Check it and try again."
 		default:
+			if saved.StopToken == "" || saved.Address != saved.Pending {
+				saved.StopToken = stopToken // Otherwise links in earlier emails keep working.
+			}
 			saved.Address, saved.Pending, saved.Code, saved.CodeTries = saved.Pending, "", "", 0
-			saved.StopToken = stopToken
+			saved.Failures, saved.Refusals = 0, 0
 		}
 		return nil
 	})
@@ -393,7 +409,7 @@ func sendEmailAlerts(now time.Time) {
 		log.Printf("Email alerts not sent: %v", err)
 		return
 	}
-	var jobs []TaggedJob // Tagged only when someone is due.
+	var jobs []TaggedJob
 	for _, entry := range entries {
 		username, isJSON := strings.CutSuffix(entry.Name(), ".json")
 		if !isJSON || !isValidUsername(username) {
@@ -437,19 +453,32 @@ func sendUserEmailAlert(username string, jobs []TaggedJob, newest, now time.Time
 		return err
 	}
 	stop := siteURL() + "/email/stop?" + url.Values{"u": {username}, "t": {saved.StopToken}}.Encode()
-	_, wait, _ := publicUsage.take(now, []usageRule{{allEmails, emailDailyLimit, 24 * time.Hour}})
+	undo, wait, _ := publicUsage.take(now, []usageRule{{allEmails, emailDailyLimit, 24 * time.Hour}})
 	if wait > 0 {
 		err = errors.New("the site's daily email limit is reached")
 	} else {
-		err = emailSender(context.Background(), alertEmail(saved.Address, stop, found))
+		if err = emailSender(context.Background(), alertEmail(saved.Address, stop, found)); err != nil {
+			undo() // Failed tries must not use up everyone's emails.
+		}
 	}
 	if err == nil {
+		if before.Failures > 0 {
+			changeEmailAlerts(username, func(current *UserEmailAlerts) error { current.Failures, current.Refusals = 0, 0; return nil })
+		}
 		log.Printf("Sent email alert to %s", username)
 		return nil
 	}
 	if _, undoErr := changeEmailAlerts(username, func(current *UserEmailAlerts) error {
 		if current.SeenThrough.Equal(newest) {
-			current.SeenThrough, current.NextAt = before.SeenThrough, now.Add(emailRetryAfter)
+			pause := emailRetryAfter << min(before.Failures, 5)
+			current.SeenThrough, current.NextAt = before.SeenThrough, now.Add(min(pause, 24*time.Hour))
+			current.Failures = before.Failures + 1
+			if current.Refusals = 0; errors.Is(err, errRecipientRefused) {
+				current.Refusals = before.Refusals + 1
+			}
+			if current.Refusals >= maxEmailRefusals {
+				current.Address = ""
+			}
 		}
 		return nil
 	}); undoErr != nil {

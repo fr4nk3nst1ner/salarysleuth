@@ -80,9 +80,12 @@ func stateNamed(name string) string {
 // inPlace mirrors the page: "Texas" and "TX" mean the state, and anything else
 // is looked for in the location.
 func inPlace(job TaggedJob, place string) bool {
-	text := strings.ToLower(strings.Join(strings.Fields(place), " "))
+	text := strings.ReplaceAll(strings.ToLower(strings.Join(strings.Fields(place), " ")), "d.c.", "dc")
 	if text == "" {
 		return true
+	}
+	if text == "washington dc" || text == "washington, dc" {
+		text = "dc"
 	}
 	if state := stateNamed(text); state != "" {
 		return contains(job.Tags.States, state)

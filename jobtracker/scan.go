@@ -220,14 +220,21 @@ func dropRepeats(jobs []TaggedJob) []TaggedJob {
 		return strings.ToLower(strings.Join(strings.Fields(job.Company+"|"+job.Title), " "))
 	}
 	boards := make(map[string]bool)
+	firstSeen := make(map[string]time.Time) // Of the LinkedIn copies, so a role isn't new again.
 	for _, job := range jobs {
 		if job.Job.Source != "linkedin" && !job.Job.International && job.Job.Company != "" && time.Since(job.Job.LastSeen) < 3*24*time.Hour {
 			boards[name(job.Job)] = true
+		}
+		if key := name(job.Job); job.Job.Source == "linkedin" && (firstSeen[key].IsZero() || job.Job.FirstSeen.Before(firstSeen[key])) {
+			firstSeen[key] = job.Job.FirstSeen
 		}
 	}
 	kept := make([]TaggedJob, 0, len(jobs))
 	for _, job := range jobs {
 		if job.Job.Source != "linkedin" || !boards[name(job.Job)] {
+			if first := firstSeen[name(job.Job)]; !first.IsZero() && !job.Job.International && first.Before(job.Job.FirstSeen) && job.Job.Source != "linkedin" {
+				job.Job.FirstSeen = first
+			}
 			kept = append(kept, job)
 		}
 	}
