@@ -28,6 +28,8 @@ const (
 	Client   = oteltrace.SpanKindClient
 
 	sendLimit = 3 * time.Second
+	// A search waits for its scrapers to exit, so a stuck collector must not hold them.
+	flushLimit = time.Second
 )
 
 var (
@@ -127,7 +129,7 @@ func (s *Span) End(problem string) {
 // Flush sends finished spans. Call it before the program exits.
 func Flush() {
 	if provider := current(); provider != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), sendLimit)
+		ctx, cancel := context.WithTimeout(context.Background(), flushLimit)
 		defer cancel()
 		provider.ForceFlush(ctx)
 	}

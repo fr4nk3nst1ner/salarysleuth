@@ -1,7 +1,9 @@
 package scraper
 
 import (
+	"fmt"
 	"net/http"
+	"os"
 
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/client"
 )
@@ -10,7 +12,11 @@ import (
 // Company boards don't limit requests, and a proxy only slows them down.
 func linkedInClient(proxyURL string) (*http.Client, error) {
 	if client.Rotates(proxyURL) {
-		return client.CreateRotatingHTTPClient()
+		rotating, err := client.CreateRotatingHTTPClient()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Proxy rotation:", err) // The tracker logs this line.
+		}
+		return rotating, err
 	}
 	return tracedClient(proxyURL)
 }

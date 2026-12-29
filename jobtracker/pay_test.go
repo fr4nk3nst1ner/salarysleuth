@@ -14,10 +14,11 @@ import (
 
 func fakePay(t *testing.T, read func(links []string, found func(link, pay string)) error) {
 	t.Helper()
-	oldPages, oldKnown := payFromPages, knownPay
+	oldPages, oldKnown, oldTried := payFromPages, knownPay, payTried
 	knownPay = &payMemory{pay: map[string]string{}}
+	payTried = make(map[string]time.Time)
 	payFromPages = func(_ context.Context, links []string, found func(link, pay string)) error { return read(links, found) }
-	t.Cleanup(func() { payFromPages, knownPay = oldPages, oldKnown })
+	t.Cleanup(func() { payFromPages, knownPay, payTried = oldPages, oldKnown, oldTried })
 }
 
 func TestRefreshAddsPostedPayOnce(t *testing.T) {
@@ -290,5 +291,41 @@ func TestOldNotAvailableJobsStillNeedPay(t *testing.T) {
 	setPostedPay(jobs, map[string]string{"old": ""})
 	if needsPay(jobs[0]) || jobs[0].SalaryRange != "" {
 		t.Fatalf("%+v", jobs[0])
+	}
+}
+
+func TestUnreadablePagesDoNotBlockTheRest(t *testing.T) {
+	publicFixture(t)
+	asked := make(map[string]int)
+	fakePay(t, func(links []string, found func(link, pay string)) error {
+		for _, link := range links {
+			if asked[link]++; !strings.HasPrefix(link, "bad") {
+				found(link, "$100,000")
+			}
+		}
+		return nil
+	})
+	now := time.Now()
+	var jobs []Job
+	for i := 0; i < payTurnPages+5; i++ { // The unreadable ones come first.
+		for kind, age := range map[string]time.Duration{"bad": time.Hour, "good": 2 * time.Hour} {
+			id := fmt.Sprint(kind, i)
+			jobs = append(jobs, Job{ID: id, URL: id, Source: "linkedin", FirstSeen: now.Add(-age), LastSeen: now})
+		}
+	}
+	if err := saveJobStore(JobStore{Jobs: jobs}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6; i++ {
+		readSomePay()
+	}
+	store, _ := readJobStore()
+	if left := len(payOrder(store.Jobs)); left != payTurnPages+5 || asked["bad0"] != 1 || asked["good0"] != 1 {
+		t.Fatalf("%d left, asked %v", left, asked)
+	}
+	payTried["bad0"] = now.Add(-unreadPayRest)
+	readSomePay()
+	if asked["bad0"] != 2 || asked["bad1"] != 1 {
+		t.Fatalf("a rested page was not tried again: %v", asked)
 	}
 }

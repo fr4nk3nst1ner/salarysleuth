@@ -23,6 +23,8 @@ const (
 	refreshPayBudget = 5 * time.Minute // The web server reads the rest over time.
 	payEvery         = 4 * time.Minute
 	maxKnownPay      = 5000
+	backgroundBudget = 45 * time.Second // A visitor's search may be waiting.
+	unreadPayRest    = time.Hour        // Before asking for an unread page again.
 )
 
 // LinkedIn posts most pay only on each job's own page, one slow request each.
@@ -238,22 +240,36 @@ func readPayInBackground(every time.Duration) {
 	}
 }
 
+// payTried notes when the background reader last asked for each page, so that
+// pages it can't read don't keep it from the rest. Only that reader uses it.
+var payTried = make(map[string]time.Time)
+
 func readSomePay() {
 	store, err := readJobStore()
 	if err != nil {
 		return // The page already reports damaged jobs.
 	}
-	waiting := payOrder(store.Jobs)
-	if len(waiting) > payTurnPages {
-		waiting = waiting[:payTurnPages]
+	for link, tried := range payTried {
+		if time.Since(tried) >= unreadPayRest {
+			delete(payTried, link)
+		}
+	}
+	var waiting []Job
+	for _, job := range payOrder(store.Jobs) {
+		if _, tried := payTried[job.URL]; !tried && len(waiting) < payTurnPages {
+			waiting = append(waiting, job)
+		}
 	}
 	if len(waiting) == 0 {
 		return
 	}
 	ctx, span := trace.Start(context.Background(), trace.Internal, "background salary reading")
 	defer span.End("")
+	for _, job := range waiting {
+		payTried[job.URL] = time.Now()
+	}
 	read := make(map[string]string)
-	findPostedPay(ctx, waiting, 2*time.Minute, func() bool { return true }, func(link, pay string) { read[link] = pay })
+	findPostedPay(ctx, waiting, backgroundBudget, func() bool { return true }, func(link, pay string) { read[link] = pay })
 	if len(read) == 0 {
 		return
 	}

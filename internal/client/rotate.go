@@ -20,12 +20,15 @@ const (
 	rotateTries     = 4 // Addresses tried for one request that is refused.
 	refusedRest     = 2 * time.Minute
 	unreachableRest = 10 * time.Minute
-	rotateDialLimit = 5 * time.Second
+	brokenRest      = time.Minute // It connected, but the request failed.
 	directDelay     = time.Second // The server's own address needs a slower pace.
 )
 
 var (
 	errNoProxy = errors.New("no proxy address is available")
+	// Together these leave a request time to go direct when addresses hang.
+	rotateDialLimit = 3 * time.Second
+	rotateDialTotal = 9 * time.Second
 	// Replaced in tests.
 	lookupIPv4 = func(ctx context.Context, host string) ([]net.IP, error) {
 		return net.DefaultResolver.LookupIP(ctx, "ip4", host)
@@ -100,19 +103,36 @@ func (r *rotator) RoundTrip(req *http.Request) (*http.Response, error) {
 			return r.goDirect(req)
 		}
 		if err != nil {
-			return nil, err
+			if used.addr == "" || req.Context().Err() != nil {
+				return nil, err
+			}
+			if more := r.rest(used.addr, brokenRest); tries <= 0 || !more {
+				return nil, err
+			}
+			continue
 		}
 		if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != 999 {
 			return resp, nil
 		}
-		r.mu.Lock()
-		r.rested[used.addr] = time.Now().Add(refusedRest)
-		r.mu.Unlock()
-		if tries <= 0 {
-			return resp, nil
+		if more := r.rest(used.addr, refusedRest); tries <= 0 || !more {
+			return resp, nil // Asking again from a refused address prolongs the refusal.
 		}
 		resp.Body.Close()
 	}
+}
+
+// rest sets an address aside and reports whether another is ready.
+func (r *rotator) rest(addr string, long time.Duration) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	r.rested[addr] = now.Add(long)
+	for _, other := range r.addrs {
+		if !r.rested[other].After(now) {
+			return true
+		}
+	}
+	return false
 }
 
 // goDirect keeps jobs coming while the proxy service is down.
@@ -146,7 +166,11 @@ func (r *rotator) dial(ctx context.Context, _, target string) (net.Conn, error) 
 		return nil, fmt.Errorf("no IPv4 address for %s", host)
 	}
 	site := net.JoinHostPort(sites[0].String(), port)
+	started := time.Now()
 	for {
+		if time.Since(started) >= rotateDialTotal {
+			return nil, errNoProxy
+		}
 		addr := r.pick(ctx)
 		if addr == "" {
 			return nil, errNoProxy
