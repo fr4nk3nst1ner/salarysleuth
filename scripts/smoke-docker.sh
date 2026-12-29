@@ -28,7 +28,7 @@ trap finish EXIT
 fail() { echo "FAILED: $*" >&2; exit 1; }
 api() { curl -fsS -b "$work/cookies" -c "$work/cookies" -H 'Content-Type: application/json' "$@"; }
 sign_in() { api -d "{\"username\":\"smoke\",\"password\":\"$password\"}" "$url/api/auth/login" >/dev/null; }
-saved() { api "$url/api/saved"; }
+saved() { api "$url/api/saved" | grep -o '"job_id":"[^"]*"' | cut -d'"' -f4; } # One ID a line.
 
 printf 'WEB_USERNAME=smoke\nWEB_PASSWORD=%s\n' "$password" > .env
 chmod 600 .env
@@ -68,7 +68,7 @@ docker compose stop web
 tool restore "/backups/$file"
 docker compose up -d --wait --wait-timeout 90 web
 sign_in
-[[ "$(saved)" == '["smoke-kept"]' ]] || fail "restore did not bring back the backup: $(saved)"
+[[ "$(saved)" == smoke-kept ]] || fail "restore did not bring back the backup: $(saved)"
 echo "ok: backup and restore work in Docker"
 
 for _ in $(seq 10); do curl -s -o /dev/null -d '{"username":"smoke","password":"wrong"}' "$url/api/auth/login"; done
