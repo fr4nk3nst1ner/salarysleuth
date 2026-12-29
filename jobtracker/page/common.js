@@ -14,7 +14,7 @@ function safeJobURL(value) {
 
 function jobLinkAttributes(value) {
 	var url = safeJobURL(value);
-	return url ? 'href="' + escapeHtml(url) + '"' : 'aria-disabled="true" tabindex="-1"';
+	return url ? 'data-job-link href="' + escapeHtml(url) + '"' : 'aria-disabled="true" tabindex="-1"';
 }
 
 function handleDashboardAction(event) {
@@ -43,3 +43,25 @@ function handleDashboardAction(event) {
 	event.preventDefault();
 }
 document.addEventListener('click', handleDashboardAction);
+
+// Adds one to a daily total. Nothing about the visitor is kept.
+function countUse(what, from) {
+	try {
+		fetch('/api/count', {
+			method: 'POST', credentials: 'same-origin', keepalive: true,
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ what: what, from: from || '' })
+		}).catch(function() {});
+	} catch (err) {}
+}
+
+// The site a visitor came from, without its page.
+function cameFrom() {
+	try { return new URL(document.referrer).hostname; } catch (err) { return ''; }
+}
+
+function countJobLink(event) {
+	if (event.button < 2 && event.target.closest('a[data-job-link]')) countUse('opened');
+}
+document.addEventListener('click', countJobLink);
+document.addEventListener('auxclick', countJobLink);

@@ -434,6 +434,7 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go executeCustomSearch(run)
+	countUse(r, user, countSearches, "")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "run_id": run.id, "cached": cached != nil, "message": "Search started for: " + run.query})
 }

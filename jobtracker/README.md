@@ -94,6 +94,14 @@ than closed. A job that is still posted but no longer fits a list is "dropped".
 After adding boards or loosening rules, "opened" jobs can be old: check their
 posting date. The record can't be rebuilt, so a restore keeps the newer one.
 
+### How much the site is used
+
+Admin shows daily totals of visits, searches, lists and jobs opened, jobs saved
+and sign-ups, and which search engines visits came from. Only the totals are
+kept, for two years in `usage.json`: no addresses, cookies, search words or
+names, and any other site is just "other". Admins and known bots aren't counted.
+A restore keeps the totals counted since the backup.
+
 ### Ready-made lists
 
 Software engineering jobs in the United States have a list of their own, which

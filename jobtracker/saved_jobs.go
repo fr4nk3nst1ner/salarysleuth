@@ -244,6 +244,7 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 				"message":       "Job was already saved",
 			})
 		} else {
+			countUse(r, requestUser(r), countSaved, "")
 			json.NewEncoder(w).Encode(map[string]interface{}{
 				"success": true,
 				"message": "Job saved",

@@ -5,7 +5,9 @@ const { source, shipped } = require('./page.cjs');
 const elements = {};
 const field = (type, value = '') => ({ type, value, checked: false, style: {}, classList: { add() {} }, tagName: type === 'select' ? 'SELECT' : 'INPUT', selectedIndex: 0 });
 const store = new Map();
+const counted = [];
 const context = {
+  countUse: (what, from) => counted.push([what, from]), cameFrom: () => 'www.google.com', lastActive: undefined,
   document: { getElementById: id => elements[id] ||= field('text') },
   localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
   location: { hash: '', pathname: '/', search: '' },
@@ -65,6 +67,7 @@ const later = [job('1', 'T', ''), job('2', 'U', '', { first_seen: new Date(seen 
 assert.equal(context.startVisit(later, now + 60000), 0, 'a reload is the same visit');
 assert.equal(context.startVisit(later, now + 2 * day, true), 0, 'a page reloading itself is not a visit');
 assert.equal(context.startVisit(later, now + 2 * day), seen + 6 * day, 'jobs already loaded are not new');
+same(counted, [['visits', 'www.google.com'], ['visits', 'www.google.com']], 'each visit is counted once');
 context.seenBefore = seen + 6 * day;
 const newest = later.concat(job('3', 'V', '', { first_seen: new Date(seen + 7 * day).toISOString() }));
 same(context.groupJobs(newest).map(context.isNewGroup), [false, false, true]);

@@ -153,6 +153,8 @@ func checkData(files map[string][]byte) error {
 			err = decodeStore(data, "jobs", &JobStore{})
 		case name == "pay_history.json":
 			err = decodeStore(data, "days", &payHistory{})
+		case name == "usage.json":
+			err = decodeStore(data, "days", &usageTotals{})
 		case !strings.HasSuffix(base, ".json"):
 		case folder == "saved_jobs/":
 			err = decodeStore(data, "jobs", &UserSavedJobs{})
@@ -415,7 +417,7 @@ func restoreBackup(file string, now time.Time) (string, map[string][]byte, error
 		}
 	}
 
-	if err := keepJobEvents(root, staging); err != nil {
+	if err := errors.Join(keepJobEvents(root, staging), keepUsage(root, staging)); err != nil {
 		return "", nil, fmt.Errorf("nothing was changed: %w", err)
 	}
 
