@@ -29,6 +29,8 @@ type paySummary struct {
 type payDay struct {
 	Date string                `json:"date"`
 	Pay  map[string]paySummary `json:"pay"` // "all", "level:senior", "state:TX", "category:appsec level:senior", ...
+	// The same for each ready-made list, without the security specialties.
+	Lists map[string]map[string]paySummary `json:"lists,omitempty"`
 }
 
 type payHistory struct {
@@ -153,6 +155,22 @@ func recordPay(now time.Time) error {
 		}
 	}
 	today := payDay{Date: date, Pay: payToday(shown)}
+	for _, list := range readyLists {
+		ready, _, err := list.read()
+		if err != nil || ready.LastUpdated.In(now.Location()).Format(time.DateOnly) != date {
+			continue
+		}
+		pay := payToday(dropRepeats(TagJobs(ready.Jobs, cfg)))
+		for key := range pay {
+			if strings.HasPrefix(key, "category:") {
+				delete(pay, key)
+			}
+		}
+		if today.Lists == nil {
+			today.Lists = make(map[string]map[string]paySummary)
+		}
+		today.Lists[list.ID] = pay
+	}
 	if len(today.Pay) == 0 {
 		return nil
 	}

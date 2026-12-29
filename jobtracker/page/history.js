@@ -253,6 +253,8 @@ function loadHistoryResults(entryId, query) {
 			var statusMsg = document.getElementById('search-status-msg');
 			statusMsg.style.display = 'block';
 			statusMsg.textContent = 'Showing ' + results.length + ' saved results for "' + query + '" (from history)';
+			readyList = '';
+			listRequest++;
 			showSearchResults(results, query);
 			showToast('success', 'Loaded', 'Showing ' + results.length + ' results for "' + query + '"');
 		})

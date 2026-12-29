@@ -204,7 +204,10 @@ func savePostedPay(ctx context.Context, read map[string]string) (latest JobStore
 			return err
 		}
 		setPostedPay(latest.Jobs, read)
-		return saveJobStore(latest)
+		if err := saveJobStore(latest); err != nil {
+			return err
+		}
+		return saveReadyListPay(read)
 	})
 	return latest, err
 }
@@ -255,7 +258,13 @@ func readSomePay() {
 		}
 	}
 	var waiting []Job
-	for _, job := range payOrder(store.Jobs) {
+	queue := payOrder(store.Jobs)
+	for _, list := range readyLists { // After the main list.
+		if ready, _, err := list.read(); err == nil {
+			queue = append(queue, payOrder(ready.Jobs)...)
+		}
+	}
+	for _, job := range queue {
 		if _, tried := payTried[job.URL]; !tried && len(waiting) < payTurnPages {
 			waiting = append(waiting, job)
 		}

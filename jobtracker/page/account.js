@@ -11,6 +11,7 @@ var searchPollingInterval = null;
 var activeSearchRunID = null;
 var latestSearchRunID = null; // Kept when a newer search fails to start.
 var searchRequestSequence = 0;
+var listRequest = 0; // Opening anything else drops a ready-made list still loading.
 
 function checkAuth() {
 	fetch('/api/auth/check', { credentials: 'same-origin' })

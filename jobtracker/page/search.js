@@ -5,7 +5,14 @@ function checkActiveSearch() {
 	fetch('/api/search/status', { credentials: 'same-origin' })
 		.then(function(res) { return res.json(); })
 		.then(function(data) {
-			if (sequence !== searchRequestSequence) return;
+			if (sequence !== searchRequestSequence || (readyList && !data.is_searching)) {
+				if (sequence === searchRequestSequence) latestSearchRunID = data.run_id || null;
+				return;
+			}
+			if (data.is_searching) {
+				readyList = '';
+				listRequest++;
+			}
 			activeSearchRunID = latestSearchRunID = data.run_id || null;
 			if (data.is_searching) {
 				rememberClosedSearch(null); // It is open again.
@@ -47,7 +54,44 @@ function checkActiveSearch() {
 		.catch(function() {});
 }
 
+// Lists the daily scan keeps ready open at once. Without one, search instead.
+function openReadyList(id, query) {
+	if (document.getElementById('custom-search-btn').disabled) {
+		showToast('info', 'Search Running', 'Cancel the current search before opening another list.');
+		return;
+	}
+	var request = ++listRequest;
+	fetch('/api/lists/' + id, { credentials: 'same-origin' })
+		.then(function(res) { return res.ok ? res.json() : { missing: res.status === 404 }; })
+		.catch(function() { return {}; })
+		.then(function(data) {
+			if (request !== listRequest) return;
+			if (!data.jobs) {
+				// Searches are limited, so a passing problem doesn't start one.
+				if (query && data.missing) runPreset(query);
+				else { applyFilters(); showToast('info', 'List Unavailable', 'That list is not available right now. Try again in a minute.'); }
+				return;
+			}
+			// A link's own salary filter stays on; a new list otherwise starts without it.
+			if (!query && salaryOnlyBeforeSearch === null) salaryOnlyBeforeSearch = false;
+			readyList = id;
+			linkedSearch = '';
+			if (latestSearchRunID) rememberClosedSearch(latestSearchRunID);
+			activeSearchRunID = null;
+			document.getElementById('custom-search-input').value = data.query;
+			document.getElementById('search-status-msg').style.display = 'none';
+			document.getElementById('filter-exact-match').checked = false;
+			showSearchResults(data.jobs, data.query);
+			document.getElementById('results-title').textContent = data.name + ' jobs';
+			var updated = document.getElementById('results-updated');
+			updated.textContent = ' \u00b7 Updated ' + new Date(data.last_updated).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+			updated.style.display = '';
+			document.getElementById('filter-exact-match-group').style.display = 'none';
+		});
+}
+
 function runPreset(query) {
+	listRequest++;
 	if (!query) {
 		document.getElementById('custom-search-input').value = '';
 		if (viewingSearchResults) closeSearchResults();
@@ -68,7 +112,8 @@ function runCustomSearch() {
 		showToast('warning', 'Too Short', 'Search query must be at least 3 characters');
 		return;
 	}
-	linkedSearch = '';
+	linkedSearch = readyList = '';
+	listRequest++;
 	var sequence = ++searchRequestSequence;
 	activeSearchRunID = null;
 	if (searchPollingInterval) { clearInterval(searchPollingInterval); searchPollingInterval = null; }
@@ -268,7 +313,8 @@ function showSearchResults(results, query) {
 }
 
 function closeSearchResults() {
-	linkedSearch = '';
+	listRequest++;
+	linkedSearch = readyList = '';
 	rememberClosedSearch(latestSearchRunID);
 	searchRequestSequence++;
 	activeSearchRunID = null;
@@ -288,6 +334,7 @@ function closeSearchResults() {
 }
 
 var salaryOnlyBeforeSearch = null;
+var mainListUpdated = '';
 
 // Category, certification and exclude rules only describe the security list.
 function toggleSearchFilters(isSearch) {
@@ -304,7 +351,10 @@ function toggleSearchFilters(isSearch) {
 		salaryOnlyBeforeSearch = null;
 	}
 	document.getElementById('results-title').textContent = isSearch ? 'Results for "' + currentSearchQuery + '"' : 'Security jobs';
-	document.getElementById('results-updated').style.display = isSearch ? 'none' : '';
+	var updated = document.getElementById('results-updated');
+	if (!mainListUpdated) mainListUpdated = updated.textContent;
+	updated.textContent = mainListUpdated;
+	updated.style.display = isSearch ? 'none' : '';
 	showEmailAlertButton();
 	document.querySelectorAll('.preset[data-query]').forEach(function(button) {
 		button.classList.toggle('active', isSearch ? button.dataset.query.toLowerCase() === currentSearchQuery.toLowerCase() : !button.dataset.query);
