@@ -11,8 +11,9 @@ function shipped(name) {
 }
 const elements = new Map();
 let response, displayed, toast, reloads = 0, healthLoads = 0, expectedLoads = 0;
+const otherPanel = { classList: { add(name) { this.added = name; } } };
 const context = {
-  document: { getElementById(id) {
+  document: { querySelectorAll: () => [otherPanel], getElementById(id) {
     if (!elements.has(id)) elements.set(id, { textContent: '', innerHTML: '', style: {}, classList: { add() {}, remove() {} } });
     return elements.get(id);
   } },
@@ -20,7 +21,7 @@ const context = {
   showSearchResults: results => { displayed = results; },
   showToast: (type, title, message) => { toast = { type, title, message }; },
   loadSourceHealth() { healthLoads++; },
-  resetSearchUI() {}, checkRefreshStatus() {}, clearInterval() {},
+  resetSearchUI() { context.document.getElementById('custom-search-btn').disabled = false; }, checkRefreshStatus() {}, clearInterval() {},
   setTimeout() { reloads++; }, location: { reload() {} },
   activeSearchRunID: 'test-run', searchRequestSequence: 0,
   searchPollingInterval: 1, refreshPollingInterval: 1, lastPartialCount: 0,
@@ -39,7 +40,8 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     context.pollSearchStatus(); await tick();
     assert.equal(displayed.length, 1, status + ' keeps useful results');
     assert.equal(healthLoads, 0, 'a search does not describe the default jobs');
-    assert.match(elements.get('search-status-msg').textContent, new RegExp('lever: ' + status), 'the search reports its own sources');
+    if (status === 'success') assert.equal(elements.get('search-status-msg').textContent, 'Search Complete: 1 job for "synthetic".');
+    else assert.match(elements.get('search-status-msg').textContent, new RegExp('lever: ' + status), 'an incomplete search names its sources');
     assert.match(toast.title.toLowerCase(), new RegExp(status === 'success' ? 'complete' : status));
     assert.equal(toast.type === 'success', status === 'success');
   }
@@ -101,6 +103,32 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   const panel = { classList: { remove(name) { this.removed = name; } }, scrollIntoView() { this.scrolled = true; } };
   context.revealPanel(panel);
   assert(panel.scrolled && panel.classList.removed === 'hidden', 'an opened panel is scrolled to');
+  assert.equal(otherPanel.classList.added, 'hidden', 'only one panel is open at a time');
+  // A second search cannot start while one is running, for example with Enter.
+  let started = 0;
+  const reply = context.fetch;
+  context.fetch = async (...args) => { started++; return reply(...args); };
+  elements.get('custom-search-btn').disabled = true;
+  context.runCustomSearch(); await tick();
+  assert.equal(started, 0, 'a running search is not doubled');
+  elements.get('custom-search-btn').disabled = false;
+  context.fetch = reply;
+  // Searches start with the salary filter off, and closing one restores it.
+  const fields = {}, presets = ['', 'Data Scientist'].map(query => ({ dataset: { query }, classList: { toggle(name, on) { this.active = on; } } }));
+  const filters = { currentSearchQuery: 'data scientist', salaryOnlyBeforeSearch: null, document: {
+    getElementById: id => fields[id] || (fields[id] = { checked: true, style: {}, parentElement: { style: {} } }), querySelectorAll: () => presets } };
+  vm.createContext(filters);
+  vm.runInContext(shipped('toggleSearchFilters'), filters);
+  filters.toggleSearchFilters(true);
+  assert.equal(fields['filter-salary-only'].checked, false, 'jobs without a salary show in a search');
+  assert.deepEqual(presets.map(p => p.classList.active), [false, true]);
+  fields['filter-salary-only'].checked = true;
+  filters.toggleSearchFilters(true); // More results arrived.
+  assert.equal(fields['filter-salary-only'].checked, true, 'arriving results keep a filter chosen meanwhile');
+  fields['filter-salary-only'].checked = false;
+  filters.toggleSearchFilters(false);
+  assert.equal(fields['filter-salary-only'].checked, true, 'the default list gets its filter back');
+  assert.equal(fields['results-title'].textContent, 'Offensive security jobs');
   delete context.localStorage;
   await load(ended);
   assert.equal(displayed.length, 1, 'works without browser storage');
