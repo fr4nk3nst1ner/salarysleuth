@@ -118,6 +118,7 @@ func findPostedPay(ctx context.Context, jobs []Job, budget time.Duration, allow 
 func readPostedPay(ctx context.Context, links []string, found func(link, pay string)) error {
 	command := exec.CommandContext(ctx, findSalarySleuthExecutable(), "-nobanner", "-posted-pay")
 	command.Stdin = strings.NewReader(strings.Join(links, "\n") + "\n")
+	command.Stderr = proxyWarnings{}
 	output, err := command.StdoutPipe()
 	if err != nil {
 		return err
@@ -198,6 +199,14 @@ func withJobsLocked(change func() error) error {
 		return err
 	}
 	return change()
+}
+
+// payPause is shorter when each request goes out from another address.
+func payPause() time.Duration {
+	if os.Getenv("SOCKS_PROXY_HOST") != "" {
+		return time.Minute
+	}
+	return payEvery
 }
 
 // readPayInBackground works through saved jobs a few pages at a time, because

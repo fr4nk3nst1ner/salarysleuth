@@ -96,6 +96,7 @@ func scanSource(ctx context.Context, query string, pages int, source string) sou
 		args = append(args, "-days", fmt.Sprint(scope.days))
 	}
 	command := exec.CommandContext(ctx, executable, args...)
+	command.Stderr = proxyWarnings{}
 	output, err := command.StdoutPipe()
 	if err != nil || command.Start() != nil {
 		return result
@@ -234,6 +235,18 @@ func alertable(jobs []Job) []Job {
 		kept = append(kept, job.Job)
 	}
 	return kept
+}
+
+// proxyWarnings logs when the scraper's proxies fail and drops its other notes.
+type proxyWarnings struct{}
+
+func (proxyWarnings) Write(text []byte) (int, error) {
+	for _, line := range strings.Split(string(text), "\n") {
+		if strings.HasPrefix(line, "Proxy rotation:") {
+			log.Print(line)
+		}
+	}
+	return len(text), nil
 }
 
 func outcomeJobs(outcomes []sourceOutcome) []Job {
