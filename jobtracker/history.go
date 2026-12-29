@@ -26,10 +26,14 @@ type SearchFilters struct {
 	ShowExcluded bool   `json:"show_excluded,omitempty"`
 	SalaryOnly   bool   `json:"salary_only,omitempty"`
 	SearchText   string `json:"search_text,omitempty"`
+	Source       string `json:"source,omitempty"`
+	Place        string `json:"place,omitempty"`
+	MinPay       string `json:"min_pay,omitempty"`
+	ExcludeWords string `json:"exclude_words,omitempty"`
 }
 
 func (f SearchFilters) shortened() SearchFilters {
-	for _, text := range []*string{&f.Category, &f.Level, &f.Cert, &f.Sort, &f.SearchText} {
+	for _, text := range []*string{&f.Category, &f.Level, &f.Cert, &f.Sort, &f.SearchText, &f.Source, &f.Place, &f.MinPay, &f.ExcludeWords} {
 		*text = shorten(*text, maxHistoryText)
 	}
 	return f

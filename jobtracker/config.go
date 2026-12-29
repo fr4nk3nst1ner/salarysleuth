@@ -71,6 +71,9 @@ type JobTags struct {
 	IsRemote       bool     `json:"is_remote"`
 	IsExcluded     bool     `json:"is_excluded"`
 	ExcludeReason  string   `json:"exclude_reason,omitempty"`
+	States         []string `json:"states,omitempty"` // US states, as two-letter codes.
+	PayLow         float64  `json:"pay_low,omitempty"`
+	PayHigh        float64  `json:"pay_high,omitempty"`
 }
 
 // TaggedJob represents a job with its tags
@@ -292,10 +295,9 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 		}
 	}
 
-	return TaggedJob{
-		Job:  job,
-		Tags: tags,
-	}
+	tagged := TaggedJob{Job: job, Tags: tags}
+	tagged.readFacts()
+	return tagged
 }
 
 // TagJobs applies tags to all jobs
