@@ -14,6 +14,8 @@ import (
 
 const (
 	searchPayBudget  = 90 * time.Second
+	payTurnWait      = time.Minute
+	payTurnPages     = 15 // Then others get a turn.
 	refreshPayBudget = 15 * time.Minute
 	maxKnownPay      = 5000
 )
@@ -61,27 +63,52 @@ func findPostedPay(ctx context.Context, jobs []Job, budget time.Duration, allow 
 		}
 		if pay, ok := knownPay.get(job.URL); ok {
 			found(job.URL, pay)
-		} else if allow() {
+		} else {
 			links = append(links, job.URL)
 		}
 	}
 	if len(links) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, budget)
+	ctx, cancel := context.WithTimeout(ctx, budget+payTurnWait)
 	defer cancel()
-	select {
-	case payTurn <- struct{}{}:
-		defer func() { <-payTurn }()
-	case <-ctx.Done():
-		return
-	}
-	err := payFromPages(ctx, links, func(link, pay string) {
-		knownPay.put(link, pay)
-		found(link, pay)
-	})
-	if err != nil && ctx.Err() == nil {
-		log.Printf("Posted pay: stopped early: %v", err)
+	for left := budget; len(links) > 0 && left > 0; {
+		select {
+		case payTurn <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		batch := links
+		if len(batch) > payTurnPages {
+			batch = batch[:payTurnPages]
+		}
+		links = links[len(batch):]
+		started := time.Now()
+		turn, done := context.WithTimeout(ctx, left)
+		stopped := !allow()
+		var err error
+		if !stopped {
+			err = payFromPages(turn, batch, func(link, pay string) {
+				knownPay.put(link, pay)
+				found(link, pay)
+				if !stopped && !allow() { // Each page read counts.
+					stopped = true
+					done()
+				}
+			})
+		}
+		done()
+		<-payTurn
+		left -= time.Since(started)
+		if stopped || ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			if left > 0 {
+				log.Printf("Posted pay: stopped early: %v", err)
+			}
+			return
+		}
 	}
 }
 
@@ -133,6 +160,14 @@ func addPostedPay(ctx context.Context, store JobStore, newJobs []Job) ([]Job, Jo
 func setPostedPay(jobs []Job, read map[string]string) {
 	for i := range jobs {
 		if pay, ok := read[jobs[i].URL]; ok && needsPay(jobs[i]) {
+			jobs[i].SalaryRange, jobs[i].PayChecked = pay, true
+		}
+	}
+}
+
+func addKnownPay(jobs []Job) {
+	for i := range jobs {
+		if pay, ok := knownPay.get(jobs[i].URL); ok && needsPay(jobs[i]) {
 			jobs[i].SalaryRange, jobs[i].PayChecked = pay, true
 		}
 	}

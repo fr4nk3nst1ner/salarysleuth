@@ -167,7 +167,8 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 				}
 			})
 
-			if len(results) == before {
+			// A worldwide search repeats jobs from the United States at first.
+			if len(results) == before && search.Get("location") != worldwide {
 				repeats++ // Other searches already found this page.
 			} else {
 				repeats = 0

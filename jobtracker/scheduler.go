@@ -154,11 +154,18 @@ func executeScheduledScan(username string, cfg UserAlertConfig, schedIdx int) {
 	}
 }
 
+var scheduledScan sync.Mutex // One at a time, so LinkedIn isn't rushed.
+
 func runScheduledDefaultScan() ([]Job, error) {
-	jobs, err := runSalarySleuth(config.Description, config.Pages)
-	return filterOffsecJobs(jobs), err
+	scheduledScan.Lock()
+	defer scheduledScan.Unlock()
+	jobs, err := runSalarySleuthWithContext(withScope(context.Background(), scanScope{refresh: true, days: refreshDays}), config.Description, config.Pages)
+	return alertable(filterOffsecJobs(jobs)), err
 }
 
 func runScheduledCustomScan(query string) ([]Job, error) {
-	return runSalarySleuthWithContext(context.Background(), query, config.Pages)
+	scheduledScan.Lock()
+	defer scheduledScan.Unlock()
+	jobs, err := runSalarySleuthWithContext(context.Background(), query, config.Pages)
+	return alertable(jobs), err
 }

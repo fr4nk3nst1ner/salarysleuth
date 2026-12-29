@@ -15,16 +15,24 @@ func TestFindSalaryInText(t *testing.T) {
 		"&lt;span&gt;$300,000&lt;/span&gt;&lt;span&gt;&amp;mdash;&lt;/span&gt;&lt;span&gt;$320,000 USD": "$300,000 - $320,000",
 		"<b>£90,000</b> - <b>£120,000</b>":                                                              "£90,000 - £120,000",
 		"The base salary is $150,000 for this role":                                                     "$150,000",
-		"$95,000 per year":                                      "$95,000",
-		"Pay Range $152,405 - $152,405 USD":                     "$152,405",
-		"Pay rate $40/hr":                                       "$40/hr",
-		"Wintrust is a $66 billion financial institution":       "",
-		"grown from $0 to approximately $1 billion in run rate": "",
-		"We raised $50,000 - $70,000 in funding":                "",
-		"a $25,000 sign-on bonus":                               "",
-		"total compensation includes a $25,000 sign-on bonus":   "",
-		"401k, $500 stipend":                                    "",
-		"":                                                      "",
+		"$95,000 per year":                  "$95,000",
+		"Pay Range $152,405 - $152,405 USD": "$152,405",
+		"Bug bounty payouts from $50,000 to $250,000. Base salary $180,000 - $220,000":          "$180,000 - $220,000",
+		"manage budgets of $500,000 - $1,000,000 and more, salary range is $150,000 - $190,000": "$150,000 - $190,000",
+		"$25,000 to $50,000 referral bonus. Base pay $160,000 - $190,000":                       "$160,000 - $190,000",
+		"Tuition assistance up to $25,000 per year":                                             "",
+		"CA$120,000 - CA$150,000 per year":                                                      "CA$120,000 - CA$150,000",
+		"Salary: $120,000 - $150,000 CAD":                                                       "CA$120,000 - CA$150,000",
+		"US$140,000 - US$210,000":                                                               "$140,000 - $210,000",
+		"$140,000 - $210,000 bonus eligible":                                                    "$140,000 - $210,000",
+		"Pay rate $40/hr":                                                                       "$40/hr",
+		"Wintrust is a $66 billion financial institution":                                       "",
+		"grown from $0 to approximately $1 billion in run rate":                                 "",
+		"We raised $50,000 - $70,000 in funding":                                                "",
+		"a $25,000 sign-on bonus":                                                               "",
+		"total compensation includes a $25,000 sign-on bonus":                                   "",
+		"401k, $500 stipend":                                                                    "",
+		"":                                                                                      "",
 	} {
 		if got := FindSalaryInText(text); got != want {
 			t.Errorf("%q: got %q, want %q", text, got, want)
@@ -33,12 +41,12 @@ func TestFindSalaryInText(t *testing.T) {
 }
 
 func TestIsInternational(t *testing.T) {
-	for _, place := range []string{"", "Remote", "United States", "Washington, D.C.", "Palo Alto, CA", "Remote - US: Select locations", "Atlanta (Remote Friendly)", "Dublin, CA", "Paris, TX", "London, KY", "Albuquerque, New Mexico", "Remote - USA", "San Francisco, CA • New York, NY • United States", "Toronto, Canada; New York, NY", "Flexible", "Greater St. Louis", "Vancouver, WA"} {
+	for _, place := range []string{"", "Remote", "United States", "Washington, D.C.", "Palo Alto, CA", "Remote - US: Select locations", "Atlanta (Remote Friendly)", "Dublin, CA", "Paris, TX", "London, KY", "Albuquerque, New Mexico", "Remote - USA", "San Francisco, CA • New York, NY • United States", "Toronto, Canada; New York, NY", "Flexible", "Greater St. Louis", "Vancouver, WA", "Geneva, IL", "Lebanon, IN", "Warsaw, IN", "Zürich, CH; San Francisco, CA"} {
 		if IsInternational(place) {
 			t.Errorf("%q is in the United States or unknown", place)
 		}
 	}
-	for _, place := range []string{"Vancouver, BC", "Tokyo, Japan", "Remote - Mexico", "Canada", "Pune, IN", "Pune, Maharashtra", "Remote, Israel; Remote, Poland; Remote, United Kingdom", "Remote Canada", "Luxembourg", "Dublin", "Flexible - Italy", "Buenos Aires office", "Canada - Remote (ON, AB, BC, or NS Only)", "Berlin, DE", "London, England, United Kingdom"} {
+	for _, place := range []string{"Vancouver, BC", "Tokyo, Japan", "Remote - Mexico", "Canada", "Pune, IN", "Pune, Maharashtra", "Remote, Israel; Remote, Poland; Remote, United Kingdom", "Remote Canada", "Luxembourg", "Dublin", "Flexible - Italy", "Buenos Aires office", "Canada - Remote (ON, AB, BC, or NS Only)", "Berlin, DE", "London, England, United Kingdom", "Toronto, ON, CA", "Vancouver, BC, CA", "Milan, MI, Italy", "Perth, WA, Australia", "Florianópolis, SC, Brazil", "São Paulo", "Tel Aviv, IL"} {
 		if !IsInternational(place) {
 			t.Errorf("%q is outside the United States", place)
 		}
@@ -52,7 +60,7 @@ func TestTitleMatches(t *testing.T) {
 			t.Errorf("%q: want %v", title, want)
 		}
 	}
-	if TitleMatches("Marketing Manager", "Product Manager") || !TitleMatches("Manager, Product", "Product Manager") || !TitleMatches("Support Specialist", "IT Support") {
+	if TitleMatches("Marketing Manager", "Product Manager") || !TitleMatches("Manager, Product", "Product Manager") || !TitleMatches("Support Specialist", "IT Support") || !TitleMatches("Penetration Tester", "penetration testing") || !TitleMatches("Red Team Lead", "“red team”") || TitleMatches("Anything", `"""`) {
 		t.Error("all longer words must appear")
 	}
 }

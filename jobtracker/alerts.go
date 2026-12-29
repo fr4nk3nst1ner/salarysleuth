@@ -231,7 +231,17 @@ func sendUserTelegramNotification(tg TelegramAlertConfig, text string) error {
 	return telegramAlertSender(context.Background(), tg.BotToken, tg.ChatID, text)
 }
 
+const maxAlertJobs = 50 // Five messages.
+
 func notifySubscribedUsers(scanName string, jobs []Job) {
+	jobs = alertable(jobs)
+	if extra := len(jobs) - maxAlertJobs; extra > 0 {
+		jobs = jobs[:maxAlertJobs]
+		scanName = fmt.Sprintf("%s (first %d, %d more on the site)", scanName, maxAlertJobs, extra)
+	}
+	if len(jobs) == 0 {
+		return
+	}
 	allAlerts := loadAllUserAlerts()
 	for username, cfg := range allAlerts {
 		if cfg.Telegram.Enabled && cfg.Telegram.Verified && cfg.Telegram.BotToken != "" && cfg.Telegram.ChatID != "" {

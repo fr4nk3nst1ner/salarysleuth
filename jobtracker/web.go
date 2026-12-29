@@ -2490,6 +2490,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						statusMsg.style.display = 'block';
 						statusMsg.textContent = data.message || ('Searching for: ' + data.query + '...');
 						if (data.query) input.value = data.query;
+						if (data.international) document.getElementById('include-international').checked = true;
 
 						var partials = data.results || [];
 						if (partials.length > 0) {
@@ -2671,6 +2672,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		// notify is false when a page load finds a search that had already ended.
 		function showSearchCompletion(data, notify) {
+			if (data.international && !notify) document.getElementById('include-international').checked = true;
 			var results = data.results || [];
 			var outcome = scanPresentation(data, 'Search');
 			var statusMsg = document.getElementById('search-status-msg');

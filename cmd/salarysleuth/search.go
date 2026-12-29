@@ -23,9 +23,15 @@ var (
 	scrapeIndeed     = scraper.ScrapeIndeed
 )
 
+// maxSourceJobs bounds a search that matches nearly everything.
+const maxSourceJobs = 3000
+
 func filterSearchResults(jobs []models.SalaryInfo, options searchOptions) []models.SalaryInfo {
 	filtered := make([]models.SalaryInfo, 0, len(jobs))
 	for _, job := range jobs {
+		if len(filtered) == maxSourceJobs {
+			break
+		}
 		job.International = utils.IsInternational(job.Location)
 		if job.International && !options.international && options.city == "" {
 			continue

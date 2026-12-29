@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -122,11 +125,125 @@ func TestLinkedInJobsKeepTheirIdentity(t *testing.T) {
 
 func TestCompanyListingReplacesLinkedInCopy(t *testing.T) {
 	job := func(source, company, title string, abroad bool) TaggedJob {
-		return TaggedJob{Job: Job{Source: source, Company: company, Title: title, International: abroad}}
+		return TaggedJob{Job: Job{Source: source, Company: company, Title: title, International: abroad, LastSeen: time.Now()}}
 	}
 	kept := dropRepeats([]TaggedJob{job("linkedin", "Anthropic", "Red Team  Engineer", false), job("greenhouse", "anthropic", "red team engineer", false),
 		job("linkedin", "Toast", "Red Team Engineer", false), job("linkedin", "Wiz", "Researcher", false), job("greenhouse", "Wiz", "Researcher", true)})
+	closed := job("greenhouse", "Notion", "Red Teamer", false)
+	closed.Job.LastSeen = time.Now().Add(-10 * 24 * time.Hour)
+	if len(dropRepeats([]TaggedJob{closed, job("linkedin", "Notion", "Red Teamer", false)})) != 2 {
+		t.Fatal("an old board listing hides a live job")
+	}
 	if len(kept) != 4 || kept[0].Job.Source != "greenhouse" {
 		t.Fatalf("%+v", kept)
+	}
+}
+
+func TestJobsKeepSeparateIdentities(t *testing.T) {
+	long := strings.Repeat("Senior Offensive Security Engineer ", 4)
+	id := func(source, url string) string {
+		return generateJobID(Job{Company: "Anthropic", Title: long, Source: source, URL: url})
+	}
+	if id("greenhouse", "https://x.test/jobs/1") == id("greenhouse", "https://x.test/jobs/2") || len(id("greenhouse", "https://x.test/jobs/1")) != 100 {
+		t.Fatal("two board jobs share an ID")
+	}
+	const view = "linkedin.com/jobs/view/"
+	if id("linkedin", "https://www."+view+"red-teamer-at-x-4487980196?position=8") != "linkedin-4487980196" || id("linkedin", "https://uk."+view+"red-team-lead-remote-at-x-4487980196/") != "linkedin-4487980196" {
+		t.Fatal("one posting has two IDs")
+	}
+	// An edited title or place updates the saved job instead of announcing it again.
+	before := JobStore{Jobs: []Job{{ID: "old", Title: "Red Teamer", Location: "Zürich", International: true, URL: "https://www." + view + "red-teamer-at-x-4487980196?a=1", Source: "linkedin", LastSeen: time.Now()}}}
+	fresh, after := processJobs([]Job{{ID: "linkedin-4487980196", Title: "Red Team Lead", Location: "Austin, TX", URL: "https://www." + view + "red-team-lead-at-x-4487980196", Source: "linkedin"}}, before)
+	if len(fresh) != 0 || len(after.Jobs) != 1 || after.Jobs[0].ID != "old" || after.Jobs[0].Location != "Austin, TX" || after.Jobs[0].International {
+		t.Fatalf("new %v, saved %+v", fresh, after.Jobs)
+	}
+}
+
+func TestOldLinkedInJobsExpireAfterPartialScans(t *testing.T) {
+	now := time.Now()
+	before := JobStore{Jobs: []Job{{ID: "closed", URL: "c", Source: "linkedin", LastSeen: now.Add(-20 * 24 * time.Hour)}, {ID: "recent", URL: "r", Source: "linkedin", LastSeen: now.Add(-24 * time.Hour)}}}
+	_, after := mergeSourceResults(before, []sourceOutcome{{Source: "linkedin", Status: "partial", Final: true, Jobs: []Job{{ID: "seen", URL: "s", Source: "linkedin"}}}})
+	if len(after.Jobs) != 2 {
+		t.Fatalf("kept %+v", after.Jobs)
+	}
+	_, after = mergeSourceResults(before, []sourceOutcome{{Source: "linkedin", Status: "failed", Final: true}})
+	if len(after.Jobs) != 2 {
+		t.Fatal("a failed scan removed jobs")
+	}
+}
+
+func TestAlertsMatchThePage(t *testing.T) {
+	now := time.Now()
+	jobs := alertable([]Job{{Title: "A", Company: "X", Source: "linkedin", LastSeen: now}, {Title: "A", Company: "X", Source: "lever", LastSeen: now}, {Title: "B", Company: "X", Source: "lever", LastSeen: now, International: true}})
+	if len(jobs) != 1 || jobs[0].Source != "lever" {
+		t.Fatalf("%+v", jobs)
+	}
+}
+
+func TestPayReadsAreCountedAndTakeTurns(t *testing.T) {
+	publicFixture(t)
+	var batches []int
+	fakePay(t, func(links []string, found func(link, pay string)) error {
+		batches = append(batches, len(links))
+		for _, link := range links {
+			found(link, "$100,000")
+		}
+		return nil
+	})
+	jobs := make([]Job, 40)
+	for i := range jobs {
+		jobs[i] = Job{Source: "linkedin", URL: fmt.Sprint("job", i)}
+	}
+	counted := 0
+	findPostedPay(context.Background(), jobs, time.Minute, func() bool { counted++; return true }, func(string, string) {})
+	if fmt.Sprint(batches) != "[15 15 10]" || counted < 40 || counted > 45 {
+		t.Fatalf("batches %v, counted %d", batches, counted)
+	}
+	payTurn <- struct{}{} // Someone else is reading.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	findPostedPay(ctx, []Job{{Source: "linkedin", URL: "other"}}, time.Minute, func() bool { t.Error("counted while waiting"); return true }, func(string, string) {})
+	<-payTurn
+}
+
+func TestSearchNeedsRealWords(t *testing.T) {
+	publicFixture(t)
+	guest := &visitor{address: "192.0.2.1"}
+	for _, query := range []string{`\"\"\"`, "|||a", "- - -", "ab"} {
+		if code, _ := guest.call(allowGuest(handleCustomSearch), "POST", "/api/search", `{"query":"`+query+`"}`); code != 400 {
+			t.Errorf("%q: %d", query, code)
+		}
+	}
+}
+
+// Every progress event repeats all jobs, so only the latest may stay in memory.
+func TestScanKeepsOnlyTheLatestEvent(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "scraper")
+	jobs := strings.TrimSuffix(strings.Repeat(`{"company":"C","title":"Security Engineer","url":"https://example.test/`+strings.Repeat("x", 200)+`"},`, 2000), ",")
+	os.WriteFile(script+".json", []byte(`{"version":1,"source":"lever","status":"partial","final":false,"jobs":[`+jobs+"]}\n"), 0600)
+	os.WriteFile(script, []byte("#!/bin/sh\ni=0\nwhile [ $i -lt 200 ]; do cat \"$0.json\"; i=$((i+1)); done\nsed 's/partial/success/;s/false/true/' \"$0.json\"\n"), 0700)
+	t.Setenv("SALARYSLEUTH_BIN", script)
+	var peak uint64
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			var m runtime.MemStats
+			runtime.ReadMemStats(&m)
+			if m.HeapAlloc > peak {
+				peak = m.HeapAlloc
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}()
+	outcome := scanSource(context.Background(), "security", 1, "lever")
+	close(stop)
+	<-stopped
+	if outcome.Status != "success" || len(outcome.Jobs) != 2000 || peak > 60<<20 {
+		t.Fatalf("%s, %d jobs, peak %d MB for 110 MB of output", outcome.Status, len(outcome.Jobs), peak>>20)
 	}
 }

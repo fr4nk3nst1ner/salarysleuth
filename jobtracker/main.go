@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"flag"
 	"fmt"
 	"log"
@@ -121,6 +122,9 @@ func main() {
 		RunScraper:       *runScraper,
 		Pages:            *pages,
 		Description:      *description,
+	}
+	if strings.TrimSpace(config.Description) == "" {
+		config.Description = defaultDescription
 	}
 
 	if *backupTo != "" || *checkFile != "" || *restoreFile != "" {
@@ -362,10 +366,14 @@ func parseScraperOutput(output string) ([]Job, error) {
 
 func generateJobID(job Job) string {
 	// Create a unique ID from company + title + URL
+	if link := postingLink(job); strings.HasPrefix(link, "linkedin-") {
+		return link
+	}
 	base := strings.ToLower(job.Company + "|" + job.Title + "|" + job.URL)
 	base = regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(base, "-")
 	if len(base) > 100 {
-		base = base[:100]
+		// The end of the link often holds the part that tells two jobs apart.
+		base = fmt.Sprintf("%s-%x", base[:87], sha256.Sum256([]byte(job.URL)))[:100]
 	}
 	return base
 }
@@ -439,12 +447,18 @@ func filterOffsecJobs(jobs []Job) []Job {
 	return filtered
 }
 
-// postingLink identifies a LinkedIn posting whatever search it came from.
+var linkedInPosting = regexp.MustCompile(`linkedin\.com/jobs/view/(?:[^/?#]*-)?(\d{6,})/?(?:[?#]|$)`)
+
+// postingLink identifies a posting. LinkedIn's title and tracking text can
+// change in a link, but its number doesn't.
 func postingLink(job Job) string {
-	if job.Source != "linkedin" {
-		return ""
+	if match := linkedInPosting.FindStringSubmatch(job.URL); match != nil {
+		return "linkedin-" + match[1]
 	}
-	return strings.SplitN(job.URL, "?", 2)[0]
+	if job.Source == "linkedin" {
+		return strings.SplitN(job.URL, "?", 2)[0]
+	}
+	return job.URL
 }
 
 // processJobs compares new jobs with existing ones, returns new jobs and updated store
@@ -464,8 +478,7 @@ func processJobs(newJobs []Job, existingStore JobStore) ([]Job, JobStore) {
 	// Create a map of new jobs by ID
 	newMap := make(map[string]bool)
 	for i := range newJobs {
-		// Older versions kept LinkedIn's tracking text in the link, which could
-		// give one job a new ID in each scan. Keep the ID it already has.
+		// Older versions made IDs differently. Keep the one a job already has.
 		if link := postingLink(newJobs[i]); link != "" {
 			if existing := existingLinks[link]; existing != nil && existingMap[newJobs[i].ID] == nil {
 				newJobs[i].ID = existing.ID
@@ -496,6 +509,7 @@ func processJobs(newJobs []Job, existingStore JobStore) ([]Job, JobStore) {
 				existing.SalaryRange = job.SalaryRange
 			}
 			existing.International, existing.URL = job.International, job.URL
+			existing.Title, existing.Location = job.Title, job.Location
 
 			updatedJobs = append(updatedJobs, *existing)
 		} else {

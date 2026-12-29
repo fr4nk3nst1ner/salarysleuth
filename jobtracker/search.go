@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const (
@@ -245,7 +246,7 @@ func (s *searchRegistry) snapshot(owner, id string) (map[string]interface{}, boo
 		status = "failed"
 	}
 	response := map[string]interface{}{
-		"run_id": run.id, "status": status, "is_searching": run.running, "query": run.query,
+		"run_id": run.id, "status": status, "is_searching": run.running, "query": run.query, "international": run.international,
 		"results": results, "count": len(results), "sources": health, "source_summary": sourceSummary(JobStore{Sources: health}),
 	}
 	if run.running {
@@ -277,6 +278,9 @@ func executeCustomSearch(run *searchRun) {
 	outcomes := make([]sourceOutcome, len(scanSources))
 	if run.cached != nil {
 		for _, outcome := range run.cached {
+			// Pages read since then may have added pay.
+			outcome.Jobs = append([]Job(nil), outcome.Jobs...)
+			addKnownPay(outcome.Jobs)
 			searches.addSource(run.id, outcome, TagJobs(outcome.Jobs, cfg))
 		}
 	}
@@ -308,7 +312,7 @@ func executeCustomSearch(run *searchRun) {
 		}(i, source)
 	}
 	workers.Wait()
-	if run.public && run.cached == nil {
+	if run.public && run.cached == nil && run.ctx.Err() == nil {
 		recentSearches.put(cacheName(run.query, run.international), outcomes, time.Now())
 	}
 	if run.guest { // No account to check, and no history to keep.
@@ -325,6 +329,7 @@ func executeCustomSearch(run *searchRun) {
 	if !keepHistory {
 		return
 	}
+	results = dropRepeats(results)
 	file := ""
 	if len(results) > 0 {
 		file = saveSearchResults(run.id, results)
@@ -363,7 +368,12 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	// "|" separates searches for the scraper; one request is one search.
 	request.Query = strings.TrimSpace(strings.ReplaceAll(request.Query, "|", " "))
-	if len(request.Query) < 3 || len(request.Query) > 100 {
+	if letters := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, request.Query); len([]rune(letters)) < 3 || len(request.Query) > 100 {
 		jsonError(w, "Search query must be 3 to 100 characters", http.StatusBadRequest)
 		return
 	}
