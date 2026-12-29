@@ -415,7 +415,8 @@ func handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	if !authenticationAvailable(w) {
 		return
 	}
-	if user := authenticateRequest(r); user != nil {
+	// Someone still signed in may have forgotten the password and use a reset link.
+	if r.URL.Query().Get("reset") == "" && authenticateRequest(r) != nil {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
@@ -529,9 +530,12 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 	userStoreMu.RLock()
 	defer userStoreMu.RUnlock()
 	current, stillThere := loadUsersUnsafe().Users[req.Username]
-	changed := current.PasswordHash != stored && !passwordNeedsUpgrade(stored)
-	if !stillThere || !current.CreatedAt.Equal(user.CreatedAt) || changed {
+	if !stillThere || !current.CreatedAt.Equal(user.CreatedAt) {
 		jsonError(w, "Invalid username or password", http.StatusUnauthorized)
+		return
+	}
+	if current.PasswordHash != stored && (upgraded == "" || current.PasswordHash != upgraded) {
+		jsonError(w, "The account changed meanwhile. Sign in again.", http.StatusUnauthorized)
 		return
 	}
 	user = current

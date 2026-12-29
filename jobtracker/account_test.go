@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -112,9 +113,13 @@ func TestOwnAccountChanges(t *testing.T) {
 	if code, _ := reply["recovery_code"].(string); status != 200 || !loadUsers().Users["public"].codeOpens(code, time.Now()) {
 		t.Error(status, reply)
 	}
+	stolen := reply["recovery_code"].(string)
 	member.cookies = member.cookies[:1]
 	if status, reply := change(`{"action":"password","password":"right-password","new_password":"next-password"}`); status != 200 {
 		t.Fatal(status, reply)
+	}
+	if loadUsers().Users["public"].codeOpens(stolen, time.Now()) {
+		t.Error("an old recovery code survived a password change")
 	}
 	if status, _ := elsewhere.call(requireAuth(handleAccount), "GET", "/api/account", ""); status != 401 {
 		t.Error("another session survived a password change")
@@ -143,5 +148,41 @@ func TestOwnAccountChanges(t *testing.T) {
 	}
 	if status, _ := member.call(requireAuth(handleAccount), "GET", "/api/account", ""); status != 401 {
 		t.Error("still signed in")
+	}
+}
+
+func TestAccountChangesNeverQueueForTheLock(t *testing.T) {
+	publicFixture(t)
+	defer func(wait time.Duration) { signupLockWait = wait }(signupLockWait)
+	signupLockWait = 50 * time.Millisecond
+	user := loadUsers().Users["public"]
+	userStoreMu.RLock() // As while a message is being sent.
+	err := changeUser(user, func(*User) error { return nil })
+	_, deleteErr := deleteOwnAccount(user)
+	userStoreMu.RUnlock()
+	if err != errAccountsBusy || deleteErr != errAccountsBusy {
+		t.Error(err, deleteErr)
+	}
+}
+
+func TestRemovedAdminGetsNoResetCode(t *testing.T) {
+	publicFixture(t)
+	public := loadUsers().Users["public"]
+	writeUsers(t, public, User{Username: "boss", Role: "admin", PasswordHash: noAccountHash, CreatedAt: time.Now()})
+	status, reply := signedIn("boss", "192.0.2.1").call(requireAdmin(func(w http.ResponseWriter, r *http.Request) {
+		writeUsers(t, public)
+		adminResetCode(w, r)
+	}), "POST", "/api/admin/users", `{"username":"public"}`)
+	if status != 409 || reply["code"] != nil || loadUsers().Users["public"].ResetHash != "" {
+		t.Error(status, reply)
+	}
+}
+
+func TestLastAccountStays(t *testing.T) {
+	publicFixture(t)
+	public := loadUsers().Users["public"]
+	writeUsers(t, public)
+	if refused, err := deleteOwnAccount(public); refused == "" || err != nil || len(loadUsers().Users) != 1 {
+		t.Error(refused, err)
 	}
 }

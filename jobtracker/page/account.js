@@ -126,8 +126,7 @@ function changeAccount(action) {
 			document.getElementById('account-recovery').textContent = 'Save this code somewhere safe. It is shown once, and any earlier code has stopped working.';
 			document.getElementById('account-code').textContent = data.recovery_code;
 			document.getElementById('account-code').classList.remove('hidden');
-		} else {
-			showToast('success', 'Password changed', 'Any other device was signed out.');
 		}
+		if (action === 'password') showToast('success', 'Password changed', 'Other devices were signed out. Save your new recovery code.');
 	}).catch(function(err) { alertFailed('Nothing was changed', err); });
 }

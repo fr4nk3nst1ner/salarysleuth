@@ -306,7 +306,7 @@ function toggleSearchFilters(isSearch) {
 	document.getElementById('results-title').textContent = isSearch ? 'Results for "' + currentSearchQuery + '"' : 'Security jobs';
 	document.getElementById('results-updated').style.display = isSearch ? 'none' : '';
 	showEmailAlertButton();
-	document.querySelectorAll('.preset').forEach(function(button) {
+	document.querySelectorAll('.preset[data-query]').forEach(function(button) {
 		button.classList.toggle('active', isSearch ? button.dataset.query.toLowerCase() === currentSearchQuery.toLowerCase() : !button.dataset.query);
 	});
 }
