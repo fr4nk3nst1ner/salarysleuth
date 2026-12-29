@@ -17,6 +17,7 @@ func startWebServer() {
 	startScheduler()
 	startEmailAlerts()
 	startScanWatch()
+	startPayHistory()
 	go readPayInBackground(payPause())
 
 	// Public endpoints

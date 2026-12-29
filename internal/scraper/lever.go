@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/client"
@@ -18,8 +19,9 @@ import (
 
 const (
 	leverAPIURL   = "https://api.lever.co/v0/postings"
+	leverWorkers  = 3 // Boards read at the same time.
 	minLeverDelay = 1 * time.Second
-	maxLeverDelay = 3 * time.Second
+	maxLeverDelay = 2 * time.Second
 )
 
 // LeverJob represents a job posting from Lever's public API
@@ -96,49 +98,30 @@ func ScrapeLever(description string, pages int, debug bool, proxyURL string, pro
 	}
 	var results []models.SalaryInfo
 	completed, failed, missing, attempted := 0, 0, 0, 0
+	var lock sync.Mutex // Guards the results, counts and progress.
+	var workers sync.WaitGroup
+	next := make(chan string)
 
-	if debug {
-		fmt.Fprintf(os.Stderr, "Searching Lever for jobs with description: %s\n", description)
-	}
-
-	for _, company := range leverCompanies {
-		// Skip if not in top paying companies when filter is enabled
-		if topPayOnly && !utils.IsTopPayingCompany(company) {
-			if debug {
-				fmt.Fprintf(os.Stderr, "Skipping %s - not in top paying companies list\n", company)
-			}
-			continue
-		}
-
-		if debug {
-			fmt.Fprintf(os.Stderr, "Fetching jobs from Lever for %s\n", company)
-		}
-
-		attempted++
+	read := func(company string) {
 		jobs, err := fetchLeverJobs(httpClient, company, debug)
+		if debug {
+			fmt.Fprintf(os.Stderr, "Lever: %d jobs for %s (%v)\n", len(jobs), company, err)
+		}
+		lock.Lock()
+		defer lock.Unlock()
+		defer func() { progress.Update(results) }()
 		if errors.Is(err, errBoardNotFound) {
 			missing++
 			progress.Warnings = append(progress.Warnings, models.SourceWarning{Code: "board_not_found", Board: company, Company: formatLeverCompanyName(company)})
-			progress.Update(results)
-			continue
+			return
 		}
 		if err != nil {
 			failed++
-			if debug {
-				fmt.Fprintf(os.Stderr, "Error fetching jobs for %s: %v\n", company, err)
-			}
 			if len(jobs) == 0 {
-				continue
+				return
 			}
 		}
-
-		if debug {
-			fmt.Fprintf(os.Stderr, "Found %d total jobs for %s\n", len(jobs), company)
-		}
-
 		completed++
-		// Filter and process jobs
-		matchingJobs := 0
 		for _, job := range jobs {
 			matched := utils.TitleMatches(job.Text, description)
 			fullTextLower := strings.ToLower(job.DescriptionPlain + " " + job.AdditionalPlain)
@@ -148,43 +131,35 @@ func ScrapeLever(description string, pages int, debug bool, proxyURL string, pro
 			if !matched {
 				continue
 			}
-
-			matchingJobs++
-
-			// Extract salary information
-			salary := extractLeverSalary(job, debug)
-
-			// Format company name
-			formattedCompany := formatLeverCompanyName(company)
-
-			jobInfo := models.SalaryInfo{
-				Company:     formattedCompany,
+			results = append(results, models.SalaryInfo{
+				Company:     formatLeverCompanyName(company),
 				Title:       job.Text,
 				Location:    job.Categories.Location,
 				URL:         job.HostedURL,
-				SalaryRange: salary,
+				SalaryRange: extractLeverSalary(job, debug),
 				Source:      "lever",
-			}
-
-			results = append(results, jobInfo)
-			if debug {
-				fmt.Fprintf(os.Stderr, "Added job: %s at %s (%s) - Salary: %s\n", jobInfo.Title, jobInfo.Company, jobInfo.Location, salary)
-			}
+			})
 		}
-
-		if debug && matchingJobs > 0 {
-			fmt.Fprintf(os.Stderr, "Found %d matching jobs for %s\n", matchingJobs, company)
-		}
-
-		progress.Update(results)
-
-		// Add delay between companies
-		delay := time.Duration(rand.Int63n(int64(maxLeverDelay-minLeverDelay))) + minLeverDelay
-		if debug {
-			fmt.Fprintf(os.Stderr, "Waiting %v before next company\n", delay)
-		}
-		sourceSleep(delay)
 	}
+	for range leverWorkers {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for company := range next {
+				read(company)
+				sourceSleep(minLeverDelay + time.Duration(rand.Int63n(int64(maxLeverDelay-minLeverDelay))))
+			}
+		}()
+	}
+	for _, company := range leverCompanies {
+		if topPayOnly && !utils.IsTopPayingCompany(company) {
+			continue
+		}
+		attempted++
+		next <- company
+	}
+	close(next)
+	workers.Wait()
 
 	return results, boardCoverageError(completed, failed, missing, attempted)
 }

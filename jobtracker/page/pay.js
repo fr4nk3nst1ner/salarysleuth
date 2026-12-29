@@ -1,4 +1,4 @@
-// --- Typical pay ---
+// --- Typical pay --- (pay_history.go records the same figures; change both.)
 
 var minPayRoles = 5; // Fewer say more about one employer than about the job.
 var minPayCompanies = 3; // One employer posting everywhere isn't a market.
