@@ -76,6 +76,41 @@ filters:
         - "gcp security"
       display_name: "Cloud Security"
 
+    detection_response:
+      keywords:
+        - "detection engineer"
+        - "threat detection"
+        - "detection & response"
+        - "detection and response"
+        - "incident response"
+        - "security operations"
+        - "threat hunt"
+        - "blue team"
+        - "soc analyst"
+        - "digital forensic"
+      display_name: "Detection & Response"
+
+    threat_intelligence:
+      keywords:
+        - "threat intel"
+      display_name: "Threat Intelligence"
+
+    infrastructure_security:
+      keywords:
+        - "infrastructure security"
+        - "platform security"
+        - "network security"
+      display_name: "Infrastructure Security"
+
+    governance_risk:
+      keywords:
+        - "grc"
+        - "security compliance"
+        - "security risk"
+        - "security governance"
+        - "security audit"
+      display_name: "Governance, Risk & Compliance"
+
   # Role levels - detect management vs IC
   levels:
     executive:
@@ -158,49 +193,40 @@ filters:
     display_name: "Remote"
 
   # --------------------------------------------------------------------------
-  # EXCLUDE RULES - Jobs matching these are filtered OUT before display
+  # EXCLUDE RULES - Jobs matching these are filtered OUT before display. The
+  # list covers every security job, so only add roles that merely mention it.
   # --------------------------------------------------------------------------
   exclude:
-    # Roles that are NOT offensive security focused
-    defensive_roles:
-      - "soc analyst"
-      - "incident response"
-      - "blue team"
-      - "defensive"
-      - "detection"
-      - "threat intel"
-      - "forensic"
-      
-    # Non-security roles
+    # Titles with these words always stay.
+    keep:
+      - "security engineer"
+      - "information security officer"
+      - "red team"
+
+    # For a narrower list, add words such as "incident response" or "detection".
+    defensive_roles: []
+
     non_security:
-      - "software engineer"
-      - "backend engineer"
-      - "frontend engineer"
-      - "full stack"
-      - "devops"
-      - "sre"
-      - "data engineer"
-      - "ml engineer"
-      - "machine learning"
-      - "product manager"
-      - "project manager"
-      - "program manager"
+      # Business roles
       - "recruiter"
       - "sales"
       - "marketing"
       - "customer success"
-      - "support engineer"
-      - "it support"
-      - "helpdesk"
-      
-    # Compliance/GRC roles
-    compliance:
-      - "compliance"
-      - "grc"
-      - "governance"
-      - "risk management"
-      - "auditor"
-      - "audit"
+      - "account executive"
+      - "account director"
+      - "account manager"
+      - "counsel"
+      - "government affairs"
+      - "national security"
+      # Guarding people and buildings
+      - "security officer"
+      - "security guard"
+      - "security operator"
+      - "physical security"
+      - "protective"
+
+    # For a narrower list, add words such as "compliance" or "audit".
+    compliance: []
 
 # =============================================================================
 # LEGACY DISPLAY SETTINGS (dashboard controls determine the displayed view)

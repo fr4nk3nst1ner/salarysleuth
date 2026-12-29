@@ -43,9 +43,9 @@ func isValidSalary(salary string) bool {
 	return num <= 5000000
 }
 
-// defaultDescription finds offensive security jobs whose titles vary. The last
-// two are employers whose jobs LinkedIn otherwise ranks too low to reach.
-const defaultDescription = `"offensive security"|"red team"|"attack engineer"|"penetration tester"|Horizon3.ai attack engineer|SailPoint red team`
+// defaultDescription finds security jobs, offensive ones above all. Horizon3.ai
+// and SailPoint are named because LinkedIn ranks their jobs too low to reach.
+const defaultDescription = `"offensive security"|"red team"|"attack engineer"|"penetration tester"|Horizon3.ai attack engineer|SailPoint red team|"security engineer"|cybersecurity`
 
 const noPay = "Not Available" // What the scraper says when no pay is posted.
 
@@ -368,72 +368,21 @@ func generateJobID(job Job) string {
 	return base
 }
 
-// filterOffsecJobs filters jobs based on configuration rules
-// Now uses config.yaml for filtering rules
-func filterOffsecJobs(jobs []Job) []Job {
+// filterSecurityJobs keeps the jobs that belong in the main list, by the rules
+// in config.yaml.
+func filterSecurityJobs(jobs []Job) []Job {
 	cfg, err := LoadConfig()
 	if err != nil {
 		log.Printf("Warning: Could not load config, using defaults: %v", err)
 		cfg = getDefaultConfig()
 	}
-
 	var filtered []Job
-
 	for _, job := range jobs {
-		titleLower := strings.ToLower(job.Title)
-
-		// Check exclusion rules from config
-		excluded := false
-
-		for _, kw := range cfg.Filters.Exclude.DefensiveRoles {
-			if strings.Contains(titleLower, strings.ToLower(kw)) {
-				excluded = true
-				break
-			}
-		}
-
-		if !excluded {
-			for _, kw := range cfg.Filters.Exclude.NonSecurity {
-				if strings.Contains(titleLower, strings.ToLower(kw)) {
-					excluded = true
-					break
-				}
-			}
-		}
-
-		if !excluded {
-			for _, kw := range cfg.Filters.Exclude.Compliance {
-				if strings.Contains(titleLower, strings.ToLower(kw)) {
-					excluded = true
-					break
-				}
-			}
-		}
-
-		if excluded {
-			continue
-		}
-
-		// Check if job matches any category from config
-		matchesCategory := false
-		for _, cat := range cfg.Filters.Categories {
-			for _, kw := range cat.Keywords {
-				if strings.Contains(titleLower, strings.ToLower(kw)) {
-					matchesCategory = true
-					break
-				}
-			}
-			if matchesCategory {
-				break
-			}
-		}
-
-		// Must match at least one category or contain "security"
-		if matchesCategory || strings.Contains(titleLower, "security") {
+		tags := TagJob(job, cfg).Tags
+		if !tags.IsExcluded && (len(tags.Categories) > 0 || titleHas(strings.ToLower(job.Title), []string{"security", "cyber"})) {
 			filtered = append(filtered, job)
 		}
 	}
-
 	return filtered
 }
 

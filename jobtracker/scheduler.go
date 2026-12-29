@@ -160,7 +160,7 @@ func runScheduledDefaultScan() ([]Job, error) {
 	scheduledScan.Lock()
 	defer scheduledScan.Unlock()
 	jobs, err := runSalarySleuthWithContext(withScope(context.Background(), scanScope{refresh: true, days: refreshDays}), config.Description, config.Pages)
-	return alertable(filterOffsecJobs(jobs)), err
+	return alertable(filterSecurityJobs(jobs)), err
 }
 
 func runScheduledCustomScan(query string) ([]Job, error) {

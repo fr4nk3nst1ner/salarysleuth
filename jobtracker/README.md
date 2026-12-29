@@ -69,9 +69,11 @@ need an admin.
 
 The daily scan runs several searches, set by `SCRAPE_DESCRIPTION` in `.env`:
 separate them with `|`, and quote exact phrases. Leave it out for the default,
-`"offensive security"|"red team"|"attack engineer"|"penetration tester"|Horizon3.ai attack engineer|SailPoint red team`.
+`"offensive security"|"red team"|"attack engineer"|"penetration tester"|Horizon3.ai attack engineer|SailPoint red team|"security engineer"|cybersecurity`.
 It also reads every security job from about 75 companies on Greenhouse, 22 on
 Lever and 103 on Ashby; the lists are in `internal/scraper`.
+The main list keeps every security job except business and guard roles, by the
+`exclude` rules in `config.yaml`; add words there for a narrower list.
 It reads LinkedIn jobs from the last 30 days, up to `SCRAPE_PAGES` pages of 10
 for each search in the United States and a quarter as many worldwide. LinkedIn never lists everything in one scan, so its
 jobs stay for 14 days after they were last seen.
