@@ -8,6 +8,8 @@ type SalaryInfo struct {
 	URL         string `json:"url"`
 	SalaryRange string `json:"salary_range"`
 	Source      string `json:"source"`
+	// Posted is the day the source says it was posted, such as "2026-12-29".
+	Posted string `json:"posted,omitempty"`
 	// International is set for jobs that are only outside the United States.
 	International bool `json:"international,omitempty"`
 	// Details is nil when the description was not read or says none of it.

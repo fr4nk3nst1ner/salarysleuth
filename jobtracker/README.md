@@ -79,6 +79,21 @@ filters for them. The scraper reads these with fixed rules in
 check the posting before relying on them. Company boards send descriptions with
 their listings; LinkedIn's are read from each job's page, together with pay.
 
+### Posting dates and job history
+
+Cards say when a job was posted, as its source states it. A date can be when a
+posting was drafted, and LinkedIn may show when it was last listed. "New" still
+means new to you, and alerts go by when the tracker first saw a job.
+
+Each scan adds what changed to `job_events/<month>.jsonl` in the data folder:
+one line each for jobs opened, closed, or with new or different pay, and one for
+the scan itself. Every month starts with the jobs then open, so a file can be
+read alone. A company board that wasn't read completely closes nothing.
+LinkedIn never lists everything, so its jobs are "unseen" after 14 days rather
+than closed. A job that is still posted but no longer fits a list is "dropped".
+After adding boards or loosening rules, "opened" jobs can be old: check their
+posting date. The record can't be rebuilt, so a restore keeps the newer one.
+
 ### Ready-made lists
 
 Software engineering jobs in the United States have a list of their own, which

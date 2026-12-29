@@ -59,7 +59,9 @@ func refreshReadyLists(ctx context.Context, scan func(context.Context, string, i
 
 func (l readyList) refresh(ctx context.Context, scan func(context.Context, string, int) []sourceOutcome) error {
 	outcomes := scan(withScope(ctx, scanScope{refresh: true, days: l.Days, boardsAlso: l.BoardsAlso}), l.Query, l.Pages)
+	var observed []Job
 	for i := range outcomes {
+		observed = append(observed, outcomes[i].Jobs...)
 		var kept []Job
 		for _, job := range outcomes[i].Jobs {
 			if l.Title.MatchString(job.Title) {
@@ -74,6 +76,7 @@ func (l readyList) refresh(ctx context.Context, scan func(context.Context, strin
 			return err // Never replace a list that can't be read.
 		}
 		_, after := mergeSourceResults(before, outcomes)
+		recordJobEvents(l.ID, observed, outcomes, before.Jobs, after.Jobs, time.Now())
 		log.Printf("%s list: %d jobs. %s", l.Name, len(after.Jobs), sourceSummary(after))
 		return l.save(after)
 	})

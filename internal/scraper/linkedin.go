@@ -156,6 +156,7 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 					URL:         jobURL,
 					SalaryRange: salary,
 					Source:      "linkedin",
+					Posted:      utils.PostedDayIn(s.Find("time").First().AttrOr("datetime", "")),
 				}
 
 				if id := jobPostingID(jobURL); !seen[id] {

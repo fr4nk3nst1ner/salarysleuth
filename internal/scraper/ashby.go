@@ -104,6 +104,7 @@ type ashbyJob struct {
 	Title              string       `json:"title"`
 	JobURL             string       `json:"jobUrl"`
 	Listed             *bool        `json:"isListed"`
+	PublishedAt        string       `json:"publishedAt"`
 	Location           string       `json:"location"`
 	Address            ashbyAddress `json:"address"`
 	WorkplaceType      string       `json:"workplaceType"`
@@ -268,6 +269,7 @@ func readAshbyJob(raw json.RawMessage, company, description string) (*models.Sal
 		return nil, true
 	}
 	info.Location = job.place()
+	info.Posted = utils.PostedDayIn(job.PublishedAt)
 	info.Details = utils.ReadDetails(job.DescriptionPlain)
 	if pay := job.pay(!utils.IsInternational(info.Location)); pay != "" {
 		info.SalaryRange = pay

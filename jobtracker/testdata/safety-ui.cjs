@@ -20,14 +20,14 @@ vm.createContext(context);
 vm.runInContext(shipped('escapeHtml'),context);
 const hostile = `"'><img src=x onerror=globalThis.compromised=true>&`;
 assert.equal(context.escapeHtml(hostile),'&quot;&#39;&gt;&lt;img src=x onerror=globalThis.compromised=true&gt;&amp;','quotes must be escaped in attributes as well as text');
-for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','isNewGroup','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
+for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','dayOf','timeAgo','isNewGroup','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
  vm.runInContext(shipped(name),context);
 }
 for(const bad of ['javascript:alert(1)','data:text/html,bad','//evil.test','/relative','java\nscript:alert(1)',' https://user:password@example.test']) {
  assert.equal(context.safeJobURL(bad),'',bad);
 }
 assert.equal(context.safeJobURL('https://example.test/job?q="hello"'),'https://example.test/job?q=%22hello%22');
-const job={id:hostile,company:hostile,title:hostile,location:hostile,url:'javascript:alert(1)',source:hostile,salary_range:hostile,details:{years:hostile,clearance:hostile,citizen:hostile,visa:hostile,needs:[hostile]}};
+const job={id:hostile,company:hostile,title:hostile,location:hostile,url:'javascript:alert(1)',source:hostile,salary_range:hostile,posted:hostile,details:{years:hostile,clearance:hostile,citizen:hostile,visa:hostile,needs:[hostile]}};
 const tags={categories:[hostile],level:hostile,certifications:[hostile],exclude_reason:hostile,is_excluded:true};
 const card=(...listings)=>context.renderJobCard({jobs:listings,firstSeen:Date.now()});
 const outputs=[card({job,tags}),card({job,tags},{job:{...job,salary_range:'$2'},tags})];

@@ -68,6 +68,7 @@ type Job struct {
 	// International is set for jobs that are only outside the United States.
 	International bool      `json:"international,omitempty"`
 	Source        string    `json:"source"`
+	Posted        string    `json:"posted,omitempty"` // The day the source says it was posted; FirstSeen is ours.
 	FirstSeen     time.Time `json:"first_seen"`
 	LastSeen      time.Time `json:"last_seen"`
 }
@@ -481,6 +482,9 @@ func processJobs(newJobs []Job, existingStore JobStore) ([]Job, JobStore) {
 			}
 			if job.Details != nil {
 				existing.Details = job.Details
+			}
+			if job.Posted != "" {
+				existing.Posted = job.Posted
 			}
 			existing.International, existing.URL = job.International, job.URL
 			existing.Title, existing.Location = job.Title, job.Location

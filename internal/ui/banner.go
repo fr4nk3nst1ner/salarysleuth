@@ -3,12 +3,12 @@ package ui
 import (
 	"fmt"
 	"math/rand"
-//	"strconv"
+	//	"strconv"
 	"strings"
 	"time"
 
-	"github.com/pterm/pterm"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/utils"
+	"github.com/pterm/pterm"
 )
 
 const bannerText = `
@@ -67,7 +67,7 @@ func ColorizeSalary(salary string) string {
 
 	// Convert salary string to numeric for comparison
 	numericValue := utils.ExtractNumericValue(salary)
-	
+
 	// Format the salary with commas
 	formattedSalary := utils.FormatSalary(salary)
 
@@ -81,4 +81,4 @@ func ColorizeSalary(salary string) string {
 	default:
 		return pterm.Red(formattedSalary) // Red for <$100K
 	}
-} 
+}
