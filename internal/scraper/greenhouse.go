@@ -149,7 +149,7 @@ var removedGreenhouseBoards = []string{"doordash", "notion", "canva", "snap", "s
 
 // ScrapeGreenhouse scrapes job listings from Greenhouse job boards
 func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
-	httpClient, clientErr := sourceClient(proxyURL)
+	httpClient, clientErr := tracedClient(proxyURL)
 	if clientErr != nil {
 		return nil, clientErr
 	}

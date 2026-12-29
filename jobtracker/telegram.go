@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/fr4nk3nst1ner/salarysleuth/jobtracker/internal/trace"
 )
 
 // TelegramMessage represents a message to send via Telegram
@@ -160,7 +162,20 @@ func sendTelegramMessageWithContext(ctx context.Context, botToken, chatID, text 
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		return telegramHTTPClient.Do(req)
+		// The address holds the bot token, so it stays out of the span.
+		_, span := trace.Start(ctx, trace.Client, "Telegram message")
+		span.Set("server.address", "api.telegram.org")
+		resp, err := telegramHTTPClient.Do(req)
+		if err != nil {
+			span.End("request failed")
+			return nil, err
+		}
+		span.Set("http.response.status_code", resp.StatusCode)
+		if resp.StatusCode >= 400 {
+			span.End(resp.Status)
+		}
+		span.End("")
+		return resp, nil
 	}
 	resp, err := post(jsonData)
 	if err != nil {

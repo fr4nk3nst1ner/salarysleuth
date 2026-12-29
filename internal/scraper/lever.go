@@ -85,7 +85,7 @@ var removedLeverBoards = []string{"secureframe", "threatconnect", "plaid", "colo
 
 // ScrapeLever scrapes job listings from Lever's public API
 func ScrapeLever(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
-	httpClient, clientErr := sourceClient(proxyURL)
+	httpClient, clientErr := tracedClient(proxyURL)
 	if clientErr != nil {
 		return nil, clientErr
 	}

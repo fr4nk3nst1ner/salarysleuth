@@ -128,7 +128,12 @@ proxy whose name has several addresses. The tracker reads them from
 `jobtracker/.env`. A refused request is tried from up to three more addresses,
 and addresses that refuse or don't answer rest for a few minutes. If no proxy
 works, requests go out directly. Company boards are always read directly, since
-they are fast that way. `-proxy` takes precedence.
+they are fast that way.
+
+To trace web requests, searches, scans and LinkedIn requests, set
+`OTEL_EXPORTER_OTLP_ENDPOINT` (for example `http://jaeger:4318`). Spans hold
+routes, timings, statuses, job counts and the proxy address used. They never
+hold search words, account names, visitor addresses or logins. `-proxy` takes precedence.
 
 Title and internship filters apply independently of `-remote` on every source,
 including partial streamed results. City searches require LinkedIn explicitly.

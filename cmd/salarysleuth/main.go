@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/models"
+	"github.com/fr4nk3nst1ner/salarysleuth/internal/trace"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/ui"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/utils"
 )
@@ -83,7 +84,9 @@ func main() {
 		log.Fatal("-json requires a job search")
 	}
 	if *postedPay {
-		if err := streamPostedPay(os.Stdin, os.Stdout, *proxyURL); err != nil {
+		err := streamPostedPay(os.Stdin, os.Stdout, *proxyURL)
+		trace.Flush()
+		if err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -166,6 +169,7 @@ func main() {
 		}
 
 		results, err = searchSource(src, searchOptions{description: *description, city: *city, title: *titleKeyword, proxy: *proxyURL, remote: *remoteOnly, internships: *internshipsOnly, topPay: *topPayOnly, debug: *debug, pages: *pages, days: *days, international: *international}, progress)
+		trace.Flush()
 
 		for _, warning := range progress.Warnings {
 			if warning.Code == "board_removed" {

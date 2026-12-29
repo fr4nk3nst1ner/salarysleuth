@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/fr4nk3nst1ner/salarysleuth/jobtracker/internal/trace"
 )
 
 // stripANSI removes ANSI escape codes from a string
@@ -154,6 +156,7 @@ func main() {
 
 	if *runScraper {
 		newJobs, store, err := refreshJobs(context.Background())
+		trace.Flush()
 		log.Print(sourceSummary(store))
 		if len(newJobs) > 0 {
 			ensureAlertsDir()
