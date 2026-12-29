@@ -2147,17 +2147,18 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 			var salaryHTML = '';
 			var posted = postedPay(job);
-			if (job.level_salary || posted) {
-				salaryHTML = '<div class="salary-info">';
-				if (posted) {
-					salaryHTML += '<span class="salary-badge posting">' + escapeHtml(posted) + ' <small>posted</small></span>';
-				}
-				if (job.level_salary) {
-					var levelsUrl = 'https://www.levels.fyi/companies/' + encodeURIComponent(job.company.toLowerCase().replace(/\s+/g, '-')) + '/salaries/';
-					salaryHTML += '<span class="salary-badge levels">' + escapeHtml(job.level_salary) + ' <small>est. by <a href="' + escapeHtml(levelsUrl) + '" target="_blank" rel="noopener" class="levels-link">Levels.fyi</a></small></span>';
-				}
-				salaryHTML += '</div>';
+			salaryHTML = '<div class="salary-info">';
+			if (posted) {
+				salaryHTML += '<span class="salary-badge posting">' + escapeHtml(posted) + ' <small>posted</small></span>';
 			}
+			var levelsUrl = 'https://www.levels.fyi/companies/' + encodeURIComponent(job.company.toLowerCase().trim().replace(/\s+/g, '-')) + '/salaries/';
+			var levelsLink = '<a href="' + escapeHtml(levelsUrl) + '" target="_blank" rel="noopener" class="levels-link">';
+			if (job.level_salary) {
+				salaryHTML += '<span class="salary-badge levels">' + escapeHtml(job.level_salary) + ' <small>est. by ' + levelsLink + 'Levels.fyi</a></small></span>';
+			} else {
+				salaryHTML += '<span class="salary-badge"><small>' + levelsLink + 'Check Levels.fyi</a></small></span>';
+			}
+			salaryHTML += '</div>';
 
 			var cardClass = 'job-card' + (isExcluded ? ' excluded' : '');
 
