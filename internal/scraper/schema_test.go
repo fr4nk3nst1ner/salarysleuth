@@ -40,7 +40,7 @@ func TestReviewPhase1MixedLinkedInCardsArePartial(t *testing.T) {
 	offlineSources(t, func(*http.Request) (*http.Response, error) {
 		return fixtureResponse(200, `<div class="base-card"><h3 class="base-search-card__title">Security Engineer</h3><h4 class="base-search-card__subtitle">Synthetic</h4><a class="base-card__full-link" href="https://example.invalid/one"></a></div><div class="base-card"><span class="new-title">Security Engineer</span><span class="new-company">Synthetic</span></div>`), nil
 	})
-	jobs, err := ScrapeLinkedIn("Security", "", "", false, false, false, 1, false, "", &models.ScrapeProgress{})
+	jobs, err := ScrapeLinkedIn("Security", "", "", false, false, false, 1, false, "", &models.ScrapeProgress{}, LinkedInOptions{})
 	if err == nil || len(jobs) != 1 {
 		t.Fatalf("mixed readable/unreadable cards: jobs=%d status=%s; expected preserved job and incomplete coverage", len(jobs), models.SourceStatus(err))
 	}

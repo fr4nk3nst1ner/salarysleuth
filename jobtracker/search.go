@@ -27,7 +27,8 @@ type searchRun struct {
 	started, finished          time.Time
 	running, canceled, revoked bool
 	guest, public              bool // public: a guest or a self-registered account
-	limited                    bool
+	limited, international     bool
+	readingPay                 bool
 	pages                      int
 	cached                     []sourceOutcome
 	results                    []TaggedJob
@@ -81,6 +82,10 @@ func (s *searchRegistry) start(owner, query string) (*searchRun, error) {
 
 // startAs admits a search. One answered from recent results needs no worker.
 func (s *searchRegistry) startAs(user User, query string, pages int, cached []sourceOutcome) (*searchRun, error) {
+	return s.startWithin(user, query, pages, false, cached)
+}
+
+func (s *searchRegistry) startWithin(user User, query string, pages int, international bool, cached []sourceOutcome) (*searchRun, error) {
 	owner := user.Username
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -110,7 +115,7 @@ func (s *searchRegistry) startAs(user User, query string, pages int, cached []so
 		id = generateEntryID()
 	}
 	run := &searchRun{id: id, owner: owner, query: query, done: make(chan struct{}), ctx: ctx, cancel: cancel, started: time.Now(), running: true, sources: make(map[string]SourceHealth),
-		guest: user.Role == guestRole, public: user.public(), pages: pages, cached: cached, accountCreatedAt: user.CreatedAt}
+		guest: user.Role == guestRole, public: user.public(), pages: pages, international: international, cached: cached, accountCreatedAt: user.CreatedAt}
 	s.runs[id], s.current[owner] = run, id
 	return run, nil
 }
@@ -127,6 +132,29 @@ func (s *searchRegistry) addSource(id string, outcome sourceOutcome, jobs []Tagg
 		jobs, run.limited = jobs[:maxPublicJobsPerSource], true
 	}
 	run.results = append(run.results, jobs...)
+}
+
+// setPay adds posted pay to a job already shown.
+func (s *searchRegistry) setPay(id, link, pay string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run := s.runs[id]
+	if run == nil {
+		return
+	}
+	for i := range run.results {
+		if job := &run.results[i].Job; job.URL == link && needsPay(*job) {
+			job.SalaryRange, job.PayChecked = pay, true
+		}
+	}
+}
+
+func (s *searchRegistry) setReadingPay(id string, reading bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run := s.runs[id]; run != nil {
+		run.readingPay = reading
+	}
 }
 
 func (s *searchRegistry) finish(id string) ([]TaggedJob, bool) {
@@ -202,7 +230,7 @@ func (s *searchRegistry) snapshot(owner, id string) (map[string]interface{}, boo
 	if run.owner != owner || run.revoked {
 		return nil, false
 	}
-	results := append([]TaggedJob(nil), run.results...)
+	results := dropRepeats(run.results)
 	health := make(map[string]SourceHealth, len(run.sources))
 	for source, state := range run.sources {
 		state.Warnings = append([]sourceWarning(nil), state.Warnings...)
@@ -222,6 +250,9 @@ func (s *searchRegistry) snapshot(owner, id string) (map[string]interface{}, boo
 	}
 	if run.running {
 		response["message"] = fmt.Sprintf("Searching for: %s... Found %d jobs so far, waiting for more sources...", run.query, len(results))
+		if run.readingPay && len(run.sources) == len(scanSources) {
+			response["message"] = fmt.Sprintf("Found %d jobs for %s. Checking job pages for posted pay...", len(results), run.query)
+		}
 	}
 	if run.limited {
 		response["limited"] = maxPublicJobsPerSource
@@ -256,16 +287,29 @@ func executeCustomSearch(run *searchRun) {
 		workers.Add(1)
 		go func(i int, source string) {
 			defer workers.Done()
-			ctx, cancel := context.WithTimeout(run.ctx, 3*time.Minute)
+			ctx, cancel := context.WithTimeout(withScope(run.ctx, scanScope{international: run.international}), 3*time.Minute)
 			defer cancel()
 			outcome := customSearchSource(ctx, run.query, run.pages, source)
-			outcomes[i] = outcome
+			if run.public && len(outcome.Jobs) > maxPublicJobsPerSource+1 {
+				outcome.Jobs = outcome.Jobs[:maxPublicJobsPerSource+1] // One more shows there were more.
+			}
 			searches.addSource(run.id, outcome, TagJobs(outcome.Jobs, cfg))
+			if source == "linkedin" {
+				searches.setReadingPay(run.id, true)
+				read := make(map[string]string)
+				findPostedPay(run.ctx, outcome.Jobs, searchPayBudget, func() bool { return payReadAllowed(run.public) }, func(link, pay string) {
+					read[link] = pay
+					searches.setPay(run.id, link, pay)
+				})
+				setPostedPay(outcome.Jobs, read)
+				searches.setReadingPay(run.id, false)
+			}
+			outcomes[i] = outcome
 		}(i, source)
 	}
 	workers.Wait()
 	if run.public && run.cached == nil {
-		recentSearches.put(run.query, outcomes, time.Now())
+		recentSearches.put(cacheName(run.query, run.international), outcomes, time.Now())
 	}
 	if run.guest { // No account to check, and no history to keep.
 		searches.finish(run.id)
@@ -310,13 +354,15 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		Query string `json:"query"`
+		Query         string `json:"query"`
+		International bool   `json:"international"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil {
 		jsonError(w, "Invalid request", http.StatusBadRequest)
 		return
 	}
-	request.Query = strings.TrimSpace(request.Query)
+	// "|" separates searches for the scraper; one request is one search.
+	request.Query = strings.TrimSpace(strings.ReplaceAll(request.Query, "|", " "))
 	if len(request.Query) < 3 || len(request.Query) > 100 {
 		jsonError(w, "Search query must be 3 to 100 characters", http.StatusBadRequest)
 		return
@@ -333,7 +379,7 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 	var cached []sourceOutcome
 	undo := func() {}
 	if user.public() {
-		cached = recentSearches.get(request.Query, time.Now())
+		cached = recentSearches.get(cacheName(request.Query, request.International), time.Now())
 		rules := newSearchRules(user, clientAddress(r))
 		if cached != nil {
 			rules = repeatSearchRules(clientAddress(r))
@@ -352,7 +398,7 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	run, err := searches.startAs(user, request.Query, pages, cached)
+	run, err := searches.startWithin(user, request.Query, pages, request.International, cached)
 	if err != nil {
 		undo()
 		jsonError(w, err.Error(), http.StatusTooManyRequests)

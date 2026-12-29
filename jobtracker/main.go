@@ -40,18 +40,28 @@ func isValidSalary(salary string) bool {
 	return num <= 5000000
 }
 
+// defaultDescription finds offensive security jobs whose titles vary. The last
+// two are employers whose jobs LinkedIn otherwise ranks too low to reach.
+const defaultDescription = `"offensive security"|"red team"|"attack engineer"|"penetration tester"|Horizon3.ai attack engineer|SailPoint red team`
+
+const noPay = "Not Available" // What the scraper says when no pay is posted.
+
 // Job represents a curated job listing
 type Job struct {
-	ID          string    `json:"id"`
-	Company     string    `json:"company"`
-	Title       string    `json:"title"`
-	Location    string    `json:"location"`
-	URL         string    `json:"url"`
-	SalaryRange string    `json:"salary_range,omitempty"`
-	LevelSalary string    `json:"level_salary,omitempty"`
-	Source      string    `json:"source"`
-	FirstSeen   time.Time `json:"first_seen"`
-	LastSeen    time.Time `json:"last_seen"`
+	ID          string `json:"id"`
+	Company     string `json:"company"`
+	Title       string `json:"title"`
+	Location    string `json:"location"`
+	URL         string `json:"url"`
+	SalaryRange string `json:"salary_range,omitempty"`
+	LevelSalary string `json:"level_salary,omitempty"`
+	// PayChecked is set once the job's own page was read for posted pay.
+	PayChecked bool `json:"pay_checked,omitempty"`
+	// International is set for jobs that are only outside the United States.
+	International bool      `json:"international,omitempty"`
+	Source        string    `json:"source"`
+	FirstSeen     time.Time `json:"first_seen"`
+	LastSeen      time.Time `json:"last_seen"`
 }
 
 // JobStore represents the stored job data
@@ -80,7 +90,7 @@ func main() {
 	webOnly := flag.Bool("web", false, "Run only the web server")
 	webPort := flag.Int("port", 8080, "Web server port")
 	pages := flag.Int("pages", 20, "Number of pages to scrape")
-	description := flag.String("description", "Offensive Security", "Job description to search for")
+	description := flag.String("description", defaultDescription, "Job to search for; separate several with |, and quote exact phrases")
 	backupTo := flag.String("backup", "", "Write a checked backup of the data directory into this folder")
 	checkFile := flag.String("check-backup", "", "Check a backup file without changing anything")
 	restoreFile := flag.String("restore", "", "Replace the data directory with this backup (stop the tracker first)")
@@ -429,20 +439,40 @@ func filterOffsecJobs(jobs []Job) []Job {
 	return filtered
 }
 
+// postingLink identifies a LinkedIn posting whatever search it came from.
+func postingLink(job Job) string {
+	if job.Source != "linkedin" {
+		return ""
+	}
+	return strings.SplitN(job.URL, "?", 2)[0]
+}
+
 // processJobs compares new jobs with existing ones, returns new jobs and updated store
 func processJobs(newJobs []Job, existingStore JobStore) ([]Job, JobStore) {
 	now := time.Now()
 
 	// Create a map of existing jobs by ID
 	existingMap := make(map[string]*Job)
+	existingLinks, newLinks := make(map[string]*Job), make(map[string]bool)
 	for i := range existingStore.Jobs {
 		existingMap[existingStore.Jobs[i].ID] = &existingStore.Jobs[i]
+		if link := postingLink(existingStore.Jobs[i]); link != "" {
+			existingLinks[link] = &existingStore.Jobs[i]
+		}
 	}
 
 	// Create a map of new jobs by ID
 	newMap := make(map[string]bool)
-	for _, job := range newJobs {
-		newMap[job.ID] = true
+	for i := range newJobs {
+		// Older versions kept LinkedIn's tracking text in the link, which could
+		// give one job a new ID in each scan. Keep the ID it already has.
+		if link := postingLink(newJobs[i]); link != "" {
+			if existing := existingLinks[link]; existing != nil && existingMap[newJobs[i].ID] == nil {
+				newJobs[i].ID = existing.ID
+			}
+			newLinks[link] = true
+		}
+		newMap[newJobs[i].ID] = true
 	}
 
 	var actuallyNewJobs []Job
@@ -459,9 +489,13 @@ func processJobs(newJobs []Job, existingStore JobStore) ([]Job, JobStore) {
 			if job.LevelSalary != "" && existing.LevelSalary == "" {
 				existing.LevelSalary = job.LevelSalary
 			}
-			if job.SalaryRange != "" && existing.SalaryRange == "" {
+			if existing.SalaryRange == noPay { // Saved by older versions.
+				existing.SalaryRange = ""
+			}
+			if job.SalaryRange != "" {
 				existing.SalaryRange = job.SalaryRange
 			}
+			existing.International, existing.URL = job.International, job.URL
 
 			updatedJobs = append(updatedJobs, *existing)
 		} else {
@@ -475,7 +509,7 @@ func processJobs(newJobs []Job, existingStore JobStore) ([]Job, JobStore) {
 
 	// Unqualified observations never authorize removal. Source coverage is applied by mergeSourceResults.
 	for _, existing := range existingStore.Jobs {
-		if !newMap[existing.ID] {
+		if !newMap[existing.ID] && !newLinks[postingLink(existing)] {
 			updatedJobs = append(updatedJobs, existing)
 		}
 	}

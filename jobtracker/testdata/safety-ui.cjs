@@ -28,7 +28,7 @@ vm.createContext(context);
 vm.runInContext(shipped('escapeHtml'),context);
 const hostile = `"'><img src=x onerror=globalThis.compromised=true>&`;
 assert.equal(context.escapeHtml(hostile),'&quot;&#39;&gt;&lt;img src=x onerror=globalThis.compromised=true&gt;&amp;','quotes must be escaped in attributes as well as text');
-for(const name of ['safeJobURL','jobLinkAttributes','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
+for(const name of ['postedPay','safeJobURL','jobLinkAttributes','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
  vm.runInContext(shipped(name),context);
 }
 for(const bad of ['javascript:alert(1)','data:text/html,bad','//evil.test','/relative','java\nscript:alert(1)',' https://user:password@example.test']) {
@@ -41,6 +41,9 @@ const outputs=[context.renderJobCard({job,tags})];
 assert.match(outputs[0],/badge-excluded/,'the default list marks excluded jobs');
 context.viewingSearchResults=true;outputs.push(context.renderJobCard({job,tags}));context.viewingSearchResults=false;
 assert(!/excluded/.test(outputs[1]),'a search for another job is not judged by the security rules');
+const paid=context.renderJobCard({job:{...job,salary_range:'$320,000 - $405,000',level_salary:'$723,456'},tags});
+assert(paid.indexOf('$320,000')<paid.indexOf('$723,456'),'posted pay comes before the company estimate');
+assert(!/Not Available/.test(context.renderJobCard({job:{...job,salary_range:'Not Available'},tags})),'no pay is not shown as pay');
 context.renderSavedJobsList([{...job,job_id:hostile,saved_at:'2026-12-28'}]);outputs.push(elements.get('saved-jobs-list').innerHTML);
 outputs.push(context.renderHistoryEntry({type:'custom_search',id:hostile,query:hostile,result_count:1,results_file:'one.json'},false));
 outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile},result_count:1},false));

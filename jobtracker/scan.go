@@ -59,13 +59,42 @@ func outcomeError(outcomes []sourceOutcome) error {
 	return nil
 }
 
+// scanScope says how far a scan reaches. It travels in the context.
+type scanScope struct {
+	international bool
+	boardsAlso    string // One more search for company job boards only.
+	days          int    // LinkedIn jobs posted in the last days; 0 for any time.
+}
+
+type scanScopeKey struct{}
+
+func withScope(ctx context.Context, scope scanScope) context.Context {
+	return context.WithValue(ctx, scanScopeKey{}, scope)
+}
+
+func scopeOf(ctx context.Context) scanScope {
+	scope, _ := ctx.Value(scanScopeKey{}).(scanScope)
+	return scope
+}
+
 func scanSource(ctx context.Context, query string, pages int, source string) sourceOutcome {
 	result := sourceOutcome{Source: source, Status: "failed", Final: true}
 	executable := findSalarySleuthExecutable()
 	if executable == "" {
 		return result
 	}
-	command := exec.CommandContext(ctx, executable, "-nobanner", "-json", "-pages", fmt.Sprint(pages), "-source", source, "-description", query)
+	args := []string{"-nobanner", "-json", "-pages", fmt.Sprint(pages), "-source", source, "-description", query}
+	scope := scopeOf(ctx)
+	if scope.boardsAlso != "" && source != "linkedin" {
+		args[len(args)-1] += "|" + scope.boardsAlso
+	}
+	if scope.international {
+		args = append(args, "-international")
+	}
+	if scope.days > 0 {
+		args = append(args, "-days", fmt.Sprint(scope.days))
+	}
+	command := exec.CommandContext(ctx, executable, args...)
 	output, runErr := command.Output()
 	scanner := bufio.NewScanner(strings.NewReader(string(output)))
 	scanner.Buffer(make([]byte, 4096), 16*1024*1024)
@@ -119,6 +148,9 @@ func scanSource(ctx context.Context, query string, pages int, source string) sou
 	now := time.Now()
 	for i := range result.Jobs {
 		result.Jobs[i].Source = source
+		if result.Jobs[i].SalaryRange == noPay {
+			result.Jobs[i].SalaryRange = ""
+		}
 		result.Jobs[i].ID = generateJobID(result.Jobs[i])
 		result.Jobs[i].FirstSeen = now
 		result.Jobs[i].LastSeen = now
@@ -126,11 +158,19 @@ func scanSource(ctx context.Context, query string, pages int, source string) sou
 	return result
 }
 
+const (
+	sourceTimeout = 25 * time.Minute // LinkedIn is read one page at a time.
+	refreshDays   = 30
+	// LinkedIn never lists everything in one scan, so a job stays this long
+	// after it was last seen.
+	keepUnseenLinkedIn = 14 * 24 * time.Hour
+)
+
 func scanAll(ctx context.Context, query string, pages int) []sourceOutcome {
 	results := make(chan sourceOutcome, len(scanSources))
 	for _, source := range scanSources {
 		go func(source string) {
-			sourceCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			sourceCtx, cancel := context.WithTimeout(ctx, sourceTimeout)
 			defer cancel()
 			results <- scanSource(sourceCtx, query, pages, source)
 		}(source)
@@ -145,6 +185,27 @@ func scanAll(ctx context.Context, query string, pages int) []sourceOutcome {
 		outcomes = append(outcomes, bySource[source])
 	}
 	return outcomes
+}
+
+// dropRepeats leaves out a LinkedIn copy of a job that a company board lists,
+// because the board's own listing is complete.
+func dropRepeats(jobs []TaggedJob) []TaggedJob {
+	name := func(job Job) string {
+		return strings.ToLower(strings.Join(strings.Fields(job.Company+"|"+job.Title), " "))
+	}
+	boards := make(map[string]bool)
+	for _, job := range jobs {
+		if job.Job.Source != "linkedin" && !job.Job.International && job.Job.Company != "" {
+			boards[name(job.Job)] = true
+		}
+	}
+	kept := make([]TaggedJob, 0, len(jobs))
+	for _, job := range jobs {
+		if job.Job.Source != "linkedin" || !boards[name(job.Job)] {
+			kept = append(kept, job)
+		}
+	}
+	return kept
 }
 
 func outcomeJobs(outcomes []sourceOutcome) []Job {
@@ -186,7 +247,8 @@ func mergeSourceResults(before JobStore, outcomes []sourceOutcome) ([]Job, JobSt
 	}
 	kept := make([]Job, 0, len(after.Jobs))
 	for _, j := range after.Jobs {
-		if !complete[j.Source] || seen[j.ID] || retainedForMissingBoard(j, retained[j.Source]) {
+		recent := j.Source == "linkedin" && now.Sub(j.LastSeen) < keepUnseenLinkedIn
+		if !complete[j.Source] || seen[j.ID] || recent || retainedForMissingBoard(j, retained[j.Source]) {
 			kept = append(kept, j)
 		}
 	}
@@ -226,7 +288,10 @@ func mergeSourceWarnings(previous, current []sourceWarning) []sourceWarning {
 }
 
 func refreshJobs(ctx context.Context) ([]Job, JobStore, error) {
-	return refreshWith(ctx, scanAll, 3, 5*time.Second)
+	// The list holds international jobs too; the page hides them until asked.
+	newJobs, store, err := refreshWith(withScope(ctx, scanScope{international: true, days: refreshDays, boardsAlso: "security"}), scanAll, 1, 0)
+	newJobs, store = addPostedPay(ctx, store, newJobs)
+	return newJobs, store, err
 }
 
 func refreshWith(ctx context.Context, scan func(context.Context, string, int) []sourceOutcome, passes int, pause time.Duration) ([]Job, JobStore, error) {

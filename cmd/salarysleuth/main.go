@@ -49,12 +49,15 @@ func printExamples() {
 func main() {
 	machine := flag.Bool("json", false, "Stream versioned per-source JSON outcomes and cumulative jobs")
 	// Command line flags
-	description := flag.String("description", "", "Job description to search for")
+	description := flag.String("description", "", "Job to search for; separate several with |, and quote exact phrases")
 	city := flag.String("city", "", "City to search in")
 	titleKeyword := flag.String("title", "", "Title keyword to filter by")
 	pages := flag.Int("pages", 10, "Number of pages to scrape")
 	source := flag.String("source", "", "Source to scrape (linkedin, greenhouse, lever, monster, indeed). If not specified, searches all sources.")
 	remoteOnly := flag.Bool("remote", false, "Only show remote positions")
+	international := flag.Bool("international", false, "Include jobs outside the United States")
+	days := flag.Int("days", 0, "Only LinkedIn jobs posted in the last days (0 for any time)")
+	postedPay := flag.Bool("posted-pay", false, "Read LinkedIn job links from stdin and stream the pay each one posts as JSON")
 	internshipsOnly := flag.Bool("internships", false, "Only show internship positions")
 	topPayOnly := flag.Bool("top-pay", false, "Only show jobs from top paying companies according to levels.fyi")
 	debug := flag.Bool("debug", false, "Enable debug mode")
@@ -78,6 +81,12 @@ func main() {
 	}
 	if *machine && (*examples || *topPayingCompanies) {
 		log.Fatal("-json requires a job search")
+	}
+	if *postedPay {
+		if err := streamPostedPay(os.Stdin, os.Stdout, *proxyURL); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if *machine {
 		*silence = true
@@ -156,7 +165,7 @@ func main() {
 			fmt.Printf("\nSearching source: %s\n", src)
 		}
 
-		results, err = searchSource(src, searchOptions{description: *description, city: *city, title: *titleKeyword, proxy: *proxyURL, remote: *remoteOnly, internships: *internshipsOnly, topPay: *topPayOnly, debug: *debug, pages: *pages}, progress)
+		results, err = searchSource(src, searchOptions{description: *description, city: *city, title: *titleKeyword, proxy: *proxyURL, remote: *remoteOnly, internships: *internshipsOnly, topPay: *topPayOnly, debug: *debug, pages: *pages, days: *days, international: *international}, progress)
 
 		for _, warning := range progress.Warnings {
 			if warning.Code == "board_removed" {

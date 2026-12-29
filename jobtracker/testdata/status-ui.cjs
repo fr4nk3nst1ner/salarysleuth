@@ -24,12 +24,12 @@ const context = {
   resetSearchUI() { context.document.getElementById('custom-search-btn').disabled = false; }, checkRefreshStatus() {}, clearInterval() {},
   setTimeout() { reloads++; }, location: { reload() {} },
   activeSearchRunID: 'test-run', searchRequestSequence: 0,
-  searchPollingInterval: 1, refreshPollingInterval: 1, lastPartialCount: 0,
+  searchPollingInterval: 1, refreshPollingInterval: 1, lastPartialShown: '',
   console, viewingSearchResults: false, allJobs: [], latestSearchRunID: null,
   toggleSearchFilters() {}, applyFilters() {}, setInterval: () => 1,
 };
 vm.createContext(context);
-for (const name of ['escapeHtml', 'checkActiveSearch', 'closeSearchResults', 'runCustomSearch', 'searchRefused', 'revealPanel', 'rememberClosedSearch', 'wasSearchClosed', 'renderSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {
+for (const name of ['escapeHtml', 'postedPay', 'checkActiveSearch', 'closeSearchResults', 'runCustomSearch', 'searchRefused', 'revealPanel', 'rememberClosedSearch', 'wasSearchClosed', 'renderSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {
   vm.runInContext(shipped(name), context);
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -45,9 +45,9 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     assert.match(toast.title.toLowerCase(), new RegExp(status === 'success' ? 'complete' : status));
     assert.equal(toast.type === 'success', status === 'success');
   }
-  response = { run_id: 'test-run', status: 'running', is_searching: true, results: [{ id: 'early' }], sources: { lever: { status: 'failed' }, linkedin: { status: 'success' } }, message: 'Waiting for other sources' };
+  response = { run_id: 'test-run', status: 'running', is_searching: true, results: [{ job: { id: 'early' } }], sources: { lever: { status: 'failed' }, linkedin: { status: 'success' } }, message: 'Waiting for other sources' };
   context.pollSearchStatus(); await tick();
-  assert.equal(displayed[0].id, 'early');
+  assert.equal(displayed[0].job.id, 'early');
   assert.equal(healthLoads, 0);
   assert.equal(elements.get('search-status-msg').textContent, 'Waiting for other sources lever: failed.', 'a failed source shows during the search');
   // On page load, an ended search must not hide the default jobs.

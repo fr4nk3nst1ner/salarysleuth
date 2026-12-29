@@ -1,9 +1,11 @@
 package scraper
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand"
 	"net/http"
 	"os"
@@ -17,8 +19,10 @@ import (
 
 const (
 	greenhouseAPIURL   = "https://api.greenhouse.io/v1/boards"
-	minGreenhouseDelay = 1 * time.Second
-	maxGreenhouseDelay = 3 * time.Second
+	minGreenhouseDelay = 200 * time.Millisecond
+	maxGreenhouseDelay = 500 * time.Millisecond
+	// Above this many matches, read one page with every job instead.
+	maxGreenhouseDetails = 10
 )
 
 // GreenhouseJobsResponse represents the response from the Greenhouse jobs API
@@ -61,7 +65,7 @@ type GreenhouseJobDetail struct {
 	} `json:"metadata"`
 }
 
-// List of major tech companies that use Greenhouse
+// Tech and security companies that publish their jobs on Greenhouse
 var greenhouseCompanies = []string{
 	"discord",
 	"airbnb",
@@ -90,6 +94,55 @@ var greenhouseCompanies = []string{
 	"calendly",
 	"asana",
 	"webflow",
+	"anthropic",
+	"censys",
+	"toast",
+	"bishopfox",
+	"specterops",
+	"praetorian",
+	"synack",
+	"bugcrowd",
+	"cobaltio",
+	"sentinellabs",
+	"wizinc",
+	"okta",
+	"cloudflare",
+	"zscaler",
+	"tanium",
+	"huntress",
+	"expel",
+	"chainguard",
+	"dragos",
+	"recordedfuture",
+	"axonius",
+	"orcasecurity",
+	"bitwarden",
+	"safebreach",
+	"corelight",
+	"securityscorecard",
+	"sumologic",
+	"reddit",
+	"roblox",
+	"scaleai",
+	"spacex",
+	"andurilindustries",
+	"block",
+	"verkada",
+	"nuro",
+	"waymo",
+	"rubrik",
+	"grafanalabs",
+	"mercury",
+	"tailscale",
+	"fastly",
+	"twilio",
+	"duolingo",
+	"pagerduty",
+	"samsara",
+	"squarespace",
+	"snorkelai",
+	"coreweave",
+	"togetherai",
 }
 
 var removedGreenhouseBoards = []string{"doordash", "notion", "canva", "snap", "square", "rippling", "hashicorp", "confluent", "snowflake", "dbt", "miro", "loom", "zapier", "monday", "clickup", "linear", "retool", "framer"}
@@ -148,50 +201,24 @@ func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string
 		completed++
 		// Filter jobs by description and process them
 		matchingJobs := 0
+		wanted := make(map[int64]bool)
 		for _, job := range jobs {
-			titleLower := strings.ToLower(job.Title)
-			descLower := strings.ToLower(description)
-			matched := strings.Contains(titleLower, descLower)
-			if !matched {
-				for _, word := range strings.Fields(descLower) {
-					if len(word) >= 4 && strings.Contains(titleLower, word) {
-						matched = true
-						break
-					}
-				}
+			if utils.TitleMatches(job.Title, description) && !job.optionalFieldsInvalid {
+				wanted[job.ID] = true
 			}
+		}
+		pay := greenhousePay(httpClient, company, wanted, debug)
+		for _, job := range jobs {
+			matched := utils.TitleMatches(job.Title, description)
 			if !matched {
 				continue
 			}
 
 			matchingJobs++
 
-			// Get detailed job info to extract salary
-			salary := "Not Available"
-			var jobDetail *GreenhouseJobDetail
-			if !job.optionalFieldsInvalid {
-				jobDetail, _ = fetchGreenhouseJobDetail(httpClient, company, job.ID, debug)
-			}
-			if jobDetail != nil && jobDetail.Content != "" {
-				// Try to find salary in the job content
-				if salaryMatch := utils.FindSalaryInText(jobDetail.Content); salaryMatch != "" {
-					salary = salaryMatch
-					if debug {
-						fmt.Fprintf(os.Stderr, "Found salary %s for job %s\n", salary, job.Title)
-					}
-				}
-
-				// Also check metadata for salary info
-				for _, meta := range jobDetail.Metadata {
-					metaName := strings.ToLower(meta.Name)
-					if strings.Contains(metaName, "salary") || strings.Contains(metaName, "compensation") {
-						if strVal, ok := meta.Value.(string); ok && strVal != "" {
-							if salary == "Not Available" {
-								salary = strVal
-							}
-						}
-					}
-				}
+			salary := pay[job.ID]
+			if salary == "" {
+				salary = "Not Available"
 			}
 
 			// Format company name with proper capitalization
@@ -305,6 +332,76 @@ func fetchGreenhouseJobs(httpClient *http.Client, company string, debug bool) ([
 	return valid, nil
 }
 
+// greenhousePay returns the pay posted for the wanted jobs.
+func greenhousePay(httpClient *http.Client, company string, wanted map[int64]bool, debug bool) map[int64]string {
+	pay := make(map[int64]string)
+	if len(wanted) <= maxGreenhouseDetails {
+		for id := range wanted {
+			if detail, err := fetchGreenhouseJobDetail(httpClient, company, id, debug); err == nil {
+				pay[id] = detail.pay()
+			}
+		}
+		return pay
+	}
+	req, err := http.NewRequest("GET", fmt.Sprintf("%s/%s/jobs?content=true", greenhouseAPIURL, company), nil)
+	if err != nil {
+		return pay
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return pay
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return pay
+	}
+	// Large boards send 40 MB, so read one job at a time.
+	var body io.Reader = resp.Body
+	if resp.Header.Get("Content-Encoding") == "gzip" {
+		if body, err = gzip.NewReader(resp.Body); err != nil {
+			return pay
+		}
+	}
+	decoder := json.NewDecoder(body)
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return pay
+		}
+		if token == "jobs" {
+			break
+		}
+	}
+	if _, err := decoder.Token(); err != nil {
+		return pay
+	}
+	for decoder.More() {
+		var raw json.RawMessage
+		if decoder.Decode(&raw) != nil {
+			return pay
+		}
+		var detail GreenhouseJobDetail
+		if json.Unmarshal(raw, &detail) == nil && wanted[detail.ID] {
+			pay[detail.ID] = detail.pay()
+		}
+	}
+	return pay
+}
+
+func (d *GreenhouseJobDetail) pay() string {
+	if pay := utils.FindSalaryInText(d.Content); pay != "" {
+		return pay
+	}
+	for _, field := range d.Metadata {
+		name := strings.ToLower(field.Name)
+		if value, ok := field.Value.(string); ok && value != "" && (strings.Contains(name, "salary") || strings.Contains(name, "compensation")) {
+			return value
+		}
+	}
+	return ""
+}
+
 // fetchGreenhouseJobDetail fetches detailed job information including content
 func fetchGreenhouseJobDetail(httpClient *http.Client, company string, jobID int64, debug bool) (*GreenhouseJobDetail, error) {
 	url := fmt.Sprintf("%s/%s/jobs/%d", greenhouseAPIURL, company, jobID)
@@ -348,51 +445,69 @@ func fetchGreenhouseJobDetail(httpClient *http.Client, company string, jobID int
 func formatCompanyName(slug string) string {
 	// Special cases for company names
 	specialNames := map[string]string{
-		"discord":    "Discord",
-		"airbnb":     "Airbnb",
-		"pinterest":  "Pinterest",
-		"dropbox":    "Dropbox",
-		"instacart":  "Instacart",
-		"doordash":   "DoorDash",
-		"lyft":       "Lyft",
-		"stripe":     "Stripe",
-		"coinbase":   "Coinbase",
-		"robinhood":  "Robinhood",
-		"figma":      "Figma",
-		"notion":     "Notion",
-		"airtable":   "Airtable",
-		"canva":      "Canva",
-		"gitlab":     "GitLab",
-		"twitch":     "Twitch",
-		"snap":       "Snap",
-		"square":     "Square",
-		"affirm":     "Affirm",
-		"brex":       "Brex",
-		"ramp":       "Ramp",
-		"chime":      "Chime",
-		"gusto":      "Gusto",
-		"rippling":   "Rippling",
-		"lattice":    "Lattice",
-		"vercel":     "Vercel",
-		"hashicorp":  "HashiCorp",
-		"datadog":    "Datadog",
-		"mongodb":    "MongoDB",
-		"elastic":    "Elastic",
-		"confluent":  "Confluent",
-		"snowflake":  "Snowflake",
-		"databricks": "Databricks",
-		"dbt":        "dbt Labs",
-		"miro":       "Miro",
-		"loom":       "Loom",
-		"calendly":   "Calendly",
-		"zapier":     "Zapier",
-		"asana":      "Asana",
-		"monday":     "monday.com",
-		"clickup":    "ClickUp",
-		"linear":     "Linear",
-		"retool":     "Retool",
-		"webflow":    "Webflow",
-		"framer":     "Framer",
+		"discord":           "Discord",
+		"airbnb":            "Airbnb",
+		"pinterest":         "Pinterest",
+		"dropbox":           "Dropbox",
+		"instacart":         "Instacart",
+		"doordash":          "DoorDash",
+		"lyft":              "Lyft",
+		"stripe":            "Stripe",
+		"coinbase":          "Coinbase",
+		"robinhood":         "Robinhood",
+		"figma":             "Figma",
+		"notion":            "Notion",
+		"airtable":          "Airtable",
+		"canva":             "Canva",
+		"gitlab":            "GitLab",
+		"twitch":            "Twitch",
+		"snap":              "Snap",
+		"square":            "Square",
+		"affirm":            "Affirm",
+		"brex":              "Brex",
+		"ramp":              "Ramp",
+		"chime":             "Chime",
+		"gusto":             "Gusto",
+		"rippling":          "Rippling",
+		"lattice":           "Lattice",
+		"vercel":            "Vercel",
+		"hashicorp":         "HashiCorp",
+		"datadog":           "Datadog",
+		"mongodb":           "MongoDB",
+		"elastic":           "Elastic",
+		"confluent":         "Confluent",
+		"snowflake":         "Snowflake",
+		"databricks":        "Databricks",
+		"dbt":               "dbt Labs",
+		"miro":              "Miro",
+		"loom":              "Loom",
+		"calendly":          "Calendly",
+		"zapier":            "Zapier",
+		"asana":             "Asana",
+		"monday":            "monday.com",
+		"clickup":           "ClickUp",
+		"linear":            "Linear",
+		"retool":            "Retool",
+		"webflow":           "Webflow",
+		"framer":            "Framer",
+		"bishopfox":         "Bishop Fox",
+		"specterops":        "SpecterOps",
+		"cobaltio":          "Cobalt",
+		"sentinellabs":      "SentinelOne",
+		"wizinc":            "Wiz",
+		"recordedfuture":    "Recorded Future",
+		"orcasecurity":      "Orca Security",
+		"safebreach":        "SafeBreach",
+		"securityscorecard": "SecurityScorecard",
+		"sumologic":         "Sumo Logic",
+		"scaleai":           "Scale AI",
+		"spacex":            "SpaceX",
+		"andurilindustries": "Anduril Industries",
+		"grafanalabs":       "Grafana Labs",
+		"pagerduty":         "PagerDuty",
+		"snorkelai":         "Snorkel AI",
+		"coreweave":         "CoreWeave",
+		"togetherai":        "Together AI",
 	}
 
 	if name, ok := specialNames[slug]; ok {

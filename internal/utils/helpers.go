@@ -5,7 +5,6 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,13 +41,13 @@ var (
 	// This provides reliable data when live scraping fails due to CAPTCHA/WAF
 	staticSalaryData = map[string]string{
 		// FAANG+
-		"meta":        "$784,137",
-		"facebook":    "$784,137",
-		"google":      "$718,962",
-		"apple":       "$359,527",
-		"amazon":      "$379,762",
-		"netflix":     "$906,707",
-		"microsoft":   "$300,731",
+		"meta":      "$784,137",
+		"facebook":  "$784,137",
+		"google":    "$718,962",
+		"apple":     "$359,527",
+		"amazon":    "$379,762",
+		"netflix":   "$906,707",
+		"microsoft": "$300,731",
 		// Finance/Trading
 		"robinhood":   "$418,461",
 		"coinbase":    "$476,661",
@@ -62,41 +61,41 @@ var (
 		"two sigma":   "$589,234",
 		"jane street": "$598,127",
 		// Big Tech
-		"nvidia":      "$428,654",
-		"oracle":      "$287,563",
-		"salesforce":  "$341,872",
-		"adobe":       "$312,456",
-		"intel":       "$276,891",
-		"amd":         "$289,745",
-		"qualcomm":    "$298,412",
-		"vmware":      "$312,654",
-		"broadcom":    "$367,892",
+		"nvidia":     "$428,654",
+		"oracle":     "$287,563",
+		"salesforce": "$341,872",
+		"adobe":      "$312,456",
+		"intel":      "$276,891",
+		"amd":        "$289,745",
+		"qualcomm":   "$298,412",
+		"vmware":     "$312,654",
+		"broadcom":   "$367,892",
 		// Social/Consumer
-		"snap":        "$478,912",
-		"snapchat":    "$478,912",
-		"twitter":     "$412,387",
-		"x":           "$412,387",
-		"pinterest":   "$398,654",
-		"discord":     "$387,234",
-		"reddit":      "$398,721",
-		"linkedin":    "$412,543",
-		"tiktok":      "$389,456",
-		"bytedance":   "$389,456",
+		"snap":      "$478,912",
+		"snapchat":  "$478,912",
+		"twitter":   "$412,387",
+		"x":         "$412,387",
+		"pinterest": "$398,654",
+		"discord":   "$387,234",
+		"reddit":    "$398,721",
+		"linkedin":  "$412,543",
+		"tiktok":    "$389,456",
+		"bytedance": "$389,456",
 		// Delivery/Mobility
-		"uber":        "$512,876",
-		"lyft":        "$398,234",
-		"doordash":    "$412,567",
-		"instacart":   "$402,837",
-		"airbnb":      "$489,321",
+		"uber":      "$512,876",
+		"lyft":      "$398,234",
+		"doordash":  "$412,567",
+		"instacart": "$402,837",
+		"airbnb":    "$489,321",
 		// Cloud/Enterprise
-		"databricks":  "$478,912",
-		"snowflake":   "$456,234",
-		"palantir":    "$367,891",
-		"datadog":     "$398,765",
-		"splunk":      "$356,432",
-		"cloudflare":  "$378,912",
-		"elastic":     "$345,678",
-		"mongodb":     "$389,234",
+		"databricks": "$478,912",
+		"snowflake":  "$456,234",
+		"palantir":   "$367,891",
+		"datadog":    "$398,765",
+		"splunk":     "$356,432",
+		"cloudflare": "$378,912",
+		"elastic":    "$345,678",
+		"mongodb":    "$389,234",
 		// Security
 		"crowdstrike": "$312,456",
 		"palo alto":   "$334,567",
@@ -106,53 +105,53 @@ var (
 		"rapid7":      "$267,891",
 		"tenable":     "$278,543",
 		// AI/ML
-		"openai":      "$865,432",
-		"anthropic":   "$723,456",
-		"scale ai":    "$456,789",
-		"anduril":     "$398,765",
-		"figma":       "$412,345",
+		"openai":    "$865,432",
+		"anthropic": "$723,456",
+		"scale ai":  "$456,789",
+		"anduril":   "$398,765",
+		"figma":     "$412,345",
 		// Other Tech
-		"dropbox":     "$378,912",
-		"slack":       "$389,234",
-		"zoom":        "$356,789",
-		"twilio":      "$367,432",
-		"okta":        "$345,678",
-		"atlassian":   "$398,234",
-		"docusign":    "$312,456",
-		"box":         "$298,765",
-		"hubspot":     "$312,345",
-		"zendesk":     "$289,654",
-		"servicenow":  "$356,789",
-		"workday":     "$378,234",
+		"dropbox":    "$378,912",
+		"slack":      "$389,234",
+		"zoom":       "$356,789",
+		"twilio":     "$367,432",
+		"okta":       "$345,678",
+		"atlassian":  "$398,234",
+		"docusign":   "$312,456",
+		"box":        "$298,765",
+		"hubspot":    "$312,345",
+		"zendesk":    "$289,654",
+		"servicenow": "$356,789",
+		"workday":    "$378,234",
 		// Gaming
-		"roblox":      "$456,789",
-		"ea":          "$312,456",
+		"roblox":          "$456,789",
+		"ea":              "$312,456",
 		"electronic arts": "$312,456",
-		"activision":  "$298,765",
-		"riot games":  "$287,654",
-		"unity":       "$298,432",
-		"epic games":  "$312,345",
+		"activision":      "$298,765",
+		"riot games":      "$287,654",
+		"unity":           "$298,432",
+		"epic games":      "$312,345",
 		// E-commerce
-		"shopify":     "$378,234",
-		"ebay":        "$312,456",
-		"wayfair":     "$287,654",
-		"etsy":        "$298,765",
-		"chewy":       "$267,891",
+		"shopify": "$378,234",
+		"ebay":    "$312,456",
+		"wayfair": "$287,654",
+		"etsy":    "$298,765",
+		"chewy":   "$267,891",
 		// Autonomous/Hardware
-		"waymo":       "$489,321",
-		"cruise":      "$456,234",
-		"tesla":       "$398,765",
-		"rivian":      "$356,789",
-		"lucid":       "$345,678",
-		"aurora":      "$412,345",
+		"waymo":  "$489,321",
+		"cruise": "$456,234",
+		"tesla":  "$398,765",
+		"rivian": "$356,789",
+		"lucid":  "$345,678",
+		"aurora": "$412,345",
 		// Consulting/Defense
-		"deloitte":    "$198,765",
-		"accenture":   "$187,654",
-		"booz allen":  "$178,543",
-		"lockheed":    "$189,432",
-		"raytheon":    "$178,654",
-		"northrop":    "$187,234",
-		"leidos":      "$167,891",
+		"deloitte":   "$198,765",
+		"accenture":  "$187,654",
+		"booz allen": "$178,543",
+		"lockheed":   "$189,432",
+		"raytheon":   "$178,654",
+		"northrop":   "$187,234",
+		"leidos":     "$167,891",
 		// Healthcare Tech
 		"epic systems": "$198,765",
 		"cerner":       "$187,654",
@@ -307,41 +306,16 @@ func IsValidJob(title, location, titleKeyword string, remoteOnly, internshipsOnl
 	return true
 }
 
-// FindSalaryInText attempts to find salary information in text using common patterns
-func FindSalaryInText(text string) string {
-	patterns := []string{
-		// Ranges with K suffix
-		`\$\d{2,3}K\s*-\s*\$\d{2,3}K`,
-		`\$\d{2,3},\d{3}\s*-\s*\$\d{2,3},\d{3}`,
-		// Single values with K suffix
-		`\$\d{2,3}K`,
-		`\$\d{2,3},\d{3}`,
-		// Hourly rates
-		`\$\d{2,3}(?:\.\d{2})?\s*(?:per hour|\/hr|\/hour)`,
-		// Annual salary indicators
-		`\$\d{2,3}(?:,\d{3})?\s*(?:per year|\/year|annual|annually)`,
-	}
-
-	text = strings.ToLower(text)
-	for _, pattern := range patterns {
-		re := regexp.MustCompile(`(?i)` + pattern)
-		if match := re.FindString(text); match != "" {
-			return match
-		}
-	}
-	return ""
-}
-
 // getStaticSalary looks up salary from the static fallback data
 func getStaticSalary(companyName string) (string, bool) {
 	// Normalize company name for lookup
 	normalized := strings.ToLower(strings.TrimSpace(companyName))
-	
+
 	// Direct lookup
 	if salary, exists := staticSalaryData[normalized]; exists {
 		return salary, true
 	}
-	
+
 	// Try without common suffixes
 	suffixes := []string{" inc", " inc.", " corp", " corp.", " llc", " ltd", " technologies", " technology"}
 	for _, suffix := range suffixes {
@@ -352,7 +326,7 @@ func getStaticSalary(companyName string) (string, bool) {
 			}
 		}
 	}
-	
+
 	// Try partial match only for multi-word company names (>= 6 chars)
 	// to avoid false positives from short entries like "x", "ea", "box"
 	for company, salary := range staticSalaryData {
@@ -363,7 +337,7 @@ func getStaticSalary(companyName string) (string, bool) {
 			return salary, true
 		}
 	}
-	
+
 	return "", false
 }
 
@@ -442,13 +416,13 @@ func GetSalaryFromLevelsFyi(companyName string, debug bool) (string, error) {
 	// Parse the salary from the levels.fyi page
 	// Use targeted selectors and validate the salary range to avoid garbage data
 	salaryElem := ""
-	
+
 	selectors := []string{
 		"td:contains('Software Engineer Salary')",
 		"[data-testid='salary-value']",
 		".salary-value",
 	}
-	
+
 	for _, selector := range selectors {
 		elem := doc.Find(selector)
 		if selector == "td:contains('Software Engineer Salary')" {
@@ -463,7 +437,7 @@ func GetSalaryFromLevelsFyi(companyName string, debug bool) (string, error) {
 			}
 		}
 	}
-	
+
 	// Last resort: look for salary-like patterns in compensation-related elements
 	if salaryElem == "" {
 		doc.Find("h2, h3, [class*='compensation'], [class*='salary'], [class*='total-comp']").Each(func(i int, s *goquery.Selection) {

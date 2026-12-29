@@ -200,7 +200,7 @@ func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Tag all jobs
-	taggedJobs := TagJobs(store.Jobs, cfg)
+	taggedJobs := dropRepeats(TagJobs(store.Jobs, cfg))
 
 	// Sanitize config to only include display information
 	sanitizedConfig := sanitizeConfigForPublic(cfg)
@@ -873,7 +873,7 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 	})
 
 	// Tag all jobs
-	taggedJobs := TagJobs(store.Jobs, cfg)
+	taggedJobs := dropRepeats(TagJobs(store.Jobs, cfg))
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
@@ -965,6 +965,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.hero-search-row input { flex: 1; min-width: 200px; height: 48px; padding: 0 1rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; color: var(--text-primary); font-size: 1rem; }
 		.hero-search-row input:focus { outline: none; border-color: var(--accent-primary); box-shadow: 0 0 0 3px var(--accent-glow); }
 		.hero-search-row button { height: 48px; padding: 0 1.4rem; font-size: 0.95rem; border-radius: 10px; }
+		.international { margin-top: 0.75rem; }
 		.presets { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.85rem; }
 		.preset { height: 34px; padding: 0 0.9rem; border-radius: 17px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); font-size: 0.82rem; font-weight: 500; cursor: pointer; transition: all 0.15s; }
 		.preset:hover:not(:disabled) { border-color: var(--accent-primary); color: var(--text-primary); }
@@ -1671,6 +1672,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					<button class="preset" data-action="preset" data-query="Product Manager">Product Manager</button>
 					<button class="preset" data-action="preset" data-query="IT Support">IT Support</button>
 				</div>
+				<label class="chip international"><input type="checkbox" id="include-international" onchange="internationalChanged()">Include international jobs</label>
 				<div id="search-status-msg" style="display:none" role="status"></div>
 			</div>
 		</section>
@@ -1955,9 +1957,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 			document.getElementById('stat-total').textContent = allJobs.length;
 			
-			// Set default filters: sort by highest salary and show only jobs with salary
+			// Best paid first. Jobs that post no pay follow instead of being hidden.
 			document.getElementById('filter-sort').value = 'salary_high';
-			document.getElementById('filter-salary-only').checked = true;
 		}
 
 	function applyFilters() {
@@ -1977,6 +1978,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		var baseJobs = viewingSearchResults ? currentSearchResults : allJobs;
 
+		var international = document.getElementById('include-international').checked;
+		baseJobs = baseJobs.filter(function(j) { return international || !j.job.international; });
+		document.getElementById('stat-total').textContent = baseJobs.length;
 		var filtered = baseJobs.filter(function(j) {
 			if (!viewingSearchResults) {
 				if (!showExcluded && j.tags.is_excluded) return false;
@@ -2049,13 +2053,28 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 	}
 
 	function extractSalary(job) {
-		var salary = job.job.level_salary || job.job.salary_range || '';
-		var match = salary.match(/\$([0-9,]+)/);
-		return match ? parseInt(match[1].replace(/,/g, '')) : 0;
+		var salary = postedPay(job.job) || job.job.level_salary || '';
+		var match = salary.match(/[$£€]\s?([0-9][0-9,]*(?:\.[0-9]+)?)\s?(k\b)?/i);
+		if (!match) return 0;
+		var amount = parseFloat(match[1].replace(/,/g, '')) * (match[2] ? 1000 : 1);
+		return /\/\s?h(ou)?r/i.test(salary) ? amount * 2080 : amount; // A year of full-time hours.
 	}
 
 	function hasSalary(job) {
-		return !!(job.job.level_salary || job.job.salary_range);
+		return !!(job.job.level_salary || postedPay(job.job));
+	}
+
+		function postedPay(job) {
+			return job.salary_range && job.salary_range !== 'Not Available' ? job.salary_range : '';
+		}
+
+	function internationalChanged() {
+		applyFilters();
+		if (viewingSearchResults && !document.getElementById('custom-search-btn').disabled && document.getElementById('include-international').checked) {
+			var statusMsg = document.getElementById('search-status-msg');
+			statusMsg.textContent = 'Press Search to look outside the United States too.';
+			statusMsg.style.display = 'block';
+		}
 	}
 
 		function renderJobs(jobs) {
@@ -2106,21 +2125,22 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			}
 
 			var salaryHTML = '';
-			if (job.level_salary || job.salary_range) {
+			var posted = postedPay(job);
+			if (job.level_salary || posted) {
 				salaryHTML = '<div class="salary-info">';
+				if (posted) {
+					salaryHTML += '<span class="salary-badge posting">' + escapeHtml(posted) + ' <small>posted</small></span>';
+				}
 				if (job.level_salary) {
 					var levelsUrl = 'https://www.levels.fyi/companies/' + encodeURIComponent(job.company.toLowerCase().replace(/\s+/g, '-')) + '/salaries/';
 					salaryHTML += '<span class="salary-badge levels">' + escapeHtml(job.level_salary) + ' <small>est. by <a href="' + escapeHtml(levelsUrl) + '" target="_blank" rel="noopener" class="levels-link">Levels.fyi</a></small></span>';
-				}
-				if (job.salary_range) {
-					salaryHTML += '<span class="salary-badge posting">' + escapeHtml(job.salary_range) + ' <small>posted</small></span>';
 				}
 				salaryHTML += '</div>';
 			}
 
 			var cardClass = 'job-card' + (isExcluded ? ' excluded' : '');
 
-			var salaryStr = job.level_salary || job.salary_range || '';
+			var salaryStr = posted || job.level_salary || '';
 			var saveDataAttr = 'data-jobid="' + escapeHtml(job.id) + '" '
 				+ 'data-company="' + escapeHtml(job.company) + '" '
 				+ 'data-title="' + escapeHtml(job.title) + '" '
@@ -2359,7 +2379,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		var currentSearchResults = [];
 		var currentSearchQuery = '';
 		var resultsCleared = false;
-		var lastPartialCount = 0;
+		var lastPartialShown = '';
 		var searchPollingInterval = null;
 		var activeSearchRunID = null;
 		var latestSearchRunID = null; // Kept when a newer search fails to start.
@@ -2474,7 +2494,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						var partials = data.results || [];
 						if (partials.length > 0) {
 							showSearchResults(partials, data.query);
-							lastPartialCount = partials.length;
 						} else {
 							var container = document.getElementById('jobs-container');
 							container.innerHTML = '<div class="empty-state"><div class="searching-spinner"></div><h2>Searching for "' + escapeHtml(data.query) + '"</h2><p>Search in progress. This page reconnected to the running search.</p></div>';
@@ -2537,7 +2556,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			viewingSearchResults = true;
 			currentSearchResults = [];
 			currentSearchQuery = query;
-			lastPartialCount = 0;
+			lastPartialShown = '';
 			document.getElementById('close-search-results').classList.remove('hidden');
 			document.getElementById('filter-exact-match-group').style.display = '';
 			toggleSearchFilters(true);
@@ -2546,7 +2565,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				method: 'POST',
 				credentials: 'same-origin',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ query: query })
+				body: JSON.stringify({ query: query, international: document.getElementById('include-international').checked })
 			})
 			.then(function(res) { return res.json().then(function(d) { return { status: res.status, data: d }; }); })
 			.then(function(result) {
@@ -2689,8 +2708,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						statusMsg.textContent = data.message + failed.map(function(name) { return ' ' + name + ': ' + data.sources[name].status + '.'; }).join('');
 						var partialResults = data.results || [];
 						var pc = partialResults.length;
-						if (pc > 0 && pc !== lastPartialCount) {
-							lastPartialCount = pc;
+						var shown = pc + '/' + partialResults.filter(function(j) { return postedPay(j.job); }).length;
+						if (pc > 0 && shown !== lastPartialShown) {
+							lastPartialShown = shown;
 							showSearchResults(partialResults, data.query);
 						}
 						return;

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/models"
+	"github.com/fr4nk3nst1ner/salarysleuth/internal/scraper"
 	"strings"
 	"testing"
 )
@@ -22,7 +23,7 @@ func TestPhase2AllSourceFilters(t *testing.T) {
 			return fixture, nil
 		}
 		scrapeGreenhouse, scrapeLever, scrapeMonster, scrapeIndeed = stub, stub, stub, stub
-		scrapeLinkedIn = func(_ string, _ string, _ string, _ bool, _ bool, _ bool, _ int, _ bool, _ string, p *models.ScrapeProgress) ([]models.SalaryInfo, error) {
+		scrapeLinkedIn = func(_ string, _ string, _ string, _ bool, _ bool, _ bool, _ int, _ bool, _ string, p *models.ScrapeProgress, _ scraper.LinkedInOptions) ([]models.SalaryInfo, error) {
 			return stub("", 1, false, "", p, false)
 		}
 		for _, source := range []string{"linkedin", "greenhouse", "lever", "monster", "indeed"} {

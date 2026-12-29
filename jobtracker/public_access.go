@@ -34,6 +34,7 @@ const (
 	allGuestSearches      = "all:guest-search"
 	allPublicSearches     = "all:public-search"
 	allSignups            = "all:signup"
+	allPayReads           = "all:pay"
 	signupBusyMessage     = "Too many new accounts right now. Try again later."
 	publicSearchBusyReply = "The site has reached its limit for new searches. Popular searches still work, or try again later."
 )
@@ -251,6 +252,15 @@ func limitWrites(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// payReadAllowed keeps public searches from using up LinkedIn's patience.
+func payReadAllowed(public bool) bool {
+	if !public {
+		return true
+	}
+	_, wait, _ := publicUsage.take(time.Now(), []usageRule{{allPayReads, 600, time.Hour}})
+	return wait == 0
+}
+
 func signupAttemptRules(address string) []usageRule {
 	return addressRules("signup-try", address, 20, time.Hour)
 }
@@ -281,6 +291,13 @@ type searchCache struct {
 }
 
 var recentSearches = &searchCache{entries: make(map[string]cachedSearch)}
+
+func cacheName(query string, international bool) string {
+	if international {
+		return query + " | international"
+	}
+	return query
+}
 
 func searchKey(query string) string { return strings.Join(strings.Fields(strings.ToLower(query)), " ") }
 

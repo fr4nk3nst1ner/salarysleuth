@@ -138,18 +138,10 @@ func ScrapeLever(description string, pages int, debug bool, proxyURL string, pro
 		// Filter and process jobs
 		matchingJobs := 0
 		for _, job := range jobs {
-			titleLower := strings.ToLower(job.Text)
-			descLower := strings.ToLower(description)
+			matched := utils.TitleMatches(job.Text, description)
 			fullTextLower := strings.ToLower(job.DescriptionPlain + " " + job.AdditionalPlain)
-
-			matched := strings.Contains(titleLower, descLower) || strings.Contains(fullTextLower, descLower)
-			if !matched {
-				for _, word := range strings.Fields(descLower) {
-					if len(word) >= 4 && strings.Contains(titleLower, word) {
-						matched = true
-						break
-					}
-				}
+			for _, term := range utils.SearchTerms(strings.ToLower(description)) {
+				matched = matched || strings.Contains(fullTextLower, strings.Trim(term, `"`))
 			}
 			if !matched {
 				continue
