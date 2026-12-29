@@ -9,7 +9,11 @@ import (
 	"time"
 )
 
-const historyRetentionDays = 30
+const (
+	historyRetentionDays = 30
+	maxHistoryEntries    = 500
+	maxStoredResults     = 50 // Searches whose results can be opened again.
+)
 
 type SearchFilters struct {
 	Category     string `json:"category,omitempty"`
@@ -119,6 +123,25 @@ func splitExpired(entries []SearchHistoryEntry) (current, expired []SearchHistor
 	return current, expired
 }
 
+// limitHistory drops the oldest entries, and the stored results of older searches.
+func limitHistory(keep, drop []SearchHistoryEntry) ([]SearchHistoryEntry, []SearchHistoryEntry) {
+	if extra := len(keep) - maxHistoryEntries; extra > 0 {
+		drop = append(drop, keep[:extra]...)
+		keep = keep[extra:]
+	}
+	stored := 0
+	for i := len(keep) - 1; i >= 0; i-- {
+		if keep[i].ResultsFile == "" {
+			continue
+		}
+		if stored++; stored > maxStoredResults {
+			drop = append(drop, keep[i])
+			keep[i].ResultsFile = ""
+		}
+	}
+	return keep, drop
+}
+
 // replaceHistoryUnsafe saves the kept entries first. Stored results are deleted
 // only once nothing refers to them, so a failed save loses nothing.
 func replaceHistoryUnsafe(username string, keep, drop []SearchHistoryEntry) error {
@@ -139,6 +162,7 @@ func addHistoryEntry(username string, entry SearchHistoryEntry) error {
 		return err
 	}
 	keep, drop := splitExpired(append(hist.Entries, entry))
+	keep, drop = limitHistory(keep, drop)
 	return replaceHistoryUnsafe(username, keep, drop)
 }
 

@@ -97,18 +97,18 @@ func startWebServer() {
 
 	// Authenticated endpoints (any role)
 	http.HandleFunc("/api/jobs", requireAuth(handleAPIJobs))
-	http.HandleFunc("/api/search", requireAuth(handleCustomSearch))
-	http.HandleFunc("/api/search/status", requireAuth(handleSearchStatus))
-	http.HandleFunc("/api/search/cancel", requireAuth(handleCancelSearch))
+	http.HandleFunc("/api/search", allowGuest(handleCustomSearch))
+	http.HandleFunc("/api/search/status", allowGuest(handleSearchStatus))
+	http.HandleFunc("/api/search/cancel", allowGuest(handleCancelSearch))
 	http.HandleFunc("/api/history", requireAuth(handleHistory))
 	http.HandleFunc("/api/history/results/", requireAuth(handleHistoryResults))
 	http.HandleFunc("/api/history/clear", requireAuth(handleClearHistory))
 	http.HandleFunc("/api/saved", requireAuth(handleSavedJobs))
 	http.HandleFunc("/api/saved/ids", requireAuth(handleSavedJobIDs))
-	http.HandleFunc("/api/alerts/config", requireAuth(handleAlertsConfig))
-	http.HandleFunc("/api/alerts/telegram/test", requireAuth(handleTestTelegram))
-	http.HandleFunc("/api/alerts/schedules", requireAuth(handleSchedules))
-	http.HandleFunc("/api/alerts/schedules/delete", requireAuth(handleDeleteSchedule))
+	http.HandleFunc("/api/alerts/config", requireInvited(handleAlertsConfig))
+	http.HandleFunc("/api/alerts/telegram/test", requireInvited(handleTestTelegram))
+	http.HandleFunc("/api/alerts/schedules", requireInvited(handleSchedules))
+	http.HandleFunc("/api/alerts/schedules/delete", requireInvited(handleDeleteSchedule))
 
 	// Admin-only endpoints
 	http.HandleFunc("/api/refresh", requireAdmin(handleRefresh))
@@ -124,7 +124,7 @@ func startWebServer() {
 	} else if isAuthEnabled() {
 		log.Printf("Web server listening at %s", addr)
 		log.Printf("  Main page: Public (read-only)")
-		log.Printf("  Search/Custom Search: Authenticated users")
+		log.Printf("  New searches: open to visitors: %t; sign-up without an invitation: %t", publicSearchEnabled(), openSignupEnabled())
 		log.Printf("  Refresh/Admin: Admin users only")
 	} else {
 		log.Printf("Web server listening at %s (explicit WEB_OPEN_MODE; all features available without login)", addr)
@@ -543,6 +543,10 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 		}
 		defer userStoreMu.RUnlock()
 		added, err := addSavedJob(username, req)
+		if err == errTooManySavedJobs {
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
 		if err != nil {
 			storeError(w, "saved jobs", err)
 			return
@@ -1647,7 +1651,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		<section class="hero">
 			<h1>Find your next job</h1>
 			<p class="tagline">Search any job title and see what it pays.</p>
-			<p id="anon-search-hint" class="results-meta" style="display:none;margin-top:0.75rem"><a href="/login">Sign in</a> to search any job. The offensive security list below is open to everyone.</p>
+			<p id="anon-search-hint" class="results-meta" style="display:none;margin-top:0.75rem"><a href="/login">Sign in</a> <span id="anon-search-text">to search any job. The offensive security list below is open to everyone.</span></p>
 			<div id="custom-search-panel" class="hero-search hidden">
 				<div class="hero-search-row">
 					<input type="text" id="custom-search-input" aria-label="Job title to search for" placeholder="Any job title, e.g. Nurse" onkeydown="if(event.key==='Enter')runCustomSearch()">
@@ -2339,6 +2343,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 		
 		var isAuthenticated = false;
+		var publicSearch = false, openSignup = false, alertsAllowed = true;
 		var currentUser = null;
 		var currentRole = null;
 		var viewingSearchResults = false;
@@ -2356,6 +2361,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				.then(function(res) { return res.json(); })
 				.then(function(data) {
 					isAuthenticated = data.authenticated;
+					publicSearch = !!data.public_search;
+					openSignup = !!data.open_signup;
+					alertsAllowed = data.alerts !== false;
 					currentUser = data.username || null;
 					currentRole = data.role || null;
 					updateAuthUI();
@@ -2386,7 +2394,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				customSearchPanel.classList.remove('hidden');
 				historyBtn.classList.remove('hidden');
 				savedJobsBtn.classList.remove('hidden');
-				alertsBtn.classList.remove('hidden');
+				alertsBtn.classList.toggle('hidden', !alertsAllowed);
 				if (!resultsCleared) clearResultsBtn.classList.remove('hidden');
 				userInfo.style.display = '';
 				userDisplay.textContent = currentUser + ' (' + currentRole + ')';
@@ -2406,7 +2414,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					adminHistoryBtn.classList.add('hidden');
 				}
 			} else {
-				customSearchPanel.classList.add('hidden');
+				customSearchPanel.classList.toggle('hidden', !publicSearch);
+				document.getElementById('anon-search-text').textContent = (openSignup ? 'or create a free account ' : '')
+					+ (publicSearch ? 'to save jobs, keep your searches and run more of them.' : 'to search any job. The offensive security list below is open to everyone.');
+				if (publicSearch) checkActiveSearch();
 				refreshBtn.classList.add('hidden');
 				adminPanelBtn.classList.add('hidden');
 				adminHistoryBtn.classList.add('hidden');
@@ -2542,16 +2553,23 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					if (!searchPollingInterval) {
 						searchPollingInterval = setInterval(pollSearchStatus, 4000);
 					}
+					if (result.data.cached) setTimeout(pollSearchStatus, 300); // Recent results are ready at once.
 				} else {
-					statusMsg.textContent = result.data.error || result.data.message || 'Search failed';
-					resetSearchUI();
+					searchRefused(result.data.error || result.data.message || 'Search failed');
 				}
 			})
 			.catch(function() {
 				if (sequence !== searchRequestSequence) return;
-				statusMsg.textContent = 'Connection error. Please try again.';
-				resetSearchUI();
+				searchRefused('Connection error. Please try again.');
 			});
+		}
+
+		// Go back to the default list and say why, instead of waiting for nothing.
+		function searchRefused(reason) {
+			closeSearchResults();
+			var statusMsg = document.getElementById('search-status-msg');
+			statusMsg.textContent = reason;
+			statusMsg.style.display = 'block';
 		}
 
 		function cancelSearch() {

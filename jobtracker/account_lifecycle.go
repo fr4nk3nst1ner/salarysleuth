@@ -19,6 +19,9 @@ func withRequestAccount(r *http.Request, user User) *http.Request {
 // Call under userStoreMu, after decoding and before starting owned work.
 func requestAccountValidUnsafe(r *http.Request) bool {
 	user, ok := r.Context().Value(requestAccountKey{}).(User)
+	if ok && user.Role == guestRole {
+		return user.Username == r.Header.Get("X-Auth-User")
+	}
 	identity, exists := accountIdentityUnsafe(user.Username)
 	return ok && exists && user.Username == r.Header.Get("X-Auth-User") && identity.Equal(user.CreatedAt)
 }
