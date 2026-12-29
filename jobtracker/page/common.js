@@ -28,6 +28,8 @@ function handleDashboardAction(event) {
 		case 'unsave': unsaveJob(data.id); break;
 		case 'saved-stage': savedStage = data.id; renderSavedJobs(); break;
 		case 'delete-token': deleteToken(data.id); break;
+		case 'pay-filter': filterByPayRow(data.id); break;
+		case 'pay-by': showPayBy(data.id); break;
 		case 'delete-user': deleteUser(data.id); break;
 		case 'reset-user': resetUser(data.id); break;
 		case 'history': loadHistoryResults(data.id, data.query); break;

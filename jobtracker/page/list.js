@@ -97,6 +97,7 @@ function applyFilters() {
 	showNewCount();
 	rememberFilters();
 	renderJobs(groups);
+	renderPay(baseJobs, filter);
 	document.getElementById('stat-showing').textContent = groups.length;
 }
 
