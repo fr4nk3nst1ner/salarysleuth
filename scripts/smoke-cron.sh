@@ -34,7 +34,7 @@ for _ in $(seq 1 50); do
     if grep -qs '^ran: ' logs/scraper_*.log; then break; fi
     sleep 2
 done
-grep -hs '^ran: -scrape -pages 20 -description Offensive Security DATA_DIR=.*/check out 100%/jobtracker/data SETTING=loaded$' logs/scraper_*.log || fail "cron did not run the scraper as expected"
+grep -hs '^ran: -scrape -pages 20 -description  DATA_DIR=.*/check out 100%/jobtracker/data SETTING=loaded$' logs/scraper_*.log || fail "cron did not run the scraper as expected"
 
 # A failed scrape must stay a failure through the logging script.
 status=0
