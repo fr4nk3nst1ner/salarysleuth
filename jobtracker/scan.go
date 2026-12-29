@@ -16,7 +16,7 @@ import (
 	"github.com/fr4nk3nst1ner/salarysleuth/jobtracker/internal/trace"
 )
 
-var scanSources = []string{"linkedin", "greenhouse", "lever"}
+var scanSources = []string{"linkedin", "greenhouse", "lever", "ashby"}
 
 type sourceWarning struct {
 	Code    string `json:"code"`

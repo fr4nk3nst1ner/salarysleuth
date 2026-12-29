@@ -82,7 +82,6 @@ var greenhouseCompanies = []string{
 	"twitch",
 	"affirm",
 	"brex",
-	"ramp",
 	"chime",
 	"gusto",
 	"lattice",
@@ -145,7 +144,7 @@ var greenhouseCompanies = []string{
 	"togetherai",
 }
 
-var removedGreenhouseBoards = []string{"doordash", "notion", "canva", "snap", "square", "rippling", "hashicorp", "confluent", "snowflake", "dbt", "miro", "loom", "zapier", "monday", "clickup", "linear", "retool", "framer"}
+var removedGreenhouseBoards = []string{"doordash", "canva", "snap", "square", "rippling", "hashicorp", "confluent", "dbt", "miro", "loom", "monday", "retool", "framer"}
 
 // ScrapeGreenhouse scrapes job listings from Greenhouse job boards
 func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {

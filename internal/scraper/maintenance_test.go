@@ -39,11 +39,11 @@ func TestPhase2RemovedBoardsRemainCoverageExclusions(t *testing.T) {
 	for _, source := range []string{"greenhouse", "lever"} {
 		progress := &models.ScrapeProgress{}
 		var err error
-		want := 18
+		want := 13
 		if source == "greenhouse" {
 			_, err = ScrapeGreenhouse("synthetic", 1, false, "", progress, false)
 		} else {
-			want = 4
+			want = 3
 			_, err = ScrapeLever("synthetic", 1, false, "", progress, false)
 		}
 		if err != nil || len(progress.Warnings) != want {

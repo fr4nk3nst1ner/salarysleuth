@@ -73,7 +73,7 @@ func TestPhase1MissingBoardWarningsSurviveEveryRefreshPass(t *testing.T) {
 	pass := 0
 	scan := func(context.Context, string, int) []sourceOutcome {
 		pass++
-		outcomes := []sourceOutcome{{Source: "greenhouse", Status: "success", Final: true}, {Source: "lever", Status: "success", Final: true}, {Source: "linkedin", Status: "success", Final: true}}
+		outcomes := []sourceOutcome{{Source: "greenhouse", Status: "success", Final: true}, {Source: "lever", Status: "success", Final: true}, {Source: "linkedin", Status: "success", Final: true}, {Source: "ashby", Status: "success", Final: true}}
 		if pass == 1 {
 			outcomes[0].Warnings = []sourceWarning{{Code: "board_not_found", Board: "missing-company", Company: "Missing Company"}}
 		}

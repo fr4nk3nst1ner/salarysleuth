@@ -9,9 +9,9 @@ import (
 )
 
 func TestPhase2AllSourceFilters(t *testing.T) {
-	oldGH, oldLever, oldMonster, oldIndeed, oldLinkedIn := scrapeGreenhouse, scrapeLever, scrapeMonster, scrapeIndeed, scrapeLinkedIn
+	oldGH, oldLever, oldAshby, oldMonster, oldIndeed, oldLinkedIn := scrapeGreenhouse, scrapeLever, scrapeAshby, scrapeMonster, scrapeIndeed, scrapeLinkedIn
 	t.Cleanup(func() {
-		scrapeGreenhouse, scrapeLever, scrapeMonster, scrapeIndeed, scrapeLinkedIn = oldGH, oldLever, oldMonster, oldIndeed, oldLinkedIn
+		scrapeGreenhouse, scrapeLever, scrapeAshby, scrapeMonster, scrapeIndeed, scrapeLinkedIn = oldGH, oldLever, oldAshby, oldMonster, oldIndeed, oldLinkedIn
 	})
 	fixture := []models.SalaryInfo{{Title: "Security Intern", Location: "Office"}, {Title: "Security Engineer", Location: "Remote"}, {Title: "Finance Intern", Location: "Remote"}}
 	for _, partial := range []bool{false, true} {
@@ -22,11 +22,11 @@ func TestPhase2AllSourceFilters(t *testing.T) {
 			}
 			return fixture, nil
 		}
-		scrapeGreenhouse, scrapeLever, scrapeMonster, scrapeIndeed = stub, stub, stub, stub
+		scrapeGreenhouse, scrapeLever, scrapeAshby, scrapeMonster, scrapeIndeed = stub, stub, stub, stub, stub
 		scrapeLinkedIn = func(_ string, _ string, _ string, _ bool, _ bool, _ bool, _ int, _ bool, _ string, p *models.ScrapeProgress, _ scraper.LinkedInOptions) ([]models.SalaryInfo, error) {
 			return stub("", 1, false, "", p, false)
 		}
-		for _, source := range []string{"linkedin", "greenhouse", "lever", "monster", "indeed"} {
+		for _, source := range []string{"linkedin", "greenhouse", "lever", "ashby", "monster", "indeed"} {
 			var streamed []models.SalaryInfo
 			progress := &models.ScrapeProgress{OnResults: func(jobs []models.SalaryInfo) { streamed = jobs }}
 			jobs, err := searchSource(source, searchOptions{title: "Security", internships: true}, progress)
