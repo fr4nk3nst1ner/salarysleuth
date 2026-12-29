@@ -62,6 +62,7 @@ const day = 86400000, seen = Date.parse('2026-12-01T00:00:00Z'), now = seen + 5 
 assert.equal(context.startVisit([job('1', 'T', '')], now), 0, 'nothing is new on a first visit');
 const later = [job('1', 'T', ''), job('2', 'U', '', { first_seen: new Date(seen + 6 * day).toISOString() })];
 assert.equal(context.startVisit(later, now + 60000), 0, 'a reload is the same visit');
+assert.equal(context.startVisit(later, now + 2 * day, true), 0, 'a page reloading itself is not a visit');
 assert.equal(context.startVisit(later, now + 2 * day), seen + 6 * day, 'jobs already loaded are not new');
 context.seenBefore = seen + 6 * day;
 const newest = later.concat(job('3', 'V', '', { first_seen: new Date(seen + 7 * day).toISOString() }));
