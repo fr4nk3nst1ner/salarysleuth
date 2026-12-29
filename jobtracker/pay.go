@@ -31,27 +31,33 @@ const (
 // payTurn lets one search read pages at a time, and knownPay remembers them.
 var (
 	payTurn      = make(chan struct{}, 1)
-	knownPay     = &payMemory{pay: make(map[string]string)}
+	knownPay     = &payMemory{pay: make(map[string]posting)}
 	payFromPages = readPostedPay
 )
 
-type payMemory struct {
-	mu  sync.Mutex
-	pay map[string]string
+// posting is what a job's own page says.
+type posting struct {
+	Pay     string
+	Details *JobDetails
 }
 
-func (m *payMemory) get(link string) (string, bool) {
+type payMemory struct {
+	mu  sync.Mutex
+	pay map[string]posting
+}
+
+func (m *payMemory) get(link string) (posting, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	pay, ok := m.pay[link]
 	return pay, ok
 }
 
-func (m *payMemory) put(link, pay string) {
+func (m *payMemory) put(link string, pay posting) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.pay) >= maxKnownPay {
-		m.pay = make(map[string]string)
+		m.pay = make(map[string]posting)
 	}
 	m.pay[link] = pay
 }
@@ -61,12 +67,29 @@ func needsPay(job Job) bool {
 	return job.Source == "linkedin" && unknown && !job.PayChecked && job.URL != ""
 }
 
-// findPostedPay reports the pay posted for each link ("" if none), as it is
-// read, until the budget runs out. allow can stop further page reads.
-func findPostedPay(ctx context.Context, jobs []Job, budget time.Duration, allow func() bool, found func(link, pay string)) {
+// needsReading is for jobs whose own page may still tell something. Only the
+// scan and the background reader have time for those that already show pay.
+func needsReading(job Job) bool {
+	return needsPay(job) || (job.Source == "linkedin" && !job.DetailsChecked && job.URL != "")
+}
+
+// add fills in what the job lacks.
+func (p posting) add(job *Job) {
+	if needsPay(*job) {
+		job.SalaryRange, job.PayChecked = p.Pay, true
+	}
+	if p.Details != nil {
+		job.Details = p.Details
+	}
+	job.DetailsChecked = true
+}
+
+// findPostedPay reports what each job's own page says (no pay if none), as it
+// is read, until the budget runs out. allow can stop further page reads.
+func findPostedPay(ctx context.Context, jobs []Job, budget time.Duration, allow func() bool, found func(link string, read posting)) {
 	var links []string
 	for _, job := range jobs {
-		if !needsPay(job) {
+		if !needsReading(job) {
 			continue
 		}
 		if pay, ok := knownPay.get(job.URL); ok {
@@ -96,7 +119,7 @@ func findPostedPay(ctx context.Context, jobs []Job, budget time.Duration, allow 
 		stopped := !allow()
 		var err error
 		if !stopped {
-			err = payFromPages(turn, batch, func(link, pay string) {
+			err = payFromPages(turn, batch, func(link string, pay posting) {
 				knownPay.put(link, pay)
 				found(link, pay)
 				if !stopped && !allow() { // Each page read counts.
@@ -120,7 +143,7 @@ func findPostedPay(ctx context.Context, jobs []Job, budget time.Duration, allow 
 	}
 }
 
-func readPostedPay(ctx context.Context, links []string, found func(link, pay string)) (err error) {
+func readPostedPay(ctx context.Context, links []string, found func(link string, read posting)) (err error) {
 	ctx, span := trace.Start(ctx, trace.Internal, "read posted pay")
 	pages, paid := 0, 0
 	defer func() {
@@ -145,13 +168,16 @@ func readPostedPay(ctx context.Context, links []string, found func(link, pay str
 	}
 	lines := bufio.NewScanner(output)
 	for lines.Scan() {
-		var read struct{ URL, Pay string }
+		var read struct {
+			URL string
+			posting
+		}
 		if json.Unmarshal(lines.Bytes(), &read) == nil && read.URL != "" {
 			pages++
 			if read.Pay != "" {
 				paid++
 			}
-			found(read.URL, read.Pay)
+			found(read.URL, read.posting)
 		}
 	}
 	return command.Wait()
@@ -166,12 +192,15 @@ func payOrder(jobs []Job) []Job {
 	}
 	var waiting []Job
 	for _, job := range jobs {
-		if needsPay(job) {
+		if needsReading(job) {
 			waiting = append(waiting, job)
 		}
 	}
 	sort.SliceStable(waiting, func(i, j int) bool {
 		if a, b := shown[waiting[i].ID], shown[waiting[j].ID]; a != b {
+			return a
+		}
+		if a, b := needsPay(waiting[i]), needsPay(waiting[j]); a != b {
 			return a
 		}
 		return waiting[i].FirstSeen.After(waiting[j].FirstSeen)
@@ -182,8 +211,8 @@ func payOrder(jobs []Job) []Job {
 // addPostedPay fills in pay for saved jobs that lack it and returns newJobs
 // with the pay found for them.
 func addPostedPay(ctx context.Context, store JobStore, newJobs []Job) ([]Job, JobStore) {
-	read := make(map[string]string)
-	findPostedPay(ctx, payOrder(store.Jobs), refreshPayBudget, func() bool { return true }, func(link, pay string) { read[link] = pay })
+	read := make(map[string]posting)
+	findPostedPay(ctx, payOrder(store.Jobs), refreshPayBudget, func() bool { return true }, func(link string, pay posting) { read[link] = pay })
 	if len(read) == 0 {
 		return newJobs, store
 	}
@@ -197,7 +226,7 @@ func addPostedPay(ctx context.Context, store JobStore, newJobs []Job) ([]Job, Jo
 }
 
 // savePostedPay adds to what is saved now, since reading pages takes minutes.
-func savePostedPay(ctx context.Context, read map[string]string) (latest JobStore, err error) {
+func savePostedPay(ctx context.Context, read map[string]posting) (latest JobStore, err error) {
 	defer storageSpan(ctx, "save posted pay")()
 	err = withJobsLocked(func() error {
 		if latest, err = readJobStore(); err != nil {
@@ -277,8 +306,8 @@ func readSomePay() {
 	for _, job := range waiting {
 		payTried[job.URL] = time.Now()
 	}
-	read := make(map[string]string)
-	findPostedPay(ctx, waiting, backgroundBudget, func() bool { return true }, func(link, pay string) { read[link] = pay })
+	read := make(map[string]posting)
+	findPostedPay(ctx, waiting, backgroundBudget, func() bool { return true }, func(link string, pay posting) { read[link] = pay })
 	if len(read) == 0 {
 		return
 	}
@@ -287,18 +316,18 @@ func readSomePay() {
 	}
 }
 
-func setPostedPay(jobs []Job, read map[string]string) {
+func setPostedPay(jobs []Job, read map[string]posting) {
 	for i := range jobs {
-		if pay, ok := read[jobs[i].URL]; ok && needsPay(jobs[i]) {
-			jobs[i].SalaryRange, jobs[i].PayChecked = pay, true
+		if pay, ok := read[jobs[i].URL]; ok && needsReading(jobs[i]) {
+			pay.add(&jobs[i])
 		}
 	}
 }
 
 func addKnownPay(jobs []Job) {
 	for i := range jobs {
-		if pay, ok := knownPay.get(jobs[i].URL); ok && needsPay(jobs[i]) {
-			jobs[i].SalaryRange, jobs[i].PayChecked = pay, true
+		if pay, ok := knownPay.get(jobs[i].URL); ok && needsReading(jobs[i]) {
+			pay.add(&jobs[i])
 		}
 	}
 }

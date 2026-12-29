@@ -138,6 +138,7 @@ func ScrapeLever(description string, pages int, debug bool, proxyURL string, pro
 				URL:         job.HostedURL,
 				SalaryRange: extractLeverSalary(job, debug),
 				Source:      "lever",
+				Details:     job.details(),
 			})
 		}
 	}
@@ -245,6 +246,17 @@ func fetchLeverJobs(httpClient *http.Client, company string, debug bool) ([]Leve
 		return valid, &models.CoverageError{Completed: len(valid), Failed: len(jobs) - len(valid)}
 	}
 	return valid, nil
+}
+
+func (job LeverJob) details() *models.JobDetails {
+	if job.optionalFieldsInvalid {
+		return nil
+	}
+	text := job.DescriptionPlain
+	for _, list := range job.Lists {
+		text += "\n" + strings.TrimSuffix(strings.TrimSpace(list.Text), ":") + ":\n" + list.Content
+	}
+	return utils.ReadDetails(text + "\n" + job.AdditionalPlain)
 }
 
 // extractLeverSalary extracts salary information from a Lever job posting

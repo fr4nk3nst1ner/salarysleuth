@@ -102,7 +102,7 @@ function applyFilters() {
 }
 
 function updateFilterCount() {
-	var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-min-pay', 'filter-place', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
+	var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-min-pay', 'filter-place', 'filter-years', 'filter-clearance', 'filter-visa', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
 		+ ['filter-remote', 'filter-new', 'filter-salary-only', 'filter-show-excluded', 'filter-exact-match'].filter(function(id) { return document.getElementById(id).checked; }).length;
 	document.getElementById('filters-toggle').textContent = on ? 'Filters (' + on + ')' : 'Filters';
 }
@@ -144,6 +144,7 @@ function readFilters() {
 	var filter = {
 		q: value('search-input'), category: value('filter-category'), level: value('filter-level'), cert: value('filter-cert'),
 		source: value('filter-source'), pay: Number(value('filter-min-pay')) || 0, place: value('filter-place'), hide: value('filter-exclude-words'),
+		years: Number(value('filter-years')) || 0, clearance: value('filter-clearance'), visa: value('filter-visa'),
 		remote: checked('filter-remote'), salary: checked('filter-salary-only'), excluded: checked('filter-show-excluded'), international: checked('include-international')
 	};
 	// Category, certification and exclude rules only describe the security list.
@@ -164,6 +165,12 @@ function matchesFilters(j, f) {
 	if (f.salary && !postedPay(j.job)) return false;
 	if (f.pay && !((j.tags.pay_high || 0) >= f.pay)) return false;
 	if (f.place && !inPlace(j, f.place)) return false;
+	var details = j.job.details || {}, needsClearance = details.clearance === 'active' || details.clearance === 'obtain';
+	if (f.years && !(details.years > 0 && details.years <= f.years)) return false;
+	if (f.clearance === 'hide' && needsClearance) return false;
+	if (f.clearance === 'only' && !needsClearance) return false;
+	if (f.visa === 'yes' && details.visa !== 'yes') return false;
+	if (f.visa === 'hide' && (details.visa === 'no' || details.citizen)) return false;
 	var hidden = (f.hide || '').split(',').some(function(word) {
 		word = word.trim().toLowerCase();
 		return word && title.indexOf(word) !== -1;
@@ -290,6 +297,7 @@ function showNewCount() {
 var linkFields = {
 	q: 'search-input', category: 'filter-category', level: 'filter-level', cert: 'filter-cert', source: 'filter-source',
 	pay: 'filter-min-pay', place: 'filter-place', hide: 'filter-exclude-words', sort: 'filter-sort',
+	years: 'filter-years', clearance: 'filter-clearance', visa: 'filter-visa',
 	remote: 'filter-remote', salary: 'filter-salary-only', excluded: 'filter-show-excluded', international: 'include-international'
 };
 var readyList = ''; // The ready-made list being shown, such as software.
@@ -372,6 +380,20 @@ function renderPlaces(jobs) {
 	}).join('') + '</ul></details>';
 }
 
+// What the description asks for, as badges and a short list.
+function renderDetails(jobs, main) {
+	var listing = main.job.details ? main : jobs.find(function(j) { return j.job.details; });
+	var details = listing ? listing.job.details : {};
+	var badges = [
+		details.years ? details.years + '+ years' : '',
+		{ active: 'Clearance required', obtain: 'Must be able to get a clearance', helpful: 'Clearance helps' }[details.clearance] || '',
+		{ citizen: 'US citizens only', person: 'US citizens and green card holders' }[details.citizen] || '',
+		{ yes: 'Sponsors visas', no: 'No visa sponsorship' }[details.visa] || ''
+	].filter(Boolean).map(function(text) { return '<span class="badge badge-ask">' + escapeHtml(text) + '</span>'; }).join('');
+	var needs = (details.needs || []).map(function(need) { return '<li>' + escapeHtml(need) + '</li>'; }).join('');
+	return { badges: badges, needs: needs ? '<details class="job-places job-needs"><summary>What they ask for</summary><ul>' + needs + '</ul></details>' : '' };
+}
+
 function renderJobCard(group) {
 	var taggedJob = mainListing(group.jobs);
 	var job = taggedJob.job;
@@ -410,6 +432,9 @@ function renderJobCard(group) {
 	if (isExcluded) {
 		tagsHTML += '<span class="badge badge-excluded">' + escapeHtml(tags.exclude_reason) + '</span>';
 	}
+
+	var asks = renderDetails(group.jobs, taggedJob);
+	tagsHTML += asks.badges;
 
 	var salaryHTML = '';
 	var posted = postedPay(job);
@@ -451,6 +476,7 @@ function renderJobCard(group) {
 		renderPlaces(group.jobs) +
 		salaryHTML +
 		'<div class="job-tags">' + tagsHTML + '</div>' +
+		asks.needs +
 		'<div class="job-actions">' +
 			'<a ' + jobLinkAttributes(job.url) + ' target="_blank" rel="noopener noreferrer" class="apply-btn">' +
 				'Apply ' +

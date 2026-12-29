@@ -22,6 +22,7 @@ func TestFindSalaryInText(t *testing.T) {
 		"$25,000 to $50,000 referral bonus. Base pay $160,000 - $190,000":                       "$160,000 - $190,000",
 		"Tuition assistance up to $25,000 per year":                                             "",
 		"CA$120,000 - CA$150,000 per year":                                                      "CA$120,000 - CA$150,000",
+		"the estimated pay rate is $725,000 ISK per month":                                      "",
 		"Salary: $120,000 - $150,000 CAD":                                                       "CA$120,000 - CA$150,000",
 		"US$140,000 - US$210,000":                                                               "$140,000 - $210,000",
 		"$140,000 - $210,000 bonus eligible":                                                    "$140,000 - $210,000",
@@ -57,7 +58,7 @@ func TestIsInternational(t *testing.T) {
 			t.Errorf("%q is in the United States or unknown", place)
 		}
 	}
-	for _, place := range []string{"Vancouver, BC", "Tokyo, Japan", "Remote - Mexico", "Canada", "Pune, IN", "Pune, Maharashtra", "Remote, Israel; Remote, Poland; Remote, United Kingdom", "Remote Canada", "Luxembourg", "Dublin", "Flexible - Italy", "Buenos Aires office", "Canada - Remote (ON, AB, BC, or NS Only)", "Berlin, DE", "London, England, United Kingdom", "Toronto, ON, CA", "Vancouver, BC, CA", "Milan, MI, Italy", "Perth, WA, Australia", "Florianópolis, SC, Brazil", "São Paulo", "Tel Aviv, IL"} {
+	for _, place := range []string{"Vancouver, BC", "Tokyo, Japan", "Remote - Mexico", "Canada", "Pune, IN", "Pune, Maharashtra", "Remote, Israel; Remote, Poland; Remote, United Kingdom", "Remote Canada", "Luxembourg", "Dublin", "Flexible - Italy", "Buenos Aires office", "Canada - Remote (ON, AB, BC, or NS Only)", "Berlin, DE", "London, England, United Kingdom", "Toronto, ON, CA", "Vancouver, BC, CA", "Milan, MI, Italy", "Perth, WA, Australia", "Florianópolis, SC, Brazil", "São Paulo", "Tel Aviv, IL", "Reykjavík", "Latin America", "Zagreb, HRV", "Greater Glasgow Area"} {
 		if !IsInternational(place) {
 			t.Errorf("%q is outside the United States", place)
 		}

@@ -76,11 +76,14 @@ func TestReadyListIsKeptAndServed(t *testing.T) {
 	}
 
 	// Pay read from a job's page reaches this list too.
-	if _, err := savePostedPay(context.Background(), map[string]string{page: "$120,000 - $160,000"}); err != nil {
+	if _, err := savePostedPay(context.Background(), map[string]posting{page: {Pay: "$120,000 - $160,000", Details: &JobDetails{Years: 4}}}); err != nil {
 		t.Fatal(err)
 	}
 	_, jobs = openList(t, "software")
 	for _, job := range jobs {
+		if job.Job.Source == "linkedin" && (job.Job.Details == nil || job.Job.Details.Years != 4) {
+			t.Errorf("no details: %+v", job)
+		}
 		if job.Tags.PayLow == 0 {
 			t.Errorf("no pay: %+v", job)
 		}

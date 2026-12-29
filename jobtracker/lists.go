@@ -84,7 +84,7 @@ func (l readyList) refresh(ctx context.Context, scan func(context.Context, strin
 }
 
 // saveReadyListPay adds pay read from job pages. Call it with the jobs locked.
-func saveReadyListPay(read map[string]string) error {
+func saveReadyListPay(read map[string]posting) error {
 	var problems []error
 	for _, list := range readyLists {
 		store, found, err := list.read()
@@ -92,7 +92,7 @@ func saveReadyListPay(read map[string]string) error {
 			changed := false
 			for _, job := range store.Jobs {
 				_, known := read[job.URL]
-				changed = changed || (known && needsPay(job))
+				changed = changed || (known && needsReading(job))
 			}
 			if changed {
 				setPostedPay(store.Jobs, read)

@@ -60,11 +60,26 @@ type Job struct {
 	// PayChecked is set once the job's own page was read for posted pay.
 	// The name changes when more kinds of pay are read, so pages are read again.
 	PayChecked bool `json:"pay_checked_2,omitempty"`
+	// Details is what the description asks for. DetailsChecked is set once a
+	// LinkedIn job's own page was read for it. Change the stored name when the
+	// rules in internal/utils/details.go change, to have the pages read again.
+	Details        *JobDetails `json:"details,omitempty"`
+	DetailsChecked bool        `json:"details_checked_1,omitempty"`
 	// International is set for jobs that are only outside the United States.
 	International bool      `json:"international,omitempty"`
 	Source        string    `json:"source"`
 	FirstSeen     time.Time `json:"first_seen"`
 	LastSeen      time.Time `json:"last_seen"`
+}
+
+// JobDetails is what a description asks for, as the scraper reads it. Empty
+// means it doesn't say.
+type JobDetails struct {
+	Years     int      `json:"years,omitempty"`     // Of experience, at least.
+	Clearance string   `json:"clearance,omitempty"` // "active", "obtain" (must be able to get one) or "helpful"
+	Citizen   string   `json:"citizen,omitempty"`   // "citizen", or "person" if permanent residents qualify too
+	Visa      string   `json:"visa,omitempty"`      // "yes" if it sponsors, "no" if it doesn't
+	Needs     []string `json:"needs,omitempty"`     // The first few requirements, shortened.
 }
 
 // JobStore represents the stored job data
@@ -463,6 +478,9 @@ func processJobs(newJobs []Job, existingStore JobStore) ([]Job, JobStore) {
 			}
 			if job.SalaryRange != "" {
 				existing.SalaryRange = job.SalaryRange
+			}
+			if job.Details != nil {
+				existing.Details = job.Details
 			}
 			existing.International, existing.URL = job.International, job.URL
 			existing.Title, existing.Location = job.Title, job.Location

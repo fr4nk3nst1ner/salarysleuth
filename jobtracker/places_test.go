@@ -74,7 +74,7 @@ func TestYearlyPay(t *testing.T) {
 
 func TestPayReadLaterUpdatesFilters(t *testing.T) {
 	registry := &searchRegistry{runs: map[string]*searchRun{"run": {results: []TaggedJob{{Job: Job{URL: "https://example.com/1", Source: "linkedin"}}}}}}
-	registry.setPay("run", "https://example.com/1", "$150K - $200K")
+	registry.setPay("run", "https://example.com/1", posting{Pay: "$150K - $200K"})
 	if tags := registry.runs["run"].results[0].Tags; tags.PayLow != 150000 || tags.PayHigh != 200000 {
 		t.Errorf("filters see %v-%v", tags.PayLow, tags.PayHigh)
 	}

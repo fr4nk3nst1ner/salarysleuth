@@ -4,7 +4,7 @@ function resetFilters() {
 	document.getElementById('filter-cert').value = '';
 	document.getElementById('filter-source').value = '';
 	document.getElementById('filter-min-pay').value = '';
-	document.getElementById('filter-place').value = '';
+	['filter-place', 'filter-years', 'filter-clearance', 'filter-visa'].forEach(function(id) { document.getElementById(id).value = ''; });
 	document.getElementById('filter-new').checked = false;
 	document.getElementById('filter-sort').value = 'salary_high';
 	document.getElementById('filter-remote').checked = false;

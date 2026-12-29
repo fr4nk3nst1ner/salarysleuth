@@ -1,0 +1,84 @@
+package utils
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/fr4nk3nst1ner/salarysleuth/internal/models"
+)
+
+// Wordings seen on company job boards.
+func TestReadDetails(t *testing.T) {
+	for text, want := range map[string]models.JobDetails{
+		"5+ years of direct selling experience": {Years: 5}, "3-5 years of experience in operations": {Years: 3},
+		"Minimum 7 years’ experience in IT": {Years: 7}, "3+ years of professional experience. 5+ years of Go experience, ideally at scale": {Years: 5},
+		"For over 10 years our company has built experience": {}, "10+ years of experience preferred": {}, "Contracts of 2 years": {},
+		"Active TS/SCI clearance required":                                                                         {Clearance: "active"},
+		"TS clearance required, TS/SCI highly desired":                                                             {Clearance: "active"},
+		"Must be eligible to hold a U.S. Top Secret clearance":                                                     {Clearance: "obtain"},
+		"Security clearance preferred but not required":                                                            {Clearance: "helpful"},
+		"An active clearance may provide the opportunity for sensitive work":                                       {},
+		"Coordinate piping routes, service clearances, and required sequencing":                                    {},
+		"U.S. Citizenship required":                                                                                {Citizen: "citizen"},
+		"US Person status is required":                                                                             {Citizen: "person"},
+		"Applicant must be a (i) U.S. citizen or national, (ii) lawful permanent resident":                         {Citizen: "person"},
+		"We hire regardless of citizenship status as required by law":                                              {},
+		"Visa sponsorship: We do sponsor visas! However, we aren't able to sponsor visas for every role":           {Visa: "yes"},
+		"We are unable to provide visa sponsorship.":                                                               {Visa: "no"},
+		"Applicants must have work authorization that does not now or in the future require sponsorship of a visa": {Visa: "no"},
+		"Receive technology under these export laws without sponsorship for an export license or visa":             {},
+		"To the attention of candidates in Mexico City: Visa sponsorship is NOT provided":                          {},
+		"Work with executive sponsors at Visa":                                                                     {}, "": {},
+		"If you are not authorized to work in the US, we will sponsor a visa":                                                                               {Visa: "yes"},
+		"We sponsor H-1B visas at no cost to you":                                                                                                           {Visa: "yes"},
+		"Bachelor's degree in engineering\nOR 2+ years of professional experience in lieu of a degree":                                                      {},
+		"Bachelor's degree or 4+ years of experience":                                                                                                       {},
+		"Bachelor's degree and 5+ years of experience\nOR 7+ years of professional experience in lieu of a degree":                                          {Years: 5},
+		"7 years of experience with BA/BS, or 5 years with MS/MA, or 3 years with Ph.D.":                                                                    {Years: 3},
+		"8+ years of experience in space, defense or another industry, including 4+ years on propulsion":                                                    {Years: 8},
+		"Advanced degree and 3+ years of experience in sales; or bachelor's degree and 5+ years of experience in sales; or 9+ years of experience in sales": {Years: 3},
+		"8+ years of experience, with 3+ years leading teams":                                                                                               {Years: 8},
+		"Currently possesses and is able to maintain an active US Secret security clearance":                                                                {Clearance: "active"},
+		"An active TS/SCI is required and must be willing to obtain polygraph":                                                                              {Clearance: "active"},
+		"Active Secret clearance, or the ability to obtain one":                                                                                             {Clearance: "obtain"},
+		"Must be able to obtain and hold an active Secret clearance":                                                                                        {Clearance: "obtain"},
+		"No security clearance is required":                                                                                                                 {},
+		"Active Top Secret or TS/SCI clearance is a significant plus":                                                                                       {Clearance: "helpful"},
+		"Experience hiring candidates with US security clearances":                                                                                          {},
+		"This role may require a security clearance in the future":                                                                                          {},
+		"UK citizenship required": {}, "Right to work in Ireland, or EU/UK citizenship": {}, "US or Japanese citizenship": {},
+		"ADDITIONAL REQUIREMENTS:\nThis position requires successfully obtaining a Top Secret Security Clearance": {Clearance: "obtain", Needs: []string{"This position requires successfully obtaining a Top Secret Security Clearance"}},
+	} {
+		got := ReadDetails(text)
+		if got == nil {
+			got = &models.JobDetails{}
+		}
+		if !reflect.DeepEqual(*got, want) {
+			t.Errorf("%q\n got %+v\nwant %+v", text, *got, want)
+		}
+	}
+}
+
+func TestReadDetailsKeepsTheFirstNeeds(t *testing.T) {
+	page := `&lt;h2&gt;About us&lt;/h2&gt;&lt;p&gt;We make things that people like a lot.&lt;/p&gt;&lt;h3&gt;What you&#39;ll need:&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;4+ years of experience with Go &amp;amp; C++&lt;/li&gt;&lt;li&gt;` + strings.Repeat("Strong é ", 40) + `&lt;/li&gt;&lt;/ul&gt;&lt;h3&gt;Nice to have:&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;12+ years of experience and a security clearance&lt;/li&gt;&lt;/ul&gt;`
+	got := ReadDetails(page)
+	if got == nil || got.Years != 4 || got.Clearance != "helpful" || len(got.Needs) != 2 || got.Needs[0] != "4+ years of experience with Go & C++" {
+		t.Fatalf("%+v", got)
+	}
+	if need := got.Needs[1]; len(need) > maxNeedLength+3 || !strings.HasSuffix(need, "…") || strings.ToValidUTF8(need, "?") != need {
+		t.Errorf("%q", need)
+	}
+}
+
+// A short item of a list must not be taken for a heading.
+func TestReadDetailsTellsItemsFromHeadings(t *testing.T) {
+	got := ReadDetails("<p>PREFERRED SKILLS:</p><ul><li>Cloud virtualization experience</li><li>Active Top Secret clearance</li><li>9+ years of experience</li></ul>")
+	if got == nil || got.Clearance != "helpful" || got.Years != 0 {
+		t.Errorf("%+v", got)
+	}
+	got = ReadDetails("Requirements\n- Master's degree preferred\n- 6+ years of experience")
+	if got == nil || got.Years != 6 {
+		t.Errorf("%+v", got)
+	}
+}

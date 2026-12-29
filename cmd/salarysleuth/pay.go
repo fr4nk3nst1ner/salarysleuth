@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 
+	"github.com/fr4nk3nst1ner/salarysleuth/internal/models"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/scraper"
 )
 
@@ -20,7 +21,7 @@ func streamPostedPay(in io.Reader, out io.Writer, proxyURL string) error {
 		return err
 	}
 	encoder := json.NewEncoder(out)
-	return linkedInPostedPay(links, proxyURL, func(link, pay string) {
-		encoder.Encode(map[string]string{"url": link, "pay": pay})
+	return linkedInPostedPay(links, proxyURL, func(link, pay string, details *models.JobDetails) {
+		encoder.Encode(map[string]any{"url": link, "pay": pay, "details": details})
 	})
 }

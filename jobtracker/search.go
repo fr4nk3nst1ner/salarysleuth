@@ -137,8 +137,19 @@ func (s *searchRegistry) addSource(id string, outcome sourceOutcome, jobs []Tagg
 	run.results = append(run.results, jobs...)
 }
 
+// unpaid leaves out jobs that show pay, to spare LinkedIn during a search.
+func unpaid(jobs []Job) []Job {
+	var waiting []Job
+	for _, job := range jobs {
+		if needsPay(job) {
+			waiting = append(waiting, job)
+		}
+	}
+	return waiting
+}
+
 // setPay adds posted pay to a job already shown.
-func (s *searchRegistry) setPay(id, link, pay string) {
+func (s *searchRegistry) setPay(id, link string, read posting) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	run := s.runs[id]
@@ -146,8 +157,8 @@ func (s *searchRegistry) setPay(id, link, pay string) {
 		return
 	}
 	for i := range run.results {
-		if job := &run.results[i].Job; job.URL == link && needsPay(*job) {
-			job.SalaryRange, job.PayChecked = pay, true
+		if job := &run.results[i].Job; job.URL == link && needsReading(*job) {
+			read.add(job)
 			run.results[i].readFacts()
 		}
 	}
@@ -307,8 +318,8 @@ func executeCustomSearch(run *searchRun) {
 			searches.addSource(run.id, outcome, TagJobs(outcome.Jobs, cfg))
 			if source == "linkedin" {
 				searches.setReadingPay(run.id, true)
-				read := make(map[string]string)
-				findPostedPay(searchCtx, outcome.Jobs, searchPayBudget, func() bool { return payReadAllowed(run.public) }, func(link, pay string) {
+				read := make(map[string]posting)
+				findPostedPay(searchCtx, unpaid(outcome.Jobs), searchPayBudget, func() bool { return payReadAllowed(run.public) }, func(link string, pay posting) {
 					read[link] = pay
 					searches.setPay(run.id, link, pay)
 				})

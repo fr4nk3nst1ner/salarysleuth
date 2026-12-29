@@ -10,6 +10,21 @@ type SalaryInfo struct {
 	Source      string `json:"source"`
 	// International is set for jobs that are only outside the United States.
 	International bool `json:"international,omitempty"`
+	// Details is nil when the description was not read or says none of it.
+	Details *JobDetails `json:"details,omitempty"`
+}
+
+// JobDetails is what a job's description asks for. Empty means it doesn't say.
+type JobDetails struct {
+	Years     int      `json:"years,omitempty"`     // Of experience, at least.
+	Clearance string   `json:"clearance,omitempty"` // "active", "obtain" (must be able to get one) or "helpful"
+	Citizen   string   `json:"citizen,omitempty"`   // "citizen", or "person" if permanent residents qualify too
+	Visa      string   `json:"visa,omitempty"`      // "yes" if it sponsors, "no" if it doesn't
+	Needs     []string `json:"needs,omitempty"`     // The first few requirements, shortened.
+}
+
+func (d JobDetails) Empty() bool {
+	return d.Years == 0 && d.Clearance == "" && d.Citizen == "" && d.Visa == "" && len(d.Needs) == 0
 }
 
 // Salary represents the salary structure from job postings

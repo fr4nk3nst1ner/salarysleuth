@@ -268,6 +268,7 @@ func readAshbyJob(raw json.RawMessage, company, description string) (*models.Sal
 		return nil, true
 	}
 	info.Location = job.place()
+	info.Details = utils.ReadDetails(job.DescriptionPlain)
 	if pay := job.pay(!utils.IsInternational(info.Location)); pay != "" {
 		info.SalaryRange = pay
 	}

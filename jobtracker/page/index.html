@@ -99,6 +99,31 @@
 					</select>
 				</div>
 				<div>
+					<select id="filter-years" class="field" aria-label="Experience asked for" title="Jobs whose description asks for this much experience or less. Jobs that don't say are left out." onchange="userApplyFilters()">
+						<option value="">Any experience</option>
+						<option value="1">1 year or less</option>
+						<option value="2">2 years or less</option>
+						<option value="3">3 years or less</option>
+						<option value="5">5 years or less</option>
+						<option value="8">8 years or less</option>
+						<option value="10">10 years or less</option>
+					</select>
+				</div>
+				<div>
+					<select id="filter-clearance" class="field" aria-label="Security clearance" title="A security clearance the job needs now or must be able to get" onchange="userApplyFilters()">
+						<option value="">Any clearance</option>
+						<option value="hide">Hide if a clearance is needed</option>
+						<option value="only">Needs a clearance</option>
+					</select>
+				</div>
+				<div>
+					<select id="filter-visa" class="field" aria-label="Visa sponsorship" title="Based on the description. Many jobs say nothing about visas." onchange="userApplyFilters()">
+						<option value="">Any visa policy</option>
+						<option value="yes">Says it sponsors visas</option>
+						<option value="hide">Hide if no visas or citizens only</option>
+					</select>
+				</div>
+				<div>
 					<input type="text" id="filter-place" class="field" list="places" maxlength="100" autocomplete="off" aria-label="City or state" placeholder="City or state" oninput="userApplyFilters()">
 					<datalist id="places"></datalist>
 				</div>
