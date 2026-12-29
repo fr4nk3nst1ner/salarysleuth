@@ -77,11 +77,12 @@ function renderUsers(users) {
 	users.forEach(function(u) {
 		var rc = u.role === 'admin' ? 'badge-role-admin' : 'badge-role-user';
 		var del = u.username === currentUser ? '' : '<button class="btn-sm btn-danger" data-action="delete-user" data-id="' + escapeHtml(u.username) + '">Del</button>';
+		var reset = u.role === 'admin' ? '' : '<button class="btn-sm" data-action="reset-user" data-id="' + escapeHtml(u.username) + '">Reset password</button> ';
 		h += '<tr><td>' + escapeHtml(u.username) + '</td>'
 			+ '<td><span class="' + rc + '">' + escapeHtml(u.role) + '</span></td>'
 			+ '<td>' + new Date(u.created_at).toLocaleDateString() + '</td>'
 			+ '<td>' + escapeHtml(u.created_by) + '</td>'
-			+ '<td>' + del + '</td></tr>';
+			+ '<td>' + reset + del + '</td></tr>';
 	});
 	c.innerHTML = h + '</tbody></table>';
 }
@@ -92,6 +93,19 @@ function deleteToken(token) {
 		headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token })
 	}).then(alertReply).then(function() { showToast('success', 'Deleted', 'Token removed'); loadAdminData(); })
 	.catch(function(err) { alertFailed('Token not deleted', err); });
+}
+
+function resetUser(username) {
+	if (!confirm('Create a password reset link for "' + username + '"? It works once, for 24 hours.')) return;
+	fetch('/api/admin/users', { method: 'POST', credentials: 'same-origin',
+		headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: username })
+	}).then(alertReply).then(function(data) {
+		var link = location.origin + '/login#' + new URLSearchParams({ user: data.username, reset: data.code });
+		var box = document.getElementById('reset-link');
+		box.textContent = link;
+		box.classList.remove('hidden');
+		navigator.clipboard.writeText(link).then(function() { showToast('success', 'Link copied', 'Send it to ' + username + ' privately.'); }).catch(function() {});
+	}).catch(function(err) { alertFailed('No link created', err); });
 }
 
 function deleteUser(username) {

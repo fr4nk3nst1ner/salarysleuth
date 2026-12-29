@@ -115,8 +115,12 @@ day per address, 50 a day in total and 1,000 altogether. IPv6 /48 networks get
 three times the per-address limit. Counts are kept in memory and clear on
 restart. Behind a proxy, `WEB_BEHIND_PROXY=true` is needed to tell visitors apart.
 
-There is no email or password reset: an admin can only delete the account, and
-its name can't be registered again without an invitation while its files remain.
+Accounts have no email address. Instead, sign-up shows a one-time recovery code
+that sets a new password, and an admin can create a reset link for a non-admin
+account (Admin, Users) that works once within 24 hours. People can change their
+password, get a new code or delete their account and its data by clicking their
+name. After an admin deletes an account, its name can't be registered again
+without an invitation while its files remain.
 Saved jobs can be marked as applied, interviewing, offer or rejected, with a note.
 Every account keeps at most 1,000 saved jobs, 500 history entries and the
 results of its last 50 searches.

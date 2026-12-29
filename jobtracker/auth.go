@@ -33,6 +33,9 @@ type User struct {
 	Role         string    `json:"role"`
 	CreatedAt    time.Time `json:"created_at"`
 	CreatedBy    string    `json:"created_by"`
+	RecoveryHash string    `json:"recovery_hash,omitempty"`
+	ResetHash    string    `json:"reset_hash,omitempty"` // From an admin.
+	ResetExpires time.Time `json:"reset_expires,omitzero"`
 }
 
 type UserStoreData struct {
@@ -521,12 +524,13 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		saveUpgradedPassword(user, upgraded)
 	}
 
-	// The account may have been deleted meanwhile. Holding the lock also keeps
+	// The account or password may have changed meanwhile. Holding the lock also keeps
 	// deletion from missing the new session.
 	userStoreMu.RLock()
 	defer userStoreMu.RUnlock()
 	current, stillThere := loadUsersUnsafe().Users[req.Username]
-	if !stillThere || !current.CreatedAt.Equal(user.CreatedAt) {
+	changed := current.PasswordHash != stored && !passwordNeedsUpgrade(stored)
+	if !stillThere || !current.CreatedAt.Equal(user.CreatedAt) || changed {
 		jsonError(w, "Invalid username or password", http.StatusUnauthorized)
 		return
 	}
@@ -534,16 +538,7 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 	loginLimit.remember(address, user.Username, time.Now())
 	undo()
 
-	token := createSession(user.Username, user.Role)
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   sentOverHTTPS(r),
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   int(sessionMaxAge.Seconds()),
-	})
+	signIn(w, r, user)
 
 	log.Printf("User logged in: %s", user.Username)
 	w.Header().Set("Content-Type", "application/json")
@@ -611,8 +606,8 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "Username may only contain letters, numbers, underscores, and hyphens", http.StatusBadRequest)
 		return
 	}
-	if len(req.Password) < 8 || len(req.Password) > maxPasswordLength {
-		jsonError(w, fmt.Sprintf("Password must be 8 to %d characters", maxPasswordLength), http.StatusBadRequest)
+	if problem := passwordProblem(req.Password); problem != "" {
+		jsonError(w, problem, http.StatusBadRequest)
 		return
 	}
 
@@ -674,7 +669,8 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user := User{Username: req.Username, PasswordHash: hash, Role: "user", CreatedAt: time.Now(), CreatedBy: signupCreator}
+	code, recovery := newRecoveryCode()
+	user := User{Username: req.Username, PasswordHash: hash, Role: "user", CreatedAt: time.Now(), CreatedBy: signupCreator, RecoveryHash: recovery}
 	message, status := "", 0
 	if invited {
 		user, message, status = saveInvitedUser(user, req.Token)
@@ -693,6 +689,8 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		"message":  fmt.Sprintf("Account '%s' created with %s role", user.Username, user.Role),
 		"username": user.Username,
 		"role":     user.Role,
+
+		"recovery_code": code,
 	})
 }
 
@@ -932,6 +930,9 @@ func handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(users)
+
+	case http.MethodPost:
+		adminResetCode(w, r)
 
 	case http.MethodDelete:
 		var req struct {

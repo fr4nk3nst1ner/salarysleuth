@@ -28,6 +28,7 @@ func startWebServer() {
 	http.HandleFunc("/login", handleLoginPage)
 	http.HandleFunc("/api/auth/login", handleLoginAPI)
 	http.HandleFunc("/logout", handleLogout)
+	http.HandleFunc("/api/auth/reset", handleResetPassword)
 
 	// Authenticated endpoints (any role)
 	http.HandleFunc("/api/jobs", requireAuth(handleAPIJobs))
@@ -37,6 +38,7 @@ func startWebServer() {
 	http.HandleFunc("/api/history", requireAuth(limitWrites(handleHistory)))
 	http.HandleFunc("/api/history/results/", requireAuth(handleHistoryResults))
 	http.HandleFunc("/api/history/clear", requireAuth(handleClearHistory))
+	http.HandleFunc("/api/account", requireAuth(limitWrites(handleAccount)))
 	http.HandleFunc("/api/saved", requireAuth(limitWrites(handleSavedJobs)))
 	http.HandleFunc("/api/alerts/email", requireAuth(limitWrites(handleEmailAlerts)))
 	http.HandleFunc("/email/stop", handleStopEmail)
