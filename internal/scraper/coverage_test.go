@@ -65,7 +65,7 @@ func TestHTMLFailuresCannotBecomeEmptySuccess(t *testing.T) {
 		var err error
 		switch source {
 		case "linkedin":
-			jobs, err = ScrapeLinkedIn("synthetic", "", "", false, false, false, 1, false, "", &models.ScrapeProgress{})
+			jobs, err = ScrapeLinkedIn("synthetic", "", "", false, false, false, 1, false, "", &models.ScrapeProgress{}, LinkedInOptions{})
 		case "indeed":
 			jobs, err = ScrapeIndeed("synthetic", 1, false, "", &models.ScrapeProgress{}, false)
 		case "monster":
@@ -84,7 +84,7 @@ func TestLinkedInKeepsCompletedPage(t *testing.T) {
 		}
 		return fixtureResponse(200, `<div class="base-card"><h3 class="base-search-card__title">Security Engineer</h3><h4 class="base-search-card__subtitle">Synthetic</h4><a class="base-card__full-link" href="https://example.test/1"></a></div>`), nil
 	})
-	jobs, err := ScrapeLinkedIn("synthetic", "", "", false, false, false, 2, false, "", &models.ScrapeProgress{})
+	jobs, err := ScrapeLinkedIn("synthetic", "", "", false, false, false, 2, false, "", &models.ScrapeProgress{}, LinkedInOptions{})
 	if len(jobs) != 1 || models.SourceStatus(err) != "partial" {
 		t.Fatal("completed page lost or failure hidden")
 	}

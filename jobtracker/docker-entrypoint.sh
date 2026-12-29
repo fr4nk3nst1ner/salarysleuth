@@ -25,7 +25,8 @@ prepare() {
     if ! "${as_user[@]}" test -r /app/config.yaml; then echo "User ID ${uid:-$(id -u)} cannot read config.yaml. Run chmod 644 config.yaml on the host." >&2; exit 2; fi
 }
 run_scraper() {
-    "${as_user[@]}" /app/jobtracker -scrape -pages "${SCRAPE_PAGES:-20}" -description "${SCRAPE_DESCRIPTION:-Offensive Security}"
+    # An empty description means the tracker's default searches.
+    "${as_user[@]}" /app/jobtracker -scrape -pages "${SCRAPE_PAGES:-20}" -description "${SCRAPE_DESCRIPTION:-}"
 }
 start_web() {
     exec "${as_user[@]}" /app/jobtracker -web -port "${WEB_PORT:-9090}"

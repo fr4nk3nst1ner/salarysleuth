@@ -231,7 +231,17 @@ func sendUserTelegramNotification(tg TelegramAlertConfig, text string) error {
 	return telegramAlertSender(context.Background(), tg.BotToken, tg.ChatID, text)
 }
 
+const maxAlertJobs = 50 // Five messages.
+
 func notifySubscribedUsers(scanName string, jobs []Job) {
+	jobs = alertable(jobs)
+	if extra := len(jobs) - maxAlertJobs; extra > 0 {
+		jobs = jobs[:maxAlertJobs]
+		scanName = fmt.Sprintf("%s (first %d, %d more on the site)", scanName, maxAlertJobs, extra)
+	}
+	if len(jobs) == 0 {
+		return
+	}
 	allAlerts := loadAllUserAlerts()
 	for username, cfg := range allAlerts {
 		if cfg.Telegram.Enabled && cfg.Telegram.Verified && cfg.Telegram.BotToken != "" && cfg.Telegram.ChatID != "" {
@@ -275,10 +285,10 @@ func sendUserTelegramJobAlert(tg TelegramAlertConfig, scanName string, jobs []Jo
 			if job.Location != "" {
 				msg += fmt.Sprintf("   📍 %s\n", escapeMarkdown(job.Location))
 			}
-			if job.LevelSalary != "" {
-				msg += fmt.Sprintf("   💰 %s\n", escapeMarkdown(job.LevelSalary))
-			} else if job.SalaryRange != "" && job.SalaryRange != "Not Available" {
+			if job.SalaryRange != "" && job.SalaryRange != noPay {
 				msg += fmt.Sprintf("   💰 %s\n", escapeMarkdown(job.SalaryRange))
+			} else if job.LevelSalary != "" && job.LevelSalary != "No Data" {
+				msg += fmt.Sprintf("   💰 %s\n", escapeMarkdown(job.LevelSalary))
 			}
 			msg += fmt.Sprintf("   🔗 [Apply](%s)\n\n", job.URL)
 		}

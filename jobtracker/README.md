@@ -15,7 +15,7 @@ chmod 600 .env
 
 Edit `.env`: choose `WEB_USERNAME` and a new `WEB_PASSWORD` of at least eight
 characters. Keep quoted values quoted, for example
-`SCRAPE_DESCRIPTION="Offensive Security"`. This is a trusted shell environment
+`SCRAPE_DESCRIPTION='"offensive security"|"red team"'`. This is a trusted shell environment
 file; the native runner sources it and Compose reads it. Keep it private.
 
 ```bash
@@ -64,6 +64,26 @@ loopback. Health checks report liveness, not authentication or fresh jobs.
 Visitors who aren't signed in can read, filter and text-search the listed jobs.
 Saving jobs, history, alerts and new searches need an account; refresh and Admin
 need an admin.
+
+### What a scan covers
+
+The daily scan runs several searches, set by `SCRAPE_DESCRIPTION` in `.env`:
+separate them with `|`, and quote exact phrases. Leave it out for the default,
+`"offensive security"|"red team"|"attack engineer"|"penetration tester"|Horizon3.ai attack engineer|SailPoint red team`.
+It also reads every security job from about 75 companies on Greenhouse and 22 on
+Lever; the lists are in `internal/scraper`.
+It reads LinkedIn jobs from the last 30 days, up to `SCRAPE_PAGES` pages of 10
+for each search in the United States and a quarter as many worldwide. LinkedIn never lists everything in one scan, so its
+jobs stay for 14 days after they were last seen.
+
+Searches cover the United States. Tick **Include international jobs** to show
+jobs elsewhere in the list and to search worldwide too.
+
+**Posted pay:** LinkedIn shows most pay only on each job's own page. The tracker
+reads those pages one at a time, about one every 1 to 2 seconds, and only once
+per job. A daily scan can take up to 40 minutes, mostly for LinkedIn. A search
+shows its jobs first and adds pay for up to 90 seconds. Public searches can read
+600 of those pages an hour in total.
 
 ### Opening the site to everyone
 

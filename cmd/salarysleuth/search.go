@@ -11,7 +11,8 @@ import (
 type searchOptions struct {
 	description, city, title, proxy    string
 	remote, internships, topPay, debug bool
-	pages                              int
+	pages, days                        int
+	international                      bool
 }
 
 var (
@@ -22,9 +23,19 @@ var (
 	scrapeIndeed     = scraper.ScrapeIndeed
 )
 
+// maxSourceJobs bounds a search that matches nearly everything.
+const maxSourceJobs = 3000
+
 func filterSearchResults(jobs []models.SalaryInfo, options searchOptions) []models.SalaryInfo {
 	filtered := make([]models.SalaryInfo, 0, len(jobs))
 	for _, job := range jobs {
+		if len(filtered) == maxSourceJobs {
+			break
+		}
+		job.International = utils.IsInternational(job.Location)
+		if job.International && !options.international && options.city == "" {
+			continue
+		}
 		if utils.IsValidJob(job.Title, job.Location, options.title, options.remote, options.internships, options.topPay, job.Company) {
 			filtered = append(filtered, job)
 		}
@@ -45,7 +56,7 @@ func searchSource(source string, options searchOptions, progress *models.ScrapeP
 	var err error
 	switch source {
 	case "linkedin":
-		results, err = scrapeLinkedIn(options.description, options.city, options.title, options.remote, options.internships, options.topPay, options.pages, options.debug, options.proxy, progress)
+		results, err = scrapeLinkedIn(options.description, options.city, options.title, options.remote, options.internships, options.topPay, options.pages, options.debug, options.proxy, progress, scraper.LinkedInOptions{International: options.international, Days: options.days})
 	case "greenhouse":
 		results, err = scrapeGreenhouse(options.description, options.pages, options.debug, options.proxy, progress, options.topPay)
 	case "lever":

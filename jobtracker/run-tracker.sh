@@ -16,7 +16,7 @@ if [[ "$DATA_DIR" != /* ]]; then export DATA_DIR="$SCRIPT_DIR/$DATA_DIR"; fi
 export SALARYSLEUTH_BIN="$PROJECT_ROOT/salarysleuth"
 GO_BIN="${GO_BIN:-go}"
 PAGES="${SCRAPE_PAGES:-20}"
-DESCRIPTION="${SCRAPE_DESCRIPTION:-Offensive Security}"
+DESCRIPTION="${SCRAPE_DESCRIPTION:-}" # Empty: the tracker's default searches.
 PORT="${WEB_PORT:-9090}"
 MODE=scrape
 BACKUP_MODE=

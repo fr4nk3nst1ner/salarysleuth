@@ -7,10 +7,9 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
-	//	"regexp"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/client"
@@ -23,10 +22,11 @@ const (
 	linkedinBaseURL      = "https://www.linkedin.com"
 	levelsBaseURL        = "https://www.levels.fyi/js/salaryData.json"
 	maxRetries           = 3
-	minDelay             = 2 * time.Second
-	maxDelay             = 4 * time.Second
+	worldwide            = "Worldwide"
+	linkedinPageSize     = 10 // Fixed by LinkedIn. A larger step skips jobs.
+	minDelay             = 1200 * time.Millisecond
+	maxDelay             = 2 * time.Second
 	rateLimitDelay       = 15 * time.Second
-	maxConcurrent        = 3
 )
 
 // getLinkedInHeaders returns headers that mimic a mobile browser
@@ -58,7 +58,7 @@ func getLinkedInHeaders(referer string) http.Header {
 }
 
 // ScrapeLinkedIn scrapes job listings from LinkedIn
-func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internshipsOnly, topPayOnly bool, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress) ([]models.SalaryInfo, error) {
+func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internshipsOnly, topPayOnly bool, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, options LinkedInOptions) ([]models.SalaryInfo, error) {
 	// Create HTTP client with cookie support
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -72,95 +72,36 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 	httpClient.Jar = jar
 
 	var results []models.SalaryInfo
-	jobsPerPage := 25 // LinkedIn's default jobs per page
-	resultsChan := make(chan []models.SalaryInfo, pages)
-	errorsChan := make(chan error, pages)
-	semaphore := make(chan struct{}, maxConcurrent)
-
-	var wg sync.WaitGroup
-	for page := 0; page < pages; page++ {
-		wg.Add(1)
-		go func(pageNum int) {
-			defer wg.Done()
-			semaphore <- struct{}{}        // Acquire semaphore
-			defer func() { <-semaphore }() // Release semaphore
-
-			// Create new params for this goroutine
-			pageParams := url.Values{}
-			pageParams.Add("keywords", description)
-			if city != "" {
-				pageParams.Add("location", city)
+	seen := make(map[string]bool)
+	completed, failed := 0, 0
+	for _, search := range linkedInSearches(description, city, remoteOnly, options) {
+		failures, repeats, limit := 0, 0, pages
+		if city == "" && search.Get("location") == worldwide {
+			limit = (pages + 3) / 4 // The United States comes first.
+		}
+		// One page at a time: LinkedIn refuses bursts, and the end isn't known ahead.
+		for page := 0; page < limit && failures < 2 && repeats < 2; page++ {
+			if page > 0 {
+				search.Set("start", strconv.Itoa(page*linkedinPageSize))
 			}
-			if remoteOnly {
-				// LinkedIn's remote work filter options:
-				// 1 = On-site
-				// 2 = Remote
-				// 3 = Hybrid
-				pageParams.Add("f_WT", "2") // Remote work filter
-
-				// If no specific city is provided, search nationwide for remote jobs
-				if city == "" {
-					pageParams.Add("location", "United States")
-					// Add "remote" to keywords if not already included
-					if !strings.Contains(strings.ToLower(description), "remote") {
-						pageParams.Set("keywords", description+" remote")
-					}
-				}
-			}
-			pageParams.Add("position", "1")
-			pageParams.Add("pageNum", "0")
-			pageParams.Add("f_TPR", "")    // Anytime
-			pageParams.Add("f_E", "")      // Experience level: All
-			pageParams.Add("sortBy", "DD") // Sort by date
-
-			// Add start parameter for pagination
-			start := pageNum * jobsPerPage
-			if start > 0 {
-				pageParams.Set("start", fmt.Sprintf("%d", start))
-			}
-
-			searchURL := fmt.Sprintf("%s?%s", linkedinJobSearchURL, pageParams.Encode())
+			searchURL := linkedinJobSearchURL + "?" + search.Encode()
 			if debug {
-				fmt.Fprintf(os.Stderr, "Scraping page %d: %s\n", pageNum+1, searchURL)
+				fmt.Fprintf(os.Stderr, "Scraping page %d: %s\n", page+1, searchURL)
 			}
-
-			// Retry logic for fetching the page
-			var doc *goquery.Document
-			var fetchErr error
-			for retry := 0; retry < maxRetries; retry++ {
-				if retry > 0 && debug {
-					fmt.Fprintf(os.Stderr, "Retry %d for page %d\n", retry+1, pageNum+1)
-				}
-
-				// Add shorter random delay between requests
-				delay := time.Duration(rand.Int63n(int64(maxDelay-minDelay))) + minDelay
-				if debug {
-					fmt.Fprintf(os.Stderr, "Waiting %v before request\n", delay)
-				}
-				sourceSleep(delay)
-
-				doc, fetchErr = fetchPage(httpClient, searchURL, pageNum > 0, debug)
-				if fetchErr == nil {
-					break
-				}
-
-				if strings.Contains(fetchErr.Error(), "429") {
-					if debug {
-						fmt.Fprintf(os.Stderr, "Rate limited, waiting %v before retry\n", rateLimitDelay)
-					}
-					sourceSleep(rateLimitDelay)
-					continue
-				}
+			doc, err := fetchPageWithRetries(httpClient, searchURL, page > 0, debug)
+			if err != nil {
+				failures++
+				failed++
+				continue
 			}
-
-			if fetchErr != nil {
-				errorsChan <- fmt.Errorf("failed to fetch page %d after %d retries: %v", pageNum+1, maxRetries, fetchErr)
-				return
+			failures = 0
+			if doc.Find("div.base-card").Length() == 0 {
+				completed++
+				break // No more results.
 			}
 
 			// Find job listings
-			validCards := 0
-			var pageResults []models.SalaryInfo
+			validCards, before := 0, len(results)
 			doc.Find("div.base-card").Each(func(i int, s *goquery.Selection) {
 				// Skip blurred content
 				if s.HasClass("blurred-content") || s.Parent().HasClass("blurred-content") || s.Find("div.blurred-content").Length() > 0 {
@@ -174,6 +115,8 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 				company := strings.TrimSpace(s.Find("h4.base-search-card__subtitle").Text())
 				location := strings.TrimSpace(s.Find("span.job-search-card__location").Text())
 				jobURL, _ := s.Find("a.base-card__full-link").Attr("href")
+
+				jobURL = strings.SplitN(jobURL, "?", 2)[0] // The rest only tracks this search.
 
 				if title == "" || company == "" || jobURL == "" {
 					return
@@ -215,51 +158,83 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 					Source:      "linkedin",
 				}
 
-				pageResults = append(pageResults, jobInfo)
+				if id := jobPostingID(jobURL); !seen[id] {
+					seen[id] = true
+					results = append(results, jobInfo)
+				}
 				if debug {
 					fmt.Fprintf(os.Stderr, "Added job: %s at %s (%s)\n", title, company, location)
 				}
 			})
 
+			// A worldwide search repeats jobs from the United States at first.
+			if len(results) == before && search.Get("location") != worldwide {
+				repeats++ // Other searches already found this page.
+			} else {
+				repeats = 0
+			}
 			if doc.Find("div.base-card").Length() > validCards {
-				errorsChan <- fmt.Errorf("unrecognized job cards")
+				failed++
+			} else {
+				completed++
 			}
-			if len(pageResults) > 0 {
-				resultsChan <- pageResults
-			} else if debug {
-				fmt.Fprintf(os.Stderr, "No jobs found on page %d\n", pageNum+1)
-			}
-		}(page)
+			progress.Update(results)
+		}
 	}
-
-	// Wait for all goroutines to complete
-	go func() {
-		wg.Wait()
-		close(resultsChan)
-		close(errorsChan)
-	}()
-
-	// Collect results and errors
-	for pageResults := range resultsChan {
-		results = append(results, pageResults...)
-		progress.Update(results)
-	}
-
-	// Check for errors
-	var errors []error
-	for err := range errorsChan {
-		errors = append(errors, err)
-	}
-
-	if len(errors) > 0 {
-		completed := pages - len(errors)
+	if failed > 0 {
 		if completed == 0 && len(results) > 0 {
 			completed = 1 // Some postings were readable even though no page was fully covered.
 		}
-		return results, &models.CoverageError{Completed: completed, Failed: len(errors)}
+		return results, &models.CoverageError{Completed: completed, Failed: failed}
 	}
-
 	return results, nil
+}
+
+// LinkedInOptions narrows a search. Without them it covers the United States.
+type LinkedInOptions struct {
+	International bool // Search worldwide as well.
+	Days          int  // Only jobs posted in the last days; 0 for any time.
+}
+
+// linkedInSearches returns one query for each term and place.
+func linkedInSearches(description, city string, remoteOnly bool, options LinkedInOptions) []url.Values {
+	places := []string{"United States"}
+	if city != "" {
+		places = []string{city}
+	} else if options.International {
+		places = append(places, worldwide)
+	}
+	var searches []url.Values
+	for _, term := range utils.SearchTerms(description) {
+		for _, place := range places {
+			search := url.Values{"keywords": {term}, "location": {place}, "position": {"1"}, "pageNum": {"0"}}
+			if remoteOnly {
+				search.Set("f_WT", "2") // 1 = On-site, 2 = Remote, 3 = Hybrid
+				if city == "" && !strings.Contains(strings.ToLower(term), "remote") {
+					search.Set("keywords", term+" remote")
+				}
+			}
+			if options.Days > 0 {
+				search.Set("f_TPR", fmt.Sprintf("r%d", options.Days*24*60*60))
+			}
+			searches = append(searches, search)
+		}
+	}
+	return searches
+}
+
+func fetchPageWithRetries(httpClient *http.Client, pageURL string, addReferrer, debug bool) (doc *goquery.Document, err error) {
+	for try := 0; try < maxRetries; try++ {
+		if try > 0 {
+			sourceSleep(rateLimitDelay)
+		} else {
+			sourceSleep(minDelay + time.Duration(rand.Int63n(int64(maxDelay-minDelay))))
+		}
+		if doc, err = fetchPage(httpClient, pageURL, addReferrer, debug); err == nil {
+			return doc, nil
+		}
+	}
+	return nil, err
 }
 
 // findSalaryInJobCard looks for salary information in various parts of the job card

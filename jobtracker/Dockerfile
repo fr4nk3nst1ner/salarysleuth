@@ -11,7 +11,7 @@ COPY jobtracker/docker-entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh && mkdir -p /app/data
 WORKDIR /app
 ENV DATA_DIR=/app/data SALARYSLEUTH_BIN=/app/salarysleuth WEB_PORT=9090
-ENV SCRAPE_PAGES=20 SCRAPE_DESCRIPTION="Offensive Security" TZ=America/Chicago
+ENV SCRAPE_PAGES=20 TZ=America/Chicago
 EXPOSE 9090
 VOLUME ["/app/data"]
 ENTRYPOINT ["/app/entrypoint.sh"]
