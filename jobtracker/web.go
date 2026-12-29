@@ -18,12 +18,14 @@ func startWebServer() {
 	startEmailAlerts()
 	startScanWatch()
 	startPayHistory()
+	startUsageCounts()
 	go readPayInBackground(payPause())
 
 	// Public endpoints
 	http.HandleFunc("/health", handleHealth)
 	http.HandleFunc("/", handleIndex)
 	http.HandleFunc("/api/lists/", handleReadyList)
+	http.HandleFunc("/api/count", handleCount)
 	http.HandleFunc("/api/refresh/status", handleRefreshStatus)
 	http.HandleFunc("/api/auth/register", handleRegister)
 	http.HandleFunc("/api/auth/check", handleAuthCheck)
@@ -54,6 +56,7 @@ func startWebServer() {
 	http.HandleFunc("/api/admin/tokens", requireAdmin(handleAdminTokens))
 	http.HandleFunc("/api/admin/users", requireAdmin(handleAdminUsers))
 	http.HandleFunc("/api/admin/sources", requireAdmin(handleAdminSources))
+	http.HandleFunc("/api/admin/usage", requireAdmin(handleAdminUsage))
 	http.HandleFunc("/api/admin/history", requireAdmin(handleAdminHistory))
 
 	addr := webListenAddress()

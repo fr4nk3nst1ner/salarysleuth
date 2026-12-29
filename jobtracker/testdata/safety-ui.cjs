@@ -20,7 +20,7 @@ vm.createContext(context);
 vm.runInContext(shipped('escapeHtml'),context);
 const hostile = `"'><img src=x onerror=globalThis.compromised=true>&`;
 assert.equal(context.escapeHtml(hostile),'&quot;&#39;&gt;&lt;img src=x onerror=globalThis.compromised=true&gt;&amp;','quotes must be escaped in attributes as well as text');
-for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','dayOf','timeAgo','isNewGroup','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
+for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','dayOf','timeAgo','isNewGroup','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
  vm.runInContext(shipped(name),context);
 }
 for(const bad of ['javascript:alert(1)','data:text/html,bad','//evil.test','/relative','java\nscript:alert(1)',' https://user:password@example.test']) {
@@ -42,6 +42,10 @@ assert(!/Not Available/.test(card({job:{...job,salary_range:'Not Available'},tag
 context.renderSavedJobsList([{...job,job_id:hostile,saved_at:'2026-12-28',note:hostile,stage:hostile,stage_at:'2026-12-28'}]);outputs.push(elements.get('saved-jobs-list').innerHTML);
 outputs.push(context.renderHistoryEntry({type:'custom_search',id:hostile,query:hostile,result_count:1,results_file:'one.json'},false));
 outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile,place:hostile,min_pay:hostile,max_years:hostile,clearance:hostile,visa:hostile,source:hostile,exclude_words:hostile},result_count:1},false));
+vm.runInContext(source.match(/^var usageColumns = .*$/m)[0],context);
+context.renderUsage({'2026-12-28':{counts:{visits:1200,opened:3},from:{google:2,[hostile]:1}},'2026-11-30':{counts:{visits:5}},'2026-11-29':{counts:{visits:7000}},'2026-01-01':{counts:{visits:9000}}},'2026-12-29');
+assert.match(elements.get('usage-list').innerHTML,/Last 30 days<\/td><td>1,205<\/td>[^]*2026-12-28<\/td><td>1,200<\/td>[^]*Google 2/);
+assert.doesNotMatch(elements.get('usage-list').innerHTML,/2026-11-30|9,000|7,000|8,205/);outputs.push(elements.get('usage-list').innerHTML);
 context.renderTokens([{token:hostile,role:hostile,created_by:hostile,used:true,used_by:hostile}]);outputs.push(elements.get('tokens-list').innerHTML);
 context.renderUsers([{username:hostile,role:hostile,created_by:hostile}]);outputs.push(elements.get('users-list').innerHTML);
 context.renderSchedules([{id:hostile,name:hostile,query:hostile,schedule:hostile,hour:hostile,minute:hostile,last_result:hostile,last_run:'2026-12-28'}]);outputs.push(elements.get('schedules-list').innerHTML);

@@ -19,7 +19,7 @@ const context = {
   activeSearchRunID: 'test-run', searchRequestSequence: 0,
   searchPollingInterval: 1, refreshPollingInterval: 1, lastPartialShown: '',
   console, viewingSearchResults: false, allJobs: [], latestSearchRunID: null, readyList: '', linkedSearch: '', listRequest: 0, salaryOnlyBeforeSearch: null,
-  toggleSearchFilters() {}, applyFilters() {}, showEmailAlertButton() {}, setInterval: () => 1,
+  countUse() {}, toggleSearchFilters() {}, applyFilters() {}, showEmailAlertButton() {}, setInterval: () => 1,
 };
 vm.createContext(context);
 for (const name of ['escapeHtml', 'postedPay', 'checkActiveSearch', 'closeSearchResults', 'runCustomSearch', 'searchRefused', 'revealPanel', 'rememberClosedSearch', 'wasSearchClosed', 'renderSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {

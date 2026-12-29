@@ -41,6 +41,10 @@ function copyToken() {
 
 function loadAdminData() {
 	loadSourceHealth();
+	fetch('/api/admin/usage', { credentials: 'same-origin' })
+		.then(alertReply)
+		.then(function(usage) { renderUsage(usage.days || {}, usage.today); })
+		.catch(function(err) { showLoadFailure('usage-list', err); });
 	fetch('/api/admin/tokens', { credentials: 'same-origin' })
 		.then(alertReply)
 		.then(function(tokens) { renderTokens(tokens || []); })
@@ -49,6 +53,32 @@ function loadAdminData() {
 		.then(alertReply)
 		.then(function(users) { renderUsers(users || []); })
 		.catch(function(err) { showLoadFailure('users-list', err); });
+}
+
+var usageColumns = [['visits', 'Visits'], ['searches', 'Searches'], ['lists', 'Lists opened'], ['opened', 'Jobs opened'], ['saved', 'Jobs saved'], ['signups', 'Sign-ups']];
+
+// The last two weeks a day a row, and the last 30 days together.
+function renderUsage(days, today) { // The server's day, as in the totals.
+	var c = document.getElementById('usage-list');
+	var recent = function(count) {
+		var oldest = new Date(Date.parse(today) - count * 86400000).toISOString().slice(0, 10);
+		return Object.keys(days).filter(function(day) { return day > oldest; }).sort().reverse();
+	};
+	var month = recent(30);
+	if (!month.length) { c.innerHTML = '<p class="auth-hint">Nothing counted yet.</p>'; return; }
+	var row = function(name, counts) {
+		return '<tr><td>' + escapeHtml(name) + '</td>' + usageColumns.map(function(column) { return '<td>' + (Number(counts[column[0]]) || 0).toLocaleString() + '</td>'; }).join('') + '</tr>';
+	};
+	var total = {}, from = {};
+	month.forEach(function(day) {
+		Object.keys(days[day].counts || {}).forEach(function(name) { total[name] = (total[name] || 0) + days[day].counts[name]; });
+		Object.keys(days[day].from || {}).forEach(function(name) { from[name] = (from[name] || 0) + days[day].from[name]; });
+	});
+	var names = { direct: 'Typed or bookmarked', other: 'Other sites', google: 'Google', bing: 'Bing', duckduckgo: 'DuckDuckGo', yahoo: 'Yahoo', ecosia: 'Ecosia', kagi: 'Kagi', startpage: 'Startpage', qwant: 'Qwant', brave: 'Brave Search' };
+	var sources = Object.keys(from).sort(function(a, b) { return from[b] - from[a]; }).map(function(name) { return escapeHtml(names[name] || name) + ' ' + Number(from[name]).toLocaleString(); });
+	c.innerHTML = '<table class="admin-table"><thead><tr><th>Day</th>' + usageColumns.map(function(column) { return '<th>' + column[1] + '</th>'; }).join('') + '</tr></thead><tbody>'
+		+ row('Last 30 days', total) + recent(14).map(function(day) { return row(day, days[day].counts || {}); }).join('') + '</tbody></table>'
+		+ (sources.length ? '<p class="auth-hint">Visits came from: ' + sources.join(', ') + '</p>' : '');
 }
 
 function renderTokens(tokens) {

@@ -261,9 +261,11 @@ function startVisit(jobs, now, automatic) {
 		var visit = JSON.parse(localStorage.getItem('visit') || 'null') || {};
 		if (automatic) return visit.since || 0;
 		// Coming back within half an hour is still the same visit.
-		var since = now - (visit.at || 0) > 30 * 60000 ? visit.latest || 0 : visit.since || 0;
+		var isNew = now - (visit.at || 0) > 30 * 60000;
+		var since = isNew ? visit.latest || 0 : visit.since || 0;
 		var latest = jobs.reduce(function(max, j) { return Math.max(max, new Date(j.job.first_seen).getTime() || 0); }, visit.latest || 0);
 		localStorage.setItem('visit', JSON.stringify({ at: now, since: since, latest: latest }));
+		if (isNew) countUse('visits', lastActive ? '' : cameFrom()); // A tab left open came from nowhere.
 		return since;
 	} catch (err) { return 0; }
 }

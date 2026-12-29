@@ -75,6 +75,7 @@ function openReadyList(id, query) {
 			// A link's own salary filter stays on; a new list otherwise starts without it.
 			if (!query && salaryOnlyBeforeSearch === null) salaryOnlyBeforeSearch = false;
 			readyList = id;
+			countUse('lists');
 			linkedSearch = '';
 			if (latestSearchRunID) rememberClosedSearch(latestSearchRunID);
 			activeSearchRunID = null;

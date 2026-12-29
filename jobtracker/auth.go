@@ -686,6 +686,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, message, status)
 		return
 	}
+	countUse(r, user, countSignups, "")
 	log.Printf("User registered: %s (role: %s, by: %s)", user.Username, user.Role, user.CreatedBy)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
