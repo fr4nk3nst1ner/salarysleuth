@@ -278,9 +278,9 @@
 			})
 			.then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
 			.then(function(r) {
+				if (recoveryCode) { showRecoveryCode(recoveryCode); return; } // Even if signing in failed.
 				if (r.ok && r.data.success) {
-					if (recoveryCode) showRecoveryCode(recoveryCode);
-					else window.location.href = '/';
+					window.location.href = '/';
 				} else {
 					errEl.textContent = r.data.error || 'Login failed';
 					errEl.style.display = 'block';
@@ -289,6 +289,7 @@
 				}
 			})
 			.catch(function() {
+				if (recoveryCode) { showRecoveryCode(recoveryCode); return; }
 				errEl.textContent = 'Connection error. Please try again.';
 				errEl.style.display = 'block';
 				btn.disabled = false;

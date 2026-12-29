@@ -83,7 +83,10 @@ func tooManyTries(w http.ResponseWriter, rules []usageRule) (undo func(), stoppe
 	return undo, wait > 0
 }
 
-var errAccountChanged = errors.New("The account changed meanwhile. Try again.")
+var (
+	errAccountChanged = errors.New("The account changed meanwhile. Try again.")
+	errAccountsBusy   = errors.New("The site is busy. Try again in a moment.")
+)
 
 func sameUser(a, b User) bool {
 	return a.CreatedAt.Equal(b.CreatedAt) && a.Role == b.Role && a.PasswordHash == b.PasswordHash &&
@@ -91,8 +94,10 @@ func sameUser(a, b User) bool {
 }
 
 // changeUser saves a change to the account as it was when checked.
-func changeUser(checked User, change func(*User)) error {
-	userStoreMu.Lock()
+func changeUser(checked User, change func(*User) error) error {
+	if !lockAccountsForSignup() { // Never queue: that would block everyone else.
+		return errAccountsBusy
+	}
 	defer userStoreMu.Unlock()
 	store, err := readUsersUnsafe()
 	if err != nil {
@@ -102,7 +107,9 @@ func changeUser(checked User, change func(*User)) error {
 	if !exists || !sameUser(user, checked) {
 		return errAccountChanged
 	}
-	change(&user)
+	if err := change(&user); err != nil {
+		return err
+	}
 	store.Users[user.Username] = user
 	if err := saveUsersUnsafe(store); err != nil {
 		return err
@@ -116,6 +123,10 @@ func changeUser(checked User, change func(*User)) error {
 func accountChangeFailed(w http.ResponseWriter, err error) {
 	if errors.Is(err, errAccountChanged) {
 		jsonError(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if errors.Is(err, errAccountsBusy) {
+		jsonError(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
 	storeError(w, "accounts", err)
@@ -185,8 +196,9 @@ func handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code, recovery := newRecoveryCode() // The old one may have been seen.
-	if err := changeUser(user, func(u *User) {
+	if err := changeUser(user, func(u *User) error {
 		u.PasswordHash, u.RecoveryHash, u.ResetHash, u.ResetExpires = hash, recovery, "", time.Time{}
+		return nil
 	}); err != nil {
 		accountChangeFailed(w, err)
 		return
@@ -228,7 +240,11 @@ func handleAccount(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	undo, stopped := tooManyTries(w, []usageRule{{"account-password:" + user.Username, 10, time.Hour}})
-	if stopped || !passwordTurn(w, r) {
+	if stopped {
+		return
+	}
+	if !passwordTurn(w, r) {
+		undo()
 		return
 	}
 	valid := verifyPassword(req.Password, user.PasswordHash)
@@ -249,14 +265,19 @@ func handleAccount(w http.ResponseWriter, r *http.Request) {
 
 	reply := map[string]interface{}{"success": true}
 	switch req.Action {
-	case "password":
-		if err = changeUser(user, func(u *User) { u.PasswordHash, u.ResetHash, u.ResetExpires = hash, "", time.Time{} }); err == nil {
+	case "password": // Codes made with the old password must stop working too.
+		code, recovery := newRecoveryCode()
+		reply["recovery_code"] = code
+		if err = changeUser(user, func(u *User) error {
+			u.PasswordHash, u.RecoveryHash, u.ResetHash, u.ResetExpires = hash, recovery, "", time.Time{}
+			return nil
+		}); err == nil {
 			signIn(w, r, user) // Every other session has just ended.
 		}
 	case "recovery":
 		code, recovery := newRecoveryCode()
 		reply["recovery_code"] = code
-		err = changeUser(user, func(u *User) { u.RecoveryHash = recovery })
+		err = changeUser(user, func(u *User) error { u.RecoveryHash = recovery; return nil })
 	case "delete":
 		var refused string
 		if refused, err = deleteOwnAccount(user); refused != "" {
@@ -274,7 +295,9 @@ func handleAccount(w http.ResponseWriter, r *http.Request) {
 
 // deleteOwnAccount removes the account and everything saved for it.
 func deleteOwnAccount(checked User) (refused string, err error) {
-	userStoreMu.Lock()
+	if !lockAccountsForSignup() {
+		return "", errAccountsBusy
+	}
 	defer userStoreMu.Unlock()
 	store, err := readUsersUnsafe()
 	if err != nil {
@@ -284,6 +307,9 @@ func deleteOwnAccount(checked User) (refused string, err error) {
 		return "", errAccountChanged
 	}
 	delete(store.Users, checked.Username)
+	if len(store.Users) == 0 { // Without accounts the site could become open to all.
+		return "This is the only account, so it can't be deleted", nil
+	}
 	if checked.Role == "admin" {
 		admins := 0
 		for _, user := range store.Users {
@@ -343,7 +369,13 @@ func adminResetCode(w http.ResponseWriter, r *http.Request) {
 	}
 	code, hash := newRecoveryCode()
 	expires := time.Now().Add(resetCodeLife)
-	if err := changeUser(user, func(u *User) { u.ResetHash, u.ResetExpires = hash, expires }); err != nil {
+	if err := changeUser(user, func(u *User) error {
+		if !requestAccountValidUnsafe(r) { // The admin may have been removed meanwhile.
+			return errAccountChanged
+		}
+		u.ResetHash, u.ResetExpires = hash, expires
+		return nil
+	}); err != nil {
 		accountChangeFailed(w, err)
 		return
 	}

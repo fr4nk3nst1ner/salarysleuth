@@ -100,7 +100,7 @@ function resetUser(username) {
 	fetch('/api/admin/users', { method: 'POST', credentials: 'same-origin',
 		headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: username })
 	}).then(alertReply).then(function(data) {
-		var link = location.origin + '/login#' + new URLSearchParams({ user: data.username, reset: data.code });
+		var link = location.origin + '/login?reset=1#' + new URLSearchParams({ user: data.username, reset: data.code });
 		var box = document.getElementById('reset-link');
 		box.textContent = link;
 		box.classList.remove('hidden');
