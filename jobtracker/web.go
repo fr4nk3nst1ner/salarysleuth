@@ -84,7 +84,7 @@ func startWebServer() {
 	ensureAlertsDir()
 	runHistoryCleanup()
 	startScheduler()
-	go readPayInBackground(payEvery)
+	go readPayInBackground(payPause())
 
 	// Public endpoints
 	http.HandleFunc("/health", handleHealth)

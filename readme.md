@@ -122,6 +122,14 @@ for runtime differences. Configure trust explicitly instead of disabling
 certificate checks. For a custom container CA, build/mount the intended trust
 bundle while retaining the public roots you need.
 
+To send each LinkedIn request from a different address, set `SOCKS_PROXY_HOST`
+(`host:port`), `SOCKS_PROXY_USERNAME` and `SOCKS_PROXY_PASSWORD`, for a SOCKS5
+proxy whose name has several addresses. The tracker reads them from
+`jobtracker/.env`. A refused request is tried from up to three more addresses,
+and addresses that refuse or don't answer rest for a few minutes. If no proxy
+works, requests go out directly. Company boards are always read directly, since
+they are fast that way. `-proxy` takes precedence.
+
 Title and internship filters apply independently of `-remote` on every source,
 including partial streamed results. City searches require LinkedIn explicitly.
 The tool makes external requests when you search; `-help` and `-examples`

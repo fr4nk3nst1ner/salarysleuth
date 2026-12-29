@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/client"
@@ -32,7 +31,7 @@ func jobPostingID(link string) string {
 // results rarely show it. It reports every page it could read, with "" when no
 // pay is posted, and stops if LinkedIn keeps refusing.
 func LinkedInPostedPay(links []string, proxyURL string, report func(link, pay string)) error {
-	httpClient, err := sourceClient(proxyURL)
+	httpClient, err := linkedInClient(proxyURL)
 	if err != nil {
 		return err
 	}
@@ -43,7 +42,7 @@ func LinkedInPostedPay(links []string, proxyURL string, report func(link, pay st
 		}
 		var pay string
 		for try := 0; ; try++ {
-			sourceSleep(1200 * time.Millisecond)
+			sourceSleep(linkedInPause(proxyURL))
 			pay, err = fetchPostedPay(httpClient, match[1])
 			if !errors.Is(err, errLinkedInRefuses) {
 				break

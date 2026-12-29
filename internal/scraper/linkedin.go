@@ -27,6 +27,7 @@ const (
 	minDelay             = 1200 * time.Millisecond
 	maxDelay             = 2 * time.Second
 	rateLimitDelay       = 15 * time.Second
+	rotatingDelay        = 500 * time.Millisecond // Each request has another address.
 )
 
 // getLinkedInHeaders returns headers that mimic a mobile browser
@@ -65,7 +66,7 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 		return nil, fmt.Errorf("failed to create cookie jar: %v", err)
 	}
 
-	httpClient, clientErr := sourceClient(proxyURL)
+	httpClient, clientErr := linkedInClient(proxyURL)
 	if clientErr != nil {
 		return nil, clientErr
 	}
@@ -88,7 +89,7 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 			if debug {
 				fmt.Fprintf(os.Stderr, "Scraping page %d: %s\n", page+1, searchURL)
 			}
-			doc, err := fetchPageWithRetries(httpClient, searchURL, page > 0, debug)
+			doc, err := fetchPageWithRetries(httpClient, searchURL, linkedInPause(proxyURL), page > 0, debug)
 			if err != nil {
 				failures++
 				failed++
@@ -223,12 +224,19 @@ func linkedInSearches(description, city string, remoteOnly bool, options LinkedI
 	return searches
 }
 
-func fetchPageWithRetries(httpClient *http.Client, pageURL string, addReferrer, debug bool) (doc *goquery.Document, err error) {
+func linkedInPause(proxyURL string) time.Duration {
+	if client.Rotates(proxyURL) {
+		return rotatingDelay
+	}
+	return minDelay + time.Duration(rand.Int63n(int64(maxDelay-minDelay)))
+}
+
+func fetchPageWithRetries(httpClient *http.Client, pageURL string, pause time.Duration, addReferrer, debug bool) (doc *goquery.Document, err error) {
 	for try := 0; try < maxRetries; try++ {
 		if try > 0 {
 			sourceSleep(rateLimitDelay)
 		} else {
-			sourceSleep(minDelay + time.Duration(rand.Int63n(int64(maxDelay-minDelay))))
+			sourceSleep(pause)
 		}
 		if doc, err = fetchPage(httpClient, pageURL, addReferrer, debug); err == nil {
 			return doc, nil
