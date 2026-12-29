@@ -1,14 +1,7 @@
 // Execute the shipped polling functions with a synthetic DOM and local responses.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('web.go', 'utf8');
-function shipped(name) {
-  const start = source.indexOf('\t\tfunction ' + name + '(');
-  assert(start >= 0, name + ' exists');
-  const end = source.indexOf('\n\t\t}', start) + '\n\t\t}'.length;
-  return source.slice(start, end);
-}
+const { shipped } = require('./page.cjs');
 const elements = new Map();
 let response, displayed, toast, reloads = 0, healthLoads = 0, expectedLoads = 0;
 const otherPanel = { classList: { add(name) { this.added = name; } } };

@@ -10,7 +10,7 @@ import (
 )
 
 // ListFilter is what the page's filters choose. matches must agree with
-// matchesFilters in web.go; TestFiltersAgree compares them.
+// matchesFilters in page/list.js; TestFiltersAgree compares them.
 type ListFilter struct {
 	Text          string `json:"q,omitempty"`
 	Category      string `json:"category,omitempty"`

@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Sign In | SalarySleuth</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+	<style>
+		/* Gruvbox dark (https://github.com/morhetz/gruvbox), with less yellow: muted blue accents and more neutral text. */
+		:root {
+			color-scheme: dark;
+			--bg-primary: #1d2021;
+			--bg-secondary: #282828;
+			--bg-card: #32302f;
+			--accent-primary: #83a598;
+			--accent-secondary: #5b8587;
+			--accent-glow: rgba(131, 165, 152, 0.15);
+			--text-primary: #e6dfd0;
+			--text-secondary: #b9b0a2;
+			--text-muted: #a69c8f;
+			--border-color: #504945;
+			--danger: #fb4934;
+		}
+		* { margin: 0; padding: 0; box-sizing: border-box; }
+		body {
+			font-family: 'Inter', sans-serif;
+			background: var(--bg-primary);
+			color: var(--text-primary);
+			min-height: 100vh;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+		}
+		.login-container {
+			width: 90%;
+			max-width: 400px;
+		}
+		.logo {
+			font-size: 1.75rem;
+			letter-spacing: -0.03em;
+			font-weight: 700;
+			color: var(--accent-primary);
+			text-align: center;
+			margin-bottom: 0.5rem;
+		}
+		.logo span { color: var(--text-primary); }
+		.tagline {
+			color: var(--text-secondary);
+			font-size: 0.9rem;
+			text-align: center;
+			margin-bottom: 2rem;
+		}
+		.login-card {
+			background: var(--bg-secondary);
+			border: 1px solid var(--border-color);
+			border-radius: 14px;
+			padding: 2rem;
+		}
+		.login-card h2 {
+			font-size: 1.3rem;
+			margin-bottom: 1.5rem;
+			color: var(--text-primary);
+		}
+		.form-group {
+			margin-bottom: 1.25rem;
+		}
+		.form-group label {
+			display: block;
+			font-size: 0.75rem;
+			color: var(--text-muted);
+			text-transform: uppercase;
+			letter-spacing: 0.5px;
+			margin-bottom: 0.4rem;
+		}
+		.form-group input {
+			width: 100%;
+			padding: 0.75rem 1rem;
+			background: var(--bg-card);
+			border: 1px solid var(--border-color);
+			border-radius: 8px;
+			color: var(--text-primary);
+			font-size: 1rem;
+			font-family: 'Inter', sans-serif;
+			transition: border-color 0.2s;
+		}
+		.form-group input:focus {
+			outline: none;
+			border-color: var(--accent-primary);
+			box-shadow: 0 0 0 3px var(--accent-glow);
+		}
+		.form-group input::placeholder { color: var(--text-muted); }
+		.form-error {
+			color: var(--danger);
+			font-size: 0.85rem;
+			margin-bottom: 1rem;
+			padding: 0.6rem 0.8rem;
+			background: rgba(251, 73, 52, 0.1);
+			border-radius: 6px;
+			display: none;
+		}
+		.btn-login {
+			width: 100%;
+			padding: 0.75rem;
+			background: var(--accent-primary);
+			color: var(--bg-primary);
+			border: none;
+			border-radius: 8px;
+			font-size: 1rem;
+			font-weight: 600;
+			cursor: pointer;
+			font-family: 'Inter', sans-serif;
+			transition: all 0.2s;
+		}
+		.btn-login:hover { background: #96b5aa; }
+		.btn-login:disabled { opacity: 0.6; cursor: not-allowed; transform: none; box-shadow: none; }
+		.form-note { color: var(--text-muted); font-size: 0.8rem; line-height: 1.5; margin-bottom: 1rem; }
+		.login-footer {
+			margin-top: 1.5rem;
+			text-align: center;
+			font-size: 0.85rem;
+			color: var(--text-muted);
+		}
+		.login-footer a {
+			color: var(--accent-primary);
+			text-decoration: none;
+			cursor: pointer;
+		}
+		.login-footer a:hover { text-decoration: underline; }
+		.register-link { margin-top: 1rem; }
+	</style>
+</head>
+<body data-open-signup="{{OPEN_SIGNUP}}">
+	<div class="login-container">
+		<h1 class="logo">Salary<span>Sleuth</span></h1>
+		<p class="tagline">Sign in to search any job, save listings, and set alerts</p>
+		<div class="login-card" id="login-section">
+			<h2>Sign In</h2>
+			<div id="login-error" class="form-error"></div>
+			<form onsubmit="return doLogin(event)">
+				<div class="form-group">
+					<label for="username">Username</label>
+					<input type="text" id="username" name="username" placeholder="Enter your username" autocomplete="username" autofocus>
+				</div>
+				<div class="form-group">
+					<label for="password">Password</label>
+					<input type="password" id="password" name="password" placeholder="Enter your password" autocomplete="current-password">
+				</div>
+				<button type="submit" class="btn-login" id="login-btn">Sign In</button>
+			</form>
+			<div class="login-footer register-link">
+				<span id="signup-prompt">Have a registration token?</span> <a href="#" onclick="return showRegSection()">Create an account</a>
+			</div>
+		</div>
+		<div id="register-section" class="login-card" style="display:none">
+			<h2>Create an account</h2>
+			<div id="reg-error" class="form-error"></div>
+			<form onsubmit="return doRegister(event)">
+				<div class="form-group">
+					<label for="reg-username">Username</label>
+					<input type="text" id="reg-username" placeholder="Letters, numbers, _ or - (3+ chars)" autocomplete="username" maxlength="32">
+				</div>
+				<div class="form-group">
+					<label for="reg-password">Password</label>
+					<input type="password" id="reg-password" placeholder="Choose a password (8+ chars)" autocomplete="new-password">
+				</div>
+				<div class="form-group">
+					<label for="reg-token" id="reg-token-label">Registration Token</label>
+					<input type="text" id="reg-token" placeholder="Paste token from admin" autocomplete="off">
+				</div>
+				<p class="form-note">Keep your password somewhere safe. No email is asked for, so a lost password can't be reset.</p>
+				<button type="submit" class="btn-login" id="reg-btn">Create Account</button>
+			</form>
+			<div class="login-footer register-link">
+				<a href="#" onclick="return hideRegSection()">Back to sign in</a>
+			</div>
+		</div>
+	</div>
+	<script>
+		if (document.body.dataset.openSignup === 'true') {
+			document.getElementById('signup-prompt').textContent = 'New here?';
+			document.getElementById('reg-token-label').textContent = 'Invitation token (optional)';
+			document.getElementById('reg-token').placeholder = 'Only if an admin gave you one';
+		}
+		function doLogin(e) {
+			e.preventDefault();
+			var errEl = document.getElementById('login-error');
+			var btn = document.getElementById('login-btn');
+			errEl.style.display = 'none';
+			btn.disabled = true;
+			btn.textContent = 'Signing in...';
+			fetch('/api/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					username: document.getElementById('username').value,
+					password: document.getElementById('password').value
+				})
+			})
+			.then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
+			.then(function(r) {
+				if (r.ok && r.data.success) {
+					window.location.href = '/';
+				} else {
+					errEl.textContent = r.data.error || 'Login failed';
+					errEl.style.display = 'block';
+					btn.disabled = false;
+					btn.textContent = 'Sign In';
+				}
+			})
+			.catch(function() {
+				errEl.textContent = 'Connection error. Please try again.';
+				errEl.style.display = 'block';
+				btn.disabled = false;
+				btn.textContent = 'Sign In';
+			});
+			return false;
+		}
+		function showRegSection() {
+			document.getElementById('login-section').style.display = 'none';
+			document.getElementById('register-section').style.display = 'block';
+			document.getElementById('reg-username').focus();
+			return false;
+		}
+		function hideRegSection() {
+			document.getElementById('register-section').style.display = 'none';
+			document.getElementById('login-section').style.display = 'block';
+			return false;
+		}
+		function doRegister(e) {
+			e.preventDefault();
+			var errEl = document.getElementById('reg-error');
+			var btn = document.getElementById('reg-btn');
+			errEl.style.display = 'none';
+			btn.disabled = true;
+			fetch('/api/auth/register', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					token: document.getElementById('reg-token').value.trim(),
+					username: document.getElementById('reg-username').value.trim(),
+					password: document.getElementById('reg-password').value
+				})
+			})
+			.then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
+			.then(function(r) {
+				btn.disabled = false;
+				if (r.ok) {
+					// If signing in fails, the sign-in form shows why and is ready to retry.
+					hideRegSection();
+					document.getElementById('username').value = r.data.username;
+					document.getElementById('password').value = document.getElementById('reg-password').value;
+					doLogin(e);
+				} else {
+					errEl.textContent = r.data.error || 'Registration failed';
+					errEl.style.display = 'block';
+				}
+			})
+			.catch(function() {
+				btn.disabled = false;
+				errEl.textContent = 'Connection error.';
+				errEl.style.display = 'block';
+			});
+			return false;
+		}
+	</script>
+</body>
+</html>

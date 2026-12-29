@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"sync"
 	"time"
@@ -186,4 +187,134 @@ func readSavedJobs(username string) ([]SavedJob, error) {
 		jobs[i], jobs[j] = jobs[j], jobs[i]
 	}
 	return jobs, nil
+}
+
+func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
+	username := r.Header.Get("X-Auth-User")
+
+	switch r.Method {
+	case http.MethodGet:
+		stored := storageSpan(r.Context(), "read saved jobs")
+		jobs, err := readSavedJobs(username)
+		stored()
+		if err != nil {
+			storeError(w, "saved jobs", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"jobs":  jobs,
+			"count": len(jobs),
+		})
+
+	case http.MethodPost:
+		var req SavedJob
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			jsonError(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
+		if req.JobID == "" {
+			jsonError(w, "job_id is required", http.StatusBadRequest)
+			return
+		}
+		if len(req.JobID) > maxSavedID || len(req.URL) > maxSavedURL {
+			jsonError(w, "This job's link is too long to save", http.StatusBadRequest)
+			return
+		}
+		req = req.shortened()
+		req.SavedAt, req.Stage, req.StageAt = time.Now(), "", nil
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
+		added, err := addSavedJob(username, req)
+		if err == errTooManySavedJobs {
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
+		if err != nil {
+			storeError(w, "saved jobs", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if !added {
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"success":       true,
+				"already_saved": true,
+				"message":       "Job was already saved",
+			})
+		} else {
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": true,
+				"message": "Job saved",
+			})
+		}
+
+	case http.MethodPatch:
+		var req struct {
+			JobID string  `json:"job_id"`
+			Stage *string `json:"stage"`
+			Note  *string `json:"note"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			jsonError(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
+		if req.Stage != nil && *req.Stage != "" && !applicationStages[*req.Stage] {
+			jsonError(w, "Unknown stage", http.StatusBadRequest)
+			return
+		}
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
+		job, found, err := updateSavedJob(username, req.JobID, req.Stage, req.Note)
+		if err == errTooManySavedJobs {
+			jsonError(w, "Your saved list is full. Shorten some notes or remove some jobs first.", http.StatusConflict)
+			return
+		}
+		if err != nil {
+			storeError(w, "saved jobs", err)
+			return
+		}
+		if !found {
+			jsonError(w, "Job not found in saved list", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(job)
+
+	case http.MethodDelete:
+		var req struct {
+			JobID string `json:"job_id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			jsonError(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
+		removed, err := removeSavedJob(username, req.JobID)
+		if err != nil {
+			storeError(w, "saved jobs", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if removed {
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": true,
+				"message": "Job removed from saved list",
+			})
+		} else {
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": false,
+				"message": "Job not found in saved list",
+			})
+		}
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
 }

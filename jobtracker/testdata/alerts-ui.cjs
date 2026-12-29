@@ -1,13 +1,7 @@
 // Failed schedule changes must be shown, never ignored. No browser or network.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('web.go', 'utf8');
-function shipped(name) {
-  const start = source.indexOf('\t\tfunction ' + name + '(');
-  assert(start >= 0, name + ' exists');
-  return source.slice(start, source.indexOf('\n\t\t}', start) + '\n\t\t}'.length);
-}
+const { shipped } = require('./page.cjs');
 const reply = (status, body) => ({ ok: status < 400, status, json: async () => { if (body === undefined) throw new Error('not JSON'); return body; } });
 async function run(call, replies) {
   const toasts = [], rendered = [];
