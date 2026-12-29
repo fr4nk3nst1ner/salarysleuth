@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"time"
@@ -25,6 +26,10 @@ type UserSavedJobs struct {
 }
 
 var savedJobsMu sync.RWMutex
+
+const maxSavedJobs = 1000
+
+var errTooManySavedJobs = fmt.Errorf("You can save up to %d jobs. Remove some first.", maxSavedJobs)
 
 func savedJobsDir() string {
 	return filepath.Join(config.DataDir, "saved_jobs")
@@ -66,6 +71,9 @@ func addSavedJob(username string, job SavedJob) (bool, error) {
 		if j.JobID == job.JobID {
 			return false, nil // already saved
 		}
+	}
+	if len(store.Jobs) >= maxSavedJobs {
+		return false, errTooManySavedJobs
 	}
 	store.Jobs = append(store.Jobs, job)
 	if err := saveUserSavedJobsUnsafe(store); err != nil {

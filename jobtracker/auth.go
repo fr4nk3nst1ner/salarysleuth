@@ -283,6 +283,7 @@ func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			json.NewEncoder(w).Encode(map[string]string{"error": "Authentication required"})
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxAuthenticatedBody)
 		r.Header.Set("X-Auth-User", user.Username)
 		r.Header.Set("X-Auth-Role", user.Role)
 		next(w, withRequestAccount(r, *user))
@@ -313,6 +314,7 @@ func requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 			json.NewEncoder(w).Encode(map[string]string{"error": "Admin access required"})
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxAuthenticatedBody)
 		r.Header.Set("X-Auth-User", user.Username)
 		r.Header.Set("X-Auth-Role", user.Role)
 		next(w, withRequestAccount(r, *user))
@@ -391,6 +393,8 @@ func handleAuthCheck(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"authenticated": false,
+			"public_search": publicSearchEnabled(),
+			"open_signup":   openSignupEnabled(),
 		})
 		return
 	}
@@ -399,6 +403,7 @@ func handleAuthCheck(w http.ResponseWriter, r *http.Request) {
 		"authenticated": true,
 		"username":      user.Username,
 		"role":          user.Role,
+		"alerts":        !user.selfRegistered(),
 	})
 }
 
@@ -411,7 +416,7 @@ func handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write([]byte(loginPageHTML))
+	w.Write([]byte(strings.Replace(loginPageHTML, "{{OPEN_SIGNUP}}", strconv.FormatBool(openSignupEnabled()), 1)))
 }
 
 // saveUpgradedPassword is best effort: the old hash still works. An alert being
@@ -682,6 +687,7 @@ var loginPageHTML = `<!DOCTYPE html>
 		}
 		.btn-login:hover { background: #96b5aa; }
 		.btn-login:disabled { opacity: 0.6; cursor: not-allowed; transform: none; box-shadow: none; }
+		.form-note { color: var(--text-muted); font-size: 0.8rem; line-height: 1.5; margin-bottom: 1rem; }
 		.login-footer {
 			margin-top: 1.5rem;
 			text-align: center;
@@ -697,7 +703,7 @@ var loginPageHTML = `<!DOCTYPE html>
 		.register-link { margin-top: 1rem; }
 	</style>
 </head>
-<body>
+<body data-open-signup="{{OPEN_SIGNUP}}">
 	<div class="login-container">
 		<h1 class="logo">Salary<span>Sleuth</span></h1>
 		<p class="tagline">Sign in to search any job, save listings, and set alerts</p>
@@ -716,27 +722,28 @@ var loginPageHTML = `<!DOCTYPE html>
 				<button type="submit" class="btn-login" id="login-btn">Sign In</button>
 			</form>
 			<div class="login-footer register-link">
-				Have a registration token? <a onclick="showRegSection()">Create an account</a>
+				<span id="signup-prompt">Have a registration token?</span> <a href="#register-section" onclick="showRegSection()">Create an account</a>
 			</div>
 		</div>
 		<div id="register-section" class="login-card" style="display:none;margin-top:1rem">
-			<h2>Register</h2>
+			<h2>Create an account</h2>
 			<div id="reg-error" class="form-error"></div>
 			<div id="reg-success" class="form-error" style="color:var(--accent-primary);background:rgba(131, 165, 152,0.1)"></div>
 			<form onsubmit="return doRegister(event)">
 				<div class="form-group">
-					<label for="reg-token">Registration Token</label>
-					<input type="text" id="reg-token" placeholder="Paste token from admin">
-				</div>
-				<div class="form-group">
 					<label for="reg-username">Username</label>
-					<input type="text" id="reg-username" placeholder="Letters, numbers, _ or - (3+ chars)">
+					<input type="text" id="reg-username" placeholder="Letters, numbers, _ or - (3+ chars)" autocomplete="username" maxlength="32">
 				</div>
 				<div class="form-group">
 					<label for="reg-password">Password</label>
-					<input type="password" id="reg-password" placeholder="Choose a password (8+ chars)">
+					<input type="password" id="reg-password" placeholder="Choose a password (8+ chars)" autocomplete="new-password">
 				</div>
-				<button type="submit" class="btn-login">Create Account</button>
+				<div class="form-group">
+					<label for="reg-token" id="reg-token-label">Registration Token</label>
+					<input type="text" id="reg-token" placeholder="Paste token from admin" autocomplete="off">
+				</div>
+				<p class="form-note">Keep your password somewhere safe. No email is asked for, so a lost password can't be reset.</p>
+				<button type="submit" class="btn-login" id="reg-btn">Create Account</button>
 			</form>
 			<div class="login-footer register-link">
 				<a onclick="hideRegSection()">Back to sign in</a>
@@ -744,6 +751,11 @@ var loginPageHTML = `<!DOCTYPE html>
 		</div>
 	</div>
 	<script>
+		if (document.body.dataset.openSignup === 'true') {
+			document.getElementById('signup-prompt').textContent = 'New here?';
+			document.getElementById('reg-token-label').textContent = 'Invitation token (optional)';
+			document.getElementById('reg-token').placeholder = 'Only if an admin gave you one';
+		}
 		function doLogin(e) {
 			e.preventDefault();
 			var errEl = document.getElementById('login-error');
@@ -788,8 +800,10 @@ var loginPageHTML = `<!DOCTYPE html>
 			e.preventDefault();
 			var errEl = document.getElementById('reg-error');
 			var succEl = document.getElementById('reg-success');
+			var btn = document.getElementById('reg-btn');
 			errEl.style.display = 'none';
 			succEl.style.display = 'none';
+			btn.disabled = true;
 			fetch('/api/auth/register', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -802,14 +816,19 @@ var loginPageHTML = `<!DOCTYPE html>
 			.then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
 			.then(function(r) {
 				if (r.ok) {
-					succEl.textContent = r.data.message + '. You can now sign in above.';
+					succEl.textContent = r.data.message + '. Signing you in...';
 					succEl.style.display = 'block';
+					document.getElementById('username').value = r.data.username;
+					document.getElementById('password').value = document.getElementById('reg-password').value;
+					doLogin(e);
 				} else {
+					btn.disabled = false;
 					errEl.textContent = r.data.error || 'Registration failed';
 					errEl.style.display = 'block';
 				}
 			})
 			.catch(function() {
+				btn.disabled = false;
 				errEl.textContent = 'Connection error.';
 				errEl.style.display = 'block';
 			});
@@ -837,87 +856,196 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req.Username = strings.TrimSpace(req.Username)
-	if req.Username == "" || req.Password == "" || req.Token == "" {
-		jsonError(w, "All fields are required", http.StatusBadRequest)
+	if fromAnotherSite(r) {
+		jsonError(w, "Open this site to create an account", http.StatusForbidden)
+		return
+	}
+	req.Username, req.Token = strings.TrimSpace(req.Username), strings.TrimSpace(req.Token)
+	if req.Username == "" || req.Password == "" {
+		jsonError(w, "Username and password are required", http.StatusBadRequest)
+		return
+	}
+	invited := req.Token != ""
+	if !invited && !openSignupEnabled() {
+		jsonError(w, "A registration token is required", http.StatusBadRequest)
 		return
 	}
 	if len(req.Username) < 3 || len(req.Username) > 32 {
 		jsonError(w, "Username must be 3-32 characters", http.StatusBadRequest)
 		return
 	}
-	if !isValidUsername(req.Username) {
+	if !isValidUsername(req.Username) || strings.EqualFold(req.Username, "anonymous") {
 		jsonError(w, "Username may only contain letters, numbers, underscores, and hyphens", http.StatusBadRequest)
 		return
 	}
-	if len(req.Password) < 8 {
-		jsonError(w, "Password must be at least 8 characters", http.StatusBadRequest)
+	if len(req.Password) < 8 || len(req.Password) > maxPasswordLength {
+		jsonError(w, fmt.Sprintf("Password must be 8 to %d characters", maxPasswordLength), http.StatusBadRequest)
 		return
 	}
 
+	// Refuse what can be refused before the slow password step, which runs
+	// without locks so a sign-up can't hold up anyone else.
+	undo := func() {}
+	if invited {
+		tokenStoreMu.RLock()
+		ts, err := readTokensUnsafe()
+		tokenStoreMu.RUnlock()
+		if err != nil {
+			storeError(w, "invitations", err)
+			return
+		}
+		if !ts.Tokens[req.Token].usable(time.Now()) {
+			jsonError(w, "Invalid or expired registration token", http.StatusBadRequest)
+			return
+		}
+	} else {
+		userStoreMu.RLock()
+		us, err := readUsersUnsafe()
+		userStoreMu.RUnlock()
+		if err == nil {
+			if message, status := signupRefusal(us, req.Username); message != "" {
+				jsonError(w, message, status)
+				return
+			}
+		}
+		address := clientAddress(r)
+		var wait time.Duration
+		if undo, wait, _ = publicUsage.take(time.Now(), signupRules(address)); wait > 0 {
+			log.Printf("Sign-up blocked: too many new accounts (from %s)", address)
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+			jsonError(w, signupBusyMessage, http.StatusTooManyRequests)
+			return
+		}
+	}
+	select {
+	case passwordChecks <- struct{}{}:
+	case <-r.Context().Done():
+		undo()
+		return
+	case <-time.After(passwordCheckWait):
+		undo()
+		jsonError(w, "Sign-up is busy. Try again in a moment.", http.StatusServiceUnavailable)
+		return
+	}
+	hash, err := hashPassword(req.Password)
+	<-passwordChecks
+	if err != nil {
+		undo()
+		jsonError(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+
+	user := User{Username: req.Username, PasswordHash: hash, Role: "user", CreatedAt: time.Now(), CreatedBy: signupCreator}
+	message, status := "", 0
+	if invited {
+		user, message, status = saveInvitedUser(user, req.Token)
+	} else {
+		message, status = saveNewUser(user, signupRefusal)
+	}
+	if message != "" {
+		undo()
+		jsonError(w, message, status)
+		return
+	}
+	log.Printf("User registered: %s (role: %s, by: %s)", user.Username, user.Role, user.CreatedBy)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success":  true,
+		"message":  fmt.Sprintf("Account '%s' created with %s role", user.Username, user.Role),
+		"username": user.Username,
+		"role":     user.Role,
+	})
+}
+
+func (t RegistrationToken) usable(now time.Time) bool {
+	return t.Token != "" && !t.Used && !now.After(t.ExpiresAt)
+}
+
+func usernameTaken(us *UserStoreData, username string) (string, int) {
+	if _, exists := us.Users[username]; exists {
+		return "Username already taken", http.StatusConflict
+	}
+	return "", 0
+}
+
+// signupRefusal also keeps strangers from imitating a name in other capitals,
+// and from taking a deleted account's name to read the files it left behind.
+func signupRefusal(us *UserStoreData, username string) (string, int) {
+	if len(us.Users) >= maxAccounts {
+		return signupBusyMessage, http.StatusServiceUnavailable
+	}
+	for name := range us.Users {
+		if strings.EqualFold(name, username) {
+			return "Username already taken", http.StatusConflict
+		}
+	}
+	for _, file := range []string{userSavedJobsFile(username), userHistoryFile(username), userAlertFile(username)} {
+		if _, err := os.Lstat(file); !os.IsNotExist(err) {
+			return "Username already taken", http.StatusConflict
+		}
+	}
+	return "", 0
+}
+
+func saveNewUser(user User, refusal func(*UserStoreData, string) (string, int)) (string, int) {
+	userStoreMu.Lock()
+	defer userStoreMu.Unlock()
+	us, err := readUsersUnsafe()
+	if os.IsNotExist(err) && !user.selfRegistered() { // Open mode: the first invited account creates the file.
+		us, err = &UserStoreData{Users: make(map[string]User)}, nil
+	}
+	if err != nil || (len(us.Users) == 0 && user.selfRegistered()) {
+		return "User storage unavailable; restore users.json from backup before signing in", http.StatusServiceUnavailable
+	}
+	if message, status := refusal(us, user.Username); message != "" {
+		return message, status
+	}
+	us.Users[user.Username] = user
+	if err := saveUsersUnsafe(us); err != nil {
+		return "Failed to create user", http.StatusInternalServerError
+	}
+	return "", 0
+}
+
+func saveInvitedUser(user User, token string) (User, string, int) {
 	tokenStoreMu.Lock()
 	defer tokenStoreMu.Unlock()
 	ts, err := readTokensUnsafe()
 	if err != nil {
-		storeError(w, "invitations", err)
-		return
+		log.Printf("Storage error (invitations): %v", err)
+		return user, "Cannot read invitations; nothing was changed", http.StatusInternalServerError
 	}
-	regToken, exists := ts.Tokens[req.Token]
-	if !exists || regToken.Used || time.Now().After(regToken.ExpiresAt) {
-		jsonError(w, "Invalid or expired registration token", http.StatusBadRequest)
-		return
+	invitation := ts.Tokens[token]
+	if !invitation.usable(time.Now()) {
+		return user, "Invalid or expired registration token", http.StatusBadRequest
 	}
+	user.Role, user.CreatedBy = invitation.Role, "token:"+invitation.CreatedBy
+	if message, status := saveNewUser(user, usernameTaken); message != "" {
+		return user, message, status
+	}
+	invitation.Used, invitation.UsedBy = true, user.Username
+	ts.Tokens[token] = invitation
+	if err := saveTokensUnsafe(ts); err != nil {
+		if removeErr := removeUser(user); removeErr != nil {
+			log.Printf("Registration rollback failed; restore user storage from backup")
+		}
+		return user, "Failed to record invitation; contact administrator before retrying", http.StatusInternalServerError
+	}
+	return user, "", 0
+}
+
+func removeUser(user User) error {
 	userStoreMu.Lock()
 	defer userStoreMu.Unlock()
 	us, err := readUsersUnsafe()
-	if os.IsNotExist(err) { // Open mode: the first invited account creates the file.
-		us, err = &UserStoreData{Users: make(map[string]User)}, nil
-	}
 	if err != nil {
-		jsonError(w, "User storage unavailable; restore users.json from backup before signing in", http.StatusServiceUnavailable)
-		return
+		return err
 	}
-	if _, exists := us.Users[req.Username]; exists {
-		jsonError(w, "Username already taken", http.StatusConflict)
-		return
+	if current, exists := us.Users[user.Username]; !exists || !current.CreatedAt.Equal(user.CreatedAt) {
+		return nil
 	}
-
-	hash, err := hashPassword(req.Password)
-	if err != nil {
-		jsonError(w, "Internal error", http.StatusInternalServerError)
-		return
-	}
-	us.Users[req.Username] = User{
-		Username:     req.Username,
-		PasswordHash: hash,
-		Role:         regToken.Role,
-		CreatedAt:    time.Now(),
-		CreatedBy:    "token:" + regToken.CreatedBy,
-	}
-	if err := saveUsersUnsafe(us); err != nil {
-		jsonError(w, "Failed to create user", http.StatusInternalServerError)
-		return
-	}
-	regToken.Used = true
-	regToken.UsedBy = req.Username
-	ts.Tokens[req.Token] = regToken
-	if err := saveTokensUnsafe(ts); err != nil {
-		delete(us.Users, req.Username)
-		if rollbackErr := saveUsersUnsafe(us); rollbackErr != nil {
-			log.Printf("Registration rollback failed; restore user storage from backup")
-		}
-		jsonError(w, "Failed to record invitation; contact administrator before retrying", http.StatusInternalServerError)
-		return
-	}
-
-	log.Printf("User registered: %s (role: %s, invited by: %s)", req.Username, regToken.Role, regToken.CreatedBy)
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success":  true,
-		"message":  fmt.Sprintf("Account '%s' created with %s role", req.Username, regToken.Role),
-		"username": req.Username,
-		"role":     regToken.Role,
-	})
+	delete(us.Users, user.Username)
+	return saveUsersUnsafe(us)
 }
 
 func handleAdminTokens(w http.ResponseWriter, r *http.Request) {

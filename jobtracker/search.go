@@ -26,6 +26,9 @@ type searchRun struct {
 	cancel                     context.CancelFunc
 	started, finished          time.Time
 	running, canceled, revoked bool
+	guest, public              bool // public: a guest or a self-registered account
+	pages                      int
+	cached                     []sourceOutcome
 	results                    []TaggedJob
 	sources                    map[string]SourceHealth
 }
@@ -70,20 +73,29 @@ func (s *searchRegistry) prune(now time.Time) {
 }
 
 func (s *searchRegistry) start(owner, query string) (*searchRun, error) {
+	return s.startAs(User{Username: owner}, query, config.Pages, nil)
+}
+
+// startAs admits a search. One answered from recent results needs no worker.
+func (s *searchRegistry) startAs(user User, query string, pages int, cached []sourceOutcome) (*searchRun, error) {
+	owner := user.Username
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prune(time.Now())
-	active, own := 0, 0
+	active, own, public := 0, 0, 0
 	for _, run := range s.runs {
-		if run.running {
+		if run.running && run.cached == nil {
 			active++
+			if run.public {
+				public++
+			}
 			if run.owner == owner {
 				own++
 			}
 		}
 	}
-	if active >= maxSearchWorkers || own >= maxUserSearchWorkers {
-		return nil, fmt.Errorf("Search capacity reached; wait for current or canceled runs to finish")
+	if cached == nil && (active >= maxSearchWorkers || own >= maxUserSearchWorkers || (user.public() && public >= maxPublicSearchWorkers)) {
+		return nil, fmt.Errorf("Other searches are running. Try again in a minute.")
 	}
 	if previous := s.runs[s.current[owner]]; previous != nil && previous.running {
 		previous.canceled = true
@@ -94,7 +106,8 @@ func (s *searchRegistry) start(owner, query string) (*searchRun, error) {
 	for s.runs[id] != nil {
 		id = generateEntryID()
 	}
-	run := &searchRun{id: id, owner: owner, query: query, done: make(chan struct{}), ctx: ctx, cancel: cancel, started: time.Now(), running: true, sources: make(map[string]SourceHealth)}
+	run := &searchRun{id: id, owner: owner, query: query, done: make(chan struct{}), ctx: ctx, cancel: cancel, started: time.Now(), running: true, sources: make(map[string]SourceHealth),
+		guest: user.Role == guestRole, public: user.public(), pages: pages, cached: cached, accountCreatedAt: user.CreatedAt}
 	s.runs[id], s.current[owner] = run, id
 	return run, nil
 }
@@ -222,17 +235,34 @@ func executeCustomSearch(run *searchRun) {
 		cfg = getDefaultConfig()
 	}
 	var workers sync.WaitGroup
-	for _, source := range scanSources {
+	outcomes := make([]sourceOutcome, len(scanSources))
+	if run.cached != nil {
+		for _, outcome := range run.cached {
+			searches.addSource(run.id, outcome, TagJobs(outcome.Jobs, cfg))
+		}
+	}
+	for i, source := range scanSources {
+		if run.cached != nil {
+			break
+		}
 		workers.Add(1)
-		go func(source string) {
+		go func(i int, source string) {
 			defer workers.Done()
 			ctx, cancel := context.WithTimeout(run.ctx, 3*time.Minute)
 			defer cancel()
-			outcome := customSearchSource(ctx, run.query, config.Pages, source)
+			outcome := customSearchSource(ctx, run.query, run.pages, source)
+			outcomes[i] = outcome
 			searches.addSource(run.id, outcome, TagJobs(outcome.Jobs, cfg))
-		}(source)
+		}(i, source)
 	}
 	workers.Wait()
+	if run.cached == nil {
+		recentSearches.put(run.query, run.pages, outcomes, time.Now())
+	}
+	if run.guest { // No account to check, and no history to keep.
+		searches.finish(run.id)
+		return
+	}
 	userStoreMu.RLock()
 	defer userStoreMu.RUnlock()
 	identity, exists := accountIdentityUnsafe(run.owner)
@@ -283,21 +313,44 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "Search query must be 3 to 100 characters", http.StatusBadRequest)
 		return
 	}
-	userStoreMu.RLock()
-	defer userStoreMu.RUnlock()
-	if !requestAccountValidUnsafe(r) {
-		jsonError(w, "Account no longer active", http.StatusUnauthorized)
+	if !lockRequestAccount(w, r) {
 		return
 	}
-	run, err := searches.start(owner, request.Query)
+	defer userStoreMu.RUnlock()
+	user, pages := requestUser(r), config.Pages
+	if user.public() && pages > publicSearchPages {
+		pages = publicSearchPages
+	}
+	cached := recentSearches.get(request.Query, pages, time.Now())
+	undo := func() {}
+	if user.public() {
+		rules := newSearchRules(user, clientAddress(r))
+		if cached != nil {
+			rules = repeatSearchRules(clientAddress(r))
+		}
+		var wait time.Duration
+		var blocked string
+		if undo, wait, blocked = publicUsage.take(time.Now(), rules); wait > 0 {
+			message := fmt.Sprintf("You've reached the search limit. Try again in %s.", waitText(wait))
+			if strings.HasPrefix(blocked, "all:") {
+				message = publicSearchBusyReply
+			} else if user.Role == guestRole && cached == nil && openSignupEnabled() {
+				message += " A free account gets more searches."
+			}
+			w.Header().Set("Retry-After", fmt.Sprint(int(wait/time.Second)+1))
+			jsonError(w, message, http.StatusTooManyRequests)
+			return
+		}
+	}
+	run, err := searches.startAs(user, request.Query, pages, cached)
 	if err != nil {
+		undo()
 		jsonError(w, err.Error(), http.StatusTooManyRequests)
 		return
 	}
-	run.accountCreatedAt = r.Context().Value(requestAccountKey{}).(User).CreatedAt
 	go executeCustomSearch(run)
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "run_id": run.id, "message": "Search started for: " + run.query})
+	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "run_id": run.id, "cached": cached != nil, "message": "Search started for: " + run.query})
 }
 
 func handleCancelSearch(w http.ResponseWriter, r *http.Request) {

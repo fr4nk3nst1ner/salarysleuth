@@ -29,7 +29,7 @@ const context = {
   toggleSearchFilters() {}, applyFilters() {}, setInterval: () => 1,
 };
 vm.createContext(context);
-for (const name of ['escapeHtml', 'checkActiveSearch', 'closeSearchResults', 'runCustomSearch', 'revealPanel', 'rememberClosedSearch', 'wasSearchClosed', 'renderSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {
+for (const name of ['escapeHtml', 'checkActiveSearch', 'closeSearchResults', 'runCustomSearch', 'searchRefused', 'revealPanel', 'rememberClosedSearch', 'wasSearchClosed', 'renderSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {
   vm.runInContext(shipped(name), context);
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -90,6 +90,14 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   await search({ error: 'Too many searches' }, false);
   await load({ ...ended, run_id: 'newer' });
   assert.equal(displayed, undefined, 'closed after a refused search');
+  // A refused search goes back to the default list and says why.
+  context.viewingSearchResults = false;
+  elements.get('custom-search-input').value = 'over the limit';
+  response = { error: 'Limit reached' };
+  context.runCustomSearch(); await tick();
+  assert.equal(context.viewingSearchResults, false, 'a refused search does not keep waiting');
+  assert.equal(elements.get('search-status-msg').textContent, 'Limit reached');
+  assert.equal(elements.get('search-status-msg').style.display, 'block');
   await search({ success: true, run_id: 'starting' }, true);
   await load({ ...ended, run_id: 'starting' });
   assert.equal(displayed, undefined, 'closed while starting');

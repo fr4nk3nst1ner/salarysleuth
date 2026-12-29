@@ -1,4 +1,4 @@
-# OffSec Jobs Tracker
+# SalarySleuth Job Tracker
 
 The tracker keeps job snapshots, personal searches, saved jobs, history and
 optional Telegram schedules. Build and upgrade its CLI and tracker together.
@@ -65,6 +65,34 @@ Visitors who aren't signed in can read, filter and text-search the listed jobs.
 Saving jobs, history, alerts and new searches need an account; refresh and Admin
 need an admin.
 
+### Opening the site to everyone
+
+Both settings are off unless set to `true` in `.env`, and take effect on restart:
+
+- `WEB_PUBLIC_SEARCH`: visitors can search for any job without an account.
+- `WEB_OPEN_SIGNUP`: anyone can create a regular account without an invitation.
+
+Each new search scrapes other sites from this server, so these limits apply:
+
+| | New searches | Notes |
+| --- | --- | --- |
+| Visitor | 5 an hour, 15 a day per address | 100 a day for all visitors |
+| Self-registered account | 10 an hour, 30 a day | No alerts or schedules |
+| All public searches | 30 an hour, 150 a day | Visitors and self-registered accounts |
+| Invited account or admin | No count | As before |
+
+Public searches read up to 5 pages per site, and use at most two of the three
+search places. A search completed in the last 6 hours is answered from memory
+and doesn't count, up to 60 an hour per address. New accounts are limited to 3 a
+day per address, 50 a day in total and 1,000 altogether. IPv6 /48 networks get
+three times the per-address limit. Counts are kept in memory and clear on
+restart. Behind a proxy, `WEB_BEHIND_PROXY=true` is needed to tell visitors apart.
+
+There is no email or password reset: an admin can only delete the account, and
+its name can't be registered again without an invitation while its files remain.
+Every account keeps at most 1,000 saved jobs, 500 history entries and the
+results of its last 50 searches.
+
 The Admin panel's Job Sources list shows how the last scan of each job site went.
 Only admins can see it.
 
@@ -120,8 +148,8 @@ without migration. History/results keep their existing 30-day cleanup policy.
 
 ## Searches and source health
 
-Custom search status/results/cancellation belong to the signed-in user and a
-run ID. A replacement cancels only that user's older run; late results cannot
+Custom search status/results/cancellation belong to the signed-in user (or the
+visitor's browser) and a run ID. A replacement cancels only that user's older run; late results cannot
 replace the newer one. Limits are two in-flight runs per user (including canceled
 cleanup) and three total, with a five-minute timeout. Finished runs are retained
 in memory for up to 30 minutes, capped at 100; history is stored separately.
