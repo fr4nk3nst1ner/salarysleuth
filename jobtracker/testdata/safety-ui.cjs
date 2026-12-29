@@ -20,14 +20,14 @@ vm.createContext(context);
 vm.runInContext(shipped('escapeHtml'),context);
 const hostile = `"'><img src=x onerror=globalThis.compromised=true>&`;
 assert.equal(context.escapeHtml(hostile),'&quot;&#39;&gt;&lt;img src=x onerror=globalThis.compromised=true&gt;&amp;','quotes must be escaped in attributes as well as text');
-for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','isNewGroup','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
+for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','isNewGroup','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
  vm.runInContext(shipped(name),context);
 }
 for(const bad of ['javascript:alert(1)','data:text/html,bad','//evil.test','/relative','java\nscript:alert(1)',' https://user:password@example.test']) {
  assert.equal(context.safeJobURL(bad),'',bad);
 }
 assert.equal(context.safeJobURL('https://example.test/job?q="hello"'),'https://example.test/job?q=%22hello%22');
-const job={id:hostile,company:hostile,title:hostile,location:hostile,url:'javascript:alert(1)',source:hostile,salary_range:hostile};
+const job={id:hostile,company:hostile,title:hostile,location:hostile,url:'javascript:alert(1)',source:hostile,salary_range:hostile,details:{years:hostile,clearance:hostile,citizen:hostile,visa:hostile,needs:[hostile]}};
 const tags={categories:[hostile],level:hostile,certifications:[hostile],exclude_reason:hostile,is_excluded:true};
 const card=(...listings)=>context.renderJobCard({jobs:listings,firstSeen:Date.now()});
 const outputs=[card({job,tags}),card({job,tags},{job:{...job,salary_range:'$2'},tags})];
@@ -41,7 +41,7 @@ assert(paid.includes('$320,000 - $405,000'),'posted pay shows');
 assert(!/Not Available/.test(card({job:{...job,salary_range:'Not Available'},tags})),'no pay is not shown as pay');
 context.renderSavedJobsList([{...job,job_id:hostile,saved_at:'2026-12-28',note:hostile,stage:hostile,stage_at:'2026-12-28'}]);outputs.push(elements.get('saved-jobs-list').innerHTML);
 outputs.push(context.renderHistoryEntry({type:'custom_search',id:hostile,query:hostile,result_count:1,results_file:'one.json'},false));
-outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile,place:hostile,min_pay:hostile,source:hostile,exclude_words:hostile},result_count:1},false));
+outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile,place:hostile,min_pay:hostile,max_years:hostile,clearance:hostile,visa:hostile,source:hostile,exclude_words:hostile},result_count:1},false));
 context.renderTokens([{token:hostile,role:hostile,created_by:hostile,used:true,used_by:hostile}]);outputs.push(elements.get('tokens-list').innerHTML);
 context.renderUsers([{username:hostile,role:hostile,created_by:hostile}]);outputs.push(elements.get('users-list').innerHTML);
 context.renderSchedules([{id:hostile,name:hostile,query:hostile,schedule:hostile,hour:hostile,minute:hostile,last_result:hostile,last_run:'2026-12-28'}]);outputs.push(elements.get('schedules-list').innerHTML);

@@ -70,6 +70,15 @@ jobs are new since the last visit is remembered in the browser only.
 Saving jobs, history, alerts and new searches need an account; refresh and Admin
 need an admin.
 
+### What jobs ask for
+
+Cards show the years of experience, security clearance, citizenship and visa
+sponsorship a description mentions, and its first few requirements, with
+filters for them. The scraper reads these with fixed rules in
+`internal/utils/details.go`, which say nothing when the wording is unclear, so
+check the posting before relying on them. Company boards send descriptions with
+their listings; LinkedIn's are read from each job's page, together with pay.
+
 ### Ready-made lists
 
 Software engineering jobs in the United States have a list of their own, which

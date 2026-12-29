@@ -12,22 +12,24 @@ import (
 	"time"
 )
 
-func fakePay(t *testing.T, read func(links []string, found func(link, pay string)) error) {
+func fakePay(t *testing.T, read func(links []string, found func(link string, read posting)) error) {
 	t.Helper()
 	oldPages, oldKnown, oldTried := payFromPages, knownPay, payTried
-	knownPay = &payMemory{pay: map[string]string{}}
+	knownPay = &payMemory{pay: map[string]posting{}}
 	payTried = make(map[string]time.Time)
-	payFromPages = func(_ context.Context, links []string, found func(link, pay string)) error { return read(links, found) }
+	payFromPages = func(_ context.Context, links []string, found func(link string, read posting)) error {
+		return read(links, found)
+	}
 	t.Cleanup(func() { payFromPages, knownPay, payTried = oldPages, oldKnown, oldTried })
 }
 
 func TestRefreshAddsPostedPayOnce(t *testing.T) {
 	publicFixture(t)
 	var asked []string
-	fakePay(t, func(links []string, found func(link, pay string)) error {
+	fakePay(t, func(links []string, found func(link string, read posting)) error {
 		asked = append(asked, links...)
-		found("a", "$300,000 - $320,000")
-		found("b", "")
+		found("a", posting{Pay: "$300,000 - $320,000"})
+		found("b", posting{Pay: ""})
 		return errors.New("LinkedIn is refusing requests")
 	})
 	now := time.Now()
@@ -43,22 +45,22 @@ func TestRefreshAddsPostedPayOnce(t *testing.T) {
 	}
 	fresh, store := addPostedPay(context.Background(), store, []Job{{ID: "a", URL: "a", Source: "linkedin"}})
 	saved, _ := readJobStore()
-	if strings.Join(asked, "") != "abc" || fresh[0].SalaryRange != "$300,000 - $320,000" || saved.Jobs[2].SalaryRange != fresh[0].SalaryRange || !saved.Jobs[1].PayChecked || saved.Jobs[0].PayChecked {
+	if strings.Join(asked, "") != "abcpaid" || fresh[0].SalaryRange != "$300,000 - $320,000" || saved.Jobs[2].SalaryRange != fresh[0].SalaryRange || !saved.Jobs[1].PayChecked || saved.Jobs[0].PayChecked {
 		t.Fatalf("asked %v, new %+v, saved %+v", asked, fresh, saved.Jobs)
 	}
-	knownPay = &payMemory{pay: map[string]string{}}
+	knownPay = &payMemory{pay: map[string]posting{}}
 	asked = nil
 	addPostedPay(context.Background(), store, nil)
-	if strings.Join(asked, "") != "c" {
+	if strings.Join(asked, "") != "cpaid" {
 		t.Fatalf("pages read again: %v", asked)
 	}
 }
 
 func TestSearchShowsPostedPay(t *testing.T) {
 	publicFixture(t)
-	fakePay(t, func(links []string, found func(link, pay string)) error {
+	fakePay(t, func(links []string, found func(link string, read posting)) error {
 		for _, link := range links {
-			found(link, "$65 - $125/hr")
+			found(link, posting{Pay: "$65 - $125/hr"})
 		}
 		return nil
 	})
@@ -184,10 +186,10 @@ func TestAlertsMatchThePage(t *testing.T) {
 func TestPayReadsAreCountedAndTakeTurns(t *testing.T) {
 	publicFixture(t)
 	var batches []int
-	fakePay(t, func(links []string, found func(link, pay string)) error {
+	fakePay(t, func(links []string, found func(link string, read posting)) error {
 		batches = append(batches, len(links))
 		for _, link := range links {
-			found(link, "$100,000")
+			found(link, posting{Pay: "$100,000"})
 		}
 		return nil
 	})
@@ -196,14 +198,14 @@ func TestPayReadsAreCountedAndTakeTurns(t *testing.T) {
 		jobs[i] = Job{Source: "linkedin", URL: fmt.Sprint("job", i)}
 	}
 	counted := 0
-	findPostedPay(context.Background(), jobs, time.Minute, func() bool { counted++; return true }, func(string, string) {})
+	findPostedPay(context.Background(), jobs, time.Minute, func() bool { counted++; return true }, func(string, posting) {})
 	if fmt.Sprint(batches) != "[15 15 10]" || counted < 40 || counted > 45 {
 		t.Fatalf("batches %v, counted %d", batches, counted)
 	}
 	payTurn <- struct{}{} // Someone else is reading.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	findPostedPay(ctx, []Job{{Source: "linkedin", URL: "other"}}, time.Minute, func() bool { t.Error("counted while waiting"); return true }, func(string, string) {})
+	findPostedPay(ctx, []Job{{Source: "linkedin", URL: "other"}}, time.Minute, func() bool { t.Error("counted while waiting"); return true }, func(string, posting) {})
 	<-payTurn
 }
 
@@ -252,10 +254,10 @@ func TestScanKeepsOnlyTheLatestEvent(t *testing.T) {
 func TestPayIsReadSteadilyInUsefulOrder(t *testing.T) {
 	publicFixture(t)
 	var asked []string
-	fakePay(t, func(links []string, found func(link, pay string)) error {
+	fakePay(t, func(links []string, found func(link string, read posting)) error {
 		asked = append(asked, links...)
 		for _, link := range links {
-			found(link, "$100,000")
+			found(link, posting{Pay: "$100,000"})
 		}
 		return nil
 	})
@@ -288,7 +290,7 @@ func TestOldNotAvailableJobsStillNeedPay(t *testing.T) {
 	if !needsPay(jobs[0]) {
 		t.Fatal("an older job is never read")
 	}
-	setPostedPay(jobs, map[string]string{"old": ""})
+	setPostedPay(jobs, map[string]posting{"old": {}})
 	if needsPay(jobs[0]) || jobs[0].SalaryRange != "" {
 		t.Fatalf("%+v", jobs[0])
 	}
@@ -297,10 +299,10 @@ func TestOldNotAvailableJobsStillNeedPay(t *testing.T) {
 func TestUnreadablePagesDoNotBlockTheRest(t *testing.T) {
 	publicFixture(t)
 	asked := make(map[string]int)
-	fakePay(t, func(links []string, found func(link, pay string)) error {
+	fakePay(t, func(links []string, found func(link string, read posting)) error {
 		for _, link := range links {
 			if asked[link]++; !strings.HasPrefix(link, "bad") {
-				found(link, "$100,000")
+				found(link, posting{Pay: "$100,000"})
 			}
 		}
 		return nil

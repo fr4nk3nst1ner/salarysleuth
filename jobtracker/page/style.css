@@ -125,6 +125,8 @@ select.field { cursor: pointer; appearance: none; padding-right: 2rem; text-over
 .job-places summary { cursor: pointer; }
 .job-places ul { list-style: none; max-height: 14rem; overflow-y: auto; margin-top: 0.3rem; }
 .job-places li { padding: 0.2rem 0; }
+.job-needs { margin-top: 0.7rem; }
+.job-needs ul { list-style: disc; padding-left: 1.1rem; }
 .job-places a { color: var(--accent-primary); }
 .job-source { text-transform: capitalize; }
 

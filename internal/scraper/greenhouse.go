@@ -225,7 +225,7 @@ func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string
 			if !utils.TitleMatches(job.Title, description) {
 				continue
 			}
-			salary := pay[job.ID]
+			salary := pay[job.ID].pay
 			if salary == "" {
 				salary = "Not Available"
 			}
@@ -236,6 +236,7 @@ func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string
 				URL:         job.AbsoluteURL,
 				SalaryRange: salary,
 				Source:      "greenhouse",
+				Details:     pay[job.ID].details,
 			})
 		}
 	}
@@ -338,13 +339,19 @@ func fetchGreenhouseJobs(httpClient *http.Client, company string, debug bool) ([
 	return valid, nil
 }
 
-// greenhousePay returns the pay posted for the wanted jobs.
-func greenhousePay(httpClient *http.Client, company string, wanted map[int64]bool, debug bool) map[int64]string {
-	pay := make(map[int64]string)
+// postingFacts is what a job's full posting says.
+type postingFacts struct {
+	pay     string
+	details *models.JobDetails
+}
+
+// greenhousePay returns what the wanted jobs' postings say.
+func greenhousePay(httpClient *http.Client, company string, wanted map[int64]bool, debug bool) map[int64]postingFacts {
+	pay := make(map[int64]postingFacts)
 	if len(wanted) <= maxGreenhouseDetails {
 		for id := range wanted {
 			if detail, err := fetchGreenhouseJobDetail(httpClient, company, id, debug); err == nil {
-				pay[id] = detail.pay()
+				pay[id] = postingFacts{detail.pay(), utils.ReadDetails(detail.Content)}
 			}
 		}
 		return pay
@@ -389,7 +396,7 @@ func greenhousePay(httpClient *http.Client, company string, wanted map[int64]boo
 		}
 		var detail GreenhouseJobDetail
 		if json.Unmarshal(raw, &detail) == nil && wanted[detail.ID] {
-			pay[detail.ID] = detail.pay()
+			pay[detail.ID] = postingFacts{detail.pay(), utils.ReadDetails(detail.Content)}
 		}
 	}
 	return pay

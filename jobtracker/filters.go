@@ -20,6 +20,9 @@ type ListFilter struct {
 	MinPay        int    `json:"pay,omitempty"`
 	Place         string `json:"place,omitempty"`
 	Hide          string `json:"hide,omitempty"`
+	MaxYears      int    `json:"years,omitempty"`     // Of experience asked for. Jobs that don't say are left out.
+	Clearance     string `json:"clearance,omitempty"` // "hide" or "only" jobs that need one
+	Visa          string `json:"visa,omitempty"`      // "yes" for sponsors, "hide" for jobs closed to visa holders
 	Remote        bool   `json:"remote,omitempty"`
 	HasPay        bool   `json:"salary,omitempty"`
 	Excluded      bool   `json:"excluded,omitempty"`
@@ -27,7 +30,7 @@ type ListFilter struct {
 }
 
 func (f ListFilter) shortened() ListFilter {
-	for _, text := range []*string{&f.Text, &f.Category, &f.Level, &f.Certification, &f.Source, &f.Place, &f.Hide} {
+	for _, text := range []*string{&f.Text, &f.Category, &f.Level, &f.Certification, &f.Source, &f.Place, &f.Hide, &f.Clearance, &f.Visa} {
 		*text = shorten(strings.TrimSpace(*text), maxHistoryText)
 	}
 	return f
@@ -45,7 +48,8 @@ func (f ListFilter) matches(job TaggedJob) bool {
 		f.Remote && !tags.IsRemote,
 		f.HasPay && (job.Job.SalaryRange == "" || job.Job.SalaryRange == noPay),
 		f.MinPay > 0 && tags.PayHigh < float64(f.MinPay),
-		!inPlace(job, f.Place):
+		!inPlace(job, f.Place),
+		!f.matchesDetails(job.Job.Details):
 		return false
 	}
 	for _, word := range strings.Split(f.Hide, ",") {
@@ -56,6 +60,20 @@ func (f ListFilter) matches(job TaggedJob) bool {
 	text := strings.ToLower(strings.TrimSpace(f.Text))
 	return text == "" || strings.Contains(title, text) || strings.Contains(strings.ToLower(job.Job.Company), text) ||
 		strings.Contains(strings.ToLower(job.Job.Location), text)
+}
+
+// matchesDetails mirrors the page.
+func (f ListFilter) matchesDetails(details *JobDetails) bool {
+	var d JobDetails
+	if details != nil {
+		d = *details
+	}
+	needsClearance := d.Clearance == "active" || d.Clearance == "obtain"
+	return !(f.MaxYears > 0 && (d.Years == 0 || d.Years > f.MaxYears) ||
+		f.Clearance == "hide" && needsClearance ||
+		f.Clearance == "only" && !needsClearance ||
+		f.Visa == "yes" && d.Visa != "yes" ||
+		f.Visa == "hide" && (d.Visa == "no" || d.Citizen != ""))
 }
 
 func contains(list []string, value string) bool {
@@ -131,6 +149,11 @@ func (f ListFilter) name(cfg *AppConfig) string {
 	} else if f.HasPay {
 		add("with pay")
 	}
+	if f.MaxYears > 0 {
+		add(fmt.Sprintf("%d years or less", f.MaxYears))
+	}
+	add(map[string]string{"hide": "no clearance needed", "only": "needs a clearance"}[f.Clearance])
+	add(map[string]string{"yes": "sponsors visas", "hide": "open to visa holders"}[f.Visa])
 	add(f.Source)
 	if f.Hide != "" {
 		add("without " + f.Hide)
@@ -149,7 +172,7 @@ func (f ListFilter) link() string {
 	values := url.Values{}
 	for name, value := range map[string]string{
 		"q": f.Text, "category": f.Category, "level": f.Level, "cert": f.Certification,
-		"source": f.Source, "place": f.Place, "hide": f.Hide,
+		"source": f.Source, "place": f.Place, "hide": f.Hide, "clearance": f.Clearance, "visa": f.Visa,
 	} {
 		if value != "" {
 			values.Set(name, value)
@@ -157,6 +180,9 @@ func (f ListFilter) link() string {
 	}
 	if f.MinPay > 0 {
 		values.Set("pay", strconv.Itoa(f.MinPay))
+	}
+	if f.MaxYears > 0 {
+		values.Set("years", strconv.Itoa(f.MaxYears))
 	}
 	for name, on := range map[string]bool{"remote": f.Remote, "salary": f.HasPay, "excluded": f.Excluded, "international": f.International} {
 		if on {

@@ -24,7 +24,7 @@ var (
 	payWords  = regexp.MustCompile(`(?i)salary|compensation|\bpay\b|base|hourly rate|wage|\bOTE\b|hiring range`)
 	// Amounts described this way before or after the number are something else.
 	payOtherBefore = regexp.MustCompile(`(?i)bount|payout|budget|tuition|referral|reimburs|stipend|sign-?on|signing|raised|funding|revenue|valuation|equity|grants?\b|insurance|contracts?\b|401|bonus(?:es)? (?:of|up to|from)`)
-	payOtherAfter  = regexp.MustCompile(`(?i)^\s?(?:USD\s?)?(?:million|billion|[mb]\b|/\s?month|per month|a month|(?:sign-?on|signing|referral|annual|retention)?\s?bonus(?:es)?\s?(?:[.,;]|$|for|upon)|sign-?on|signing|referral|in (?:equity|funding|revenue|tuition)|stipend|budget|tuition)`)
+	payOtherAfter  = regexp.MustCompile(`(?i)^\s?(?:USD\s?)?(?:(?:ISK|MXN|SGD|HKD|NZD|TWD|NTD|BRL|ARS|CLP|COP)\b|million|billion|[mb]\b|/\s?month|per month|a month|(?:sign-?on|signing|referral|annual|retention)?\s?bonus(?:es)?\s?(?:[.,;]|$|for|upon)|sign-?on|signing|referral|in (?:equity|funding|revenue|tuition)|stipend|budget|tuition)`)
 	// "157,000 - 216,000 USD", "122,200.00 - 152,750.00 - 183,300.00 USD".
 	payCodeAfter  = regexp.MustCompile(`(^|[^\d$£€.,])` + payBare + `\s?[-–—]\s?(?:` + payBare + `\s?[-–—]\s?)?` + payBare + `\s?USD\b`)
 	payCodeBefore = regexp.MustCompile(`\bUSD\s?` + payBare + `\s?(?:[-–—]|to)\s?(?:USD\s?)?` + payBare)

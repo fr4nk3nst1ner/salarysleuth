@@ -55,7 +55,7 @@ func TestLinkedInPostedPay(t *testing.T) {
 		case "1000002":
 			return fixtureResponse(200, `<div class="compensation__salary">$158,400.00/yr - $320,000.00/yr</div><div class="show-more-less-html__markup">Join us</div>`), nil
 		case "1000003":
-			return fixtureResponse(200, `<div class="show-more-less-html__markup">No pay here</div>`), nil
+			return fixtureResponse(200, `<div class="show-more-less-html__markup"><p>No pay here</p><ul><li>4+ years of experience</li></ul></div>`), nil
 		case "1000004":
 			return fixtureResponse(200, `<html>please sign in</html>`), nil
 		case "1000005":
@@ -65,7 +65,12 @@ func TestLinkedInPostedPay(t *testing.T) {
 	})
 	got := map[string]string{}
 	link := func(id string) string { return "https://www.linkedin.com/jobs/view/red-team-" + id }
-	err := LinkedInPostedPay([]string{link("1000001"), "https://evil.test/jobs/view/1000002", link("1000002"), link("1000003"), link("1000004"), link("1000005"), link("1000006"), link("1000002")}, "", func(l, pay string) { got[l] = pay })
+	err := LinkedInPostedPay([]string{link("1000001"), "https://evil.test/jobs/view/1000002", link("1000002"), link("1000003"), link("1000004"), link("1000005"), link("1000006"), link("1000002")}, "", func(l, pay string, details *models.JobDetails) {
+		got[l] = pay
+		if (details != nil && details.Years == 4) != (l == link("1000003")) {
+			t.Errorf("%s: %+v", l, details)
+		}
+	})
 	want := map[string]string{link("1000001"): "$320,000 - $405,000", link("1000002"): "$158,400 - $320,000", link("1000003"): "", link("1000005"): ""}
 	if err != errLinkedInRefuses || fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("%v\n got %v\nwant %v", err, got, want)
@@ -85,7 +90,7 @@ func TestGreenhousePayFromOneLargePage(t *testing.T) {
 		wanted[id] = true
 	}
 	pay := greenhousePay(client, "synthetic", wanted, false)
-	if requests != 1 || pay[1] != "$100,000 - $120,000" || pay[2] != "" || len(pay) != 2 {
+	if requests != 1 || pay[1].pay != "$100,000 - $120,000" || pay[2].pay != "" || len(pay) != 2 {
 		t.Fatalf("%d requests, %v", requests, pay)
 	}
 }

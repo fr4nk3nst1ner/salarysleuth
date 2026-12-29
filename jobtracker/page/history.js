@@ -18,6 +18,9 @@ function saveFilterHistory(resultCount) {
 		source: document.getElementById('filter-source').value,
 		min_pay: document.getElementById('filter-min-pay').value,
 		place: document.getElementById('filter-place').value.trim(),
+		max_years: document.getElementById('filter-years').value,
+		clearance: document.getElementById('filter-clearance').value,
+		visa: document.getElementById('filter-visa').value,
 		search_text: document.getElementById('search-input') ? document.getElementById('search-input').value.trim() : ''
 	};
 
@@ -162,6 +165,9 @@ function renderHistoryEntry(entry, showUsername) {
 		}
 		if (f.place) parts.push(escapeHtml(f.place));
 		if (f.min_pay) parts.push('$' + Math.round(Number(f.min_pay) / 1000) + 'k or more');
+		if (f.max_years) parts.push(escapeHtml(f.max_years) + ' years or less');
+		if (f.clearance) parts.push(f.clearance === 'only' ? 'Needs a clearance' : 'No clearance needed');
+		if (f.visa) parts.push(f.visa === 'yes' ? 'Sponsors visas' : 'Open to visa holders');
 		if (f.source) parts.push(escapeHtml(f.source));
 		if (f.exclude_words) parts.push('without ' + escapeHtml(f.exclude_words));
 		if (f.remote_only) parts.push('Remote');
@@ -216,6 +222,9 @@ function replayFilter(filtersJson) {
 	document.getElementById('filter-source').value = f.source || '';
 	document.getElementById('filter-min-pay').value = f.min_pay || '';
 	document.getElementById('filter-place').value = f.place || '';
+	document.getElementById('filter-years').value = f.max_years || '';
+	document.getElementById('filter-clearance').value = f.clearance || '';
+	document.getElementById('filter-visa').value = f.visa || '';
 	document.getElementById('filter-new').checked = false;
 	var searchInput = document.getElementById('search-input');
 	if (searchInput) searchInput.value = f.search_text || '';

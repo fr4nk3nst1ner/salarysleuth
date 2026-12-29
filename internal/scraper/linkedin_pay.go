@@ -9,6 +9,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/client"
+	"github.com/fr4nk3nst1ner/salarysleuth/internal/models"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/utils"
 )
 
@@ -27,10 +28,10 @@ func jobPostingID(link string) string {
 	return link
 }
 
-// LinkedInPostedPay reads the pay from each job's own page, because search
-// results rarely show it. It reports every page it could read, with "" when no
-// pay is posted, and stops if LinkedIn keeps refusing.
-func LinkedInPostedPay(links []string, proxyURL string, report func(link, pay string)) error {
+// LinkedInPostedPay reads the pay and requirements from each job's own page,
+// because search results rarely show them. It reports every page it could read,
+// with "" when no pay is posted, and stops if LinkedIn keeps refusing.
+func LinkedInPostedPay(links []string, proxyURL string, report func(link, pay string, details *models.JobDetails)) error {
 	httpClient, err := linkedInClient(proxyURL)
 	if err != nil {
 		return err
@@ -40,10 +41,10 @@ func LinkedInPostedPay(links []string, proxyURL string, report func(link, pay st
 		if match == nil {
 			continue
 		}
-		var pay string
+		var facts postingFacts
 		for try := 0; ; try++ {
 			sourceSleep(linkedInPause(proxyURL))
-			pay, err = fetchPostedPay(httpClient, match[1])
+			facts, err = fetchPosting(httpClient, match[1])
 			if !errors.Is(err, errLinkedInRefuses) {
 				break
 			}
@@ -53,50 +54,51 @@ func LinkedInPostedPay(links []string, proxyURL string, report func(link, pay st
 			sourceSleep(rateLimitDelay)
 		}
 		if err == nil || errors.Is(err, errPostingGone) {
-			report(link, pay)
+			report(link, facts.pay, facts.details)
 		}
 	}
 	return nil
 }
 
-func fetchPostedPay(httpClient *http.Client, id string) (string, error) {
+func fetchPosting(httpClient *http.Client, id string) (postingFacts, error) {
 	req, err := http.NewRequest("GET", linkedinPostingURL+id, nil)
 	if err != nil {
-		return "", err
+		return postingFacts{}, err
 	}
 	req.Header = getLinkedInHeaders("")
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return "", err
+		return postingFacts{}, err
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound, http.StatusGone:
-		return "", errPostingGone
+		return postingFacts{}, errPostingGone
 	case http.StatusTooManyRequests, 999: // LinkedIn's own code for "blocked".
-		return "", errLinkedInRefuses
+		return postingFacts{}, errLinkedInRefuses
 	default:
-		return "", fmt.Errorf("job page returned %d", resp.StatusCode)
+		return postingFacts{}, fmt.Errorf("job page returned %d", resp.StatusCode)
 	}
 	body, err := client.ReadResponseBody(resp)
 	if err != nil {
-		return "", err
+		return postingFacts{}, err
 	}
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(string(body)))
 	if err != nil {
-		return "", err
+		return postingFacts{}, err
 	}
 	description := doc.Find(".show-more-less-html__markup").First()
 	if description.Length() == 0 {
-		return "", errors.New("unrecognized job page")
-	}
-	if pay := utils.FindSalaryInText(doc.Find(".compensation__salary").First().Text()); pay != "" {
-		return pay, nil
+		return postingFacts{}, errors.New("unrecognized job page")
 	}
 	content, err := description.Html()
 	if err != nil {
-		return "", err
+		return postingFacts{}, err
 	}
-	return utils.FindSalaryInText(content), nil
+	pay := utils.FindSalaryInText(doc.Find(".compensation__salary").First().Text())
+	if pay == "" {
+		pay = utils.FindSalaryInText(content)
+	}
+	return postingFacts{pay, utils.ReadDetails(content)}, nil
 }
