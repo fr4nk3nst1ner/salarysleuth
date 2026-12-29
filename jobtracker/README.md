@@ -132,6 +132,9 @@ signing in. The site sends up to 200 emails and 60 codes a day. A job whose pay
 is found later than half an hour after the scan can miss a minimum pay alert.
 
 The Admin panel's Job Sources list shows how the last scan of each job site went.
+With `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` set, the tracker also messages that
+chat when a source fails, finds less than half its usual jobs, or no scan finishes
+for 26 hours (`SCAN_LATE_HOURS`), and again when it recovers.
 Only admins can see it.
 
 Failed sign-ins are logged with their address and limited to 10 per address and

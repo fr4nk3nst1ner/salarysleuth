@@ -58,7 +58,8 @@ type Job struct {
 	URL         string `json:"url"`
 	SalaryRange string `json:"salary_range,omitempty"`
 	// PayChecked is set once the job's own page was read for posted pay.
-	PayChecked bool `json:"pay_checked,omitempty"`
+	// The name changes when more kinds of pay are read, so pages are read again.
+	PayChecked bool `json:"pay_checked_2,omitempty"`
 	// International is set for jobs that are only outside the United States.
 	International bool      `json:"international,omitempty"`
 	Source        string    `json:"source"`

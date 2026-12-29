@@ -10,6 +10,7 @@ import (
 
 const (
 	payAmount = `((?:US|CA|AU|C|A)?[$£€])\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s?([kK]\b)?`
+	payBare   = `(\d{2,3},\d{3}(?:\.\d{2})?)`
 	payPeriod = `(?:\s?(?:USD|CAD|AUD|GBP|EUR))?(?:\s?(?:/|per |an? )\s?(?:yr|year|annum|hr|hour))?`
 )
 
@@ -24,7 +25,11 @@ var (
 	// Amounts described this way before or after the number are something else.
 	payOtherBefore = regexp.MustCompile(`(?i)bount|payout|budget|tuition|referral|reimburs|stipend|sign-?on|signing|raised|funding|revenue|valuation|equity|grants?\b|insurance|contracts?\b|401|bonus(?:es)? (?:of|up to|from)`)
 	payOtherAfter  = regexp.MustCompile(`(?i)^\s?(?:USD\s?)?(?:million|billion|[mb]\b|/\s?month|per month|a month|(?:sign-?on|signing|referral|annual|retention)?\s?bonus(?:es)?\s?(?:[.,;]|$|for|upon)|sign-?on|signing|referral|in (?:equity|funding|revenue|tuition)|stipend|budget|tuition)`)
-	payCurrency    = regexp.MustCompile(`^\s?(CAD|AUD)\b`)
+	// "157,000 - 216,000 USD", "122,200.00 - 152,750.00 - 183,300.00 USD".
+	payCodeAfter  = regexp.MustCompile(`(^|[^\d$£€.,])` + payBare + `\s?[-–—]\s?(?:` + payBare + `\s?[-–—]\s?)?` + payBare + `\s?USD\b`)
+	payCodeBefore = regexp.MustCompile(`\bUSD\s?` + payBare + `\s?(?:[-–—]|to)\s?(?:USD\s?)?` + payBare)
+	payHourlyWord = regexp.MustCompile(`(?i)\bhourly\b|\bper hour\b`)
+	payCurrency   = regexp.MustCompile(`^\s?(CAD|AUD)\b`)
 )
 
 // FindSalaryInText returns the posted pay in plain or HTML text, such as
@@ -35,6 +40,9 @@ func FindSalaryInText(text string) string {
 	// Greenhouse sends HTML that is itself escaped.
 	text = html.UnescapeString(html.UnescapeString(text))
 	text = paySpaces.ReplaceAllString(payTags.ReplaceAllString(text, " "), " ")
+
+	text = payCodeAfter.ReplaceAllString(text, "$1$$$2 - $$$4 USD")
+	text = payCodeBefore.ReplaceAllString(text, "$$$1 - $$$2 USD")
 
 	unlabeled := ""
 	for _, m := range payRange.FindAllStringSubmatchIndex(text, -1) {
@@ -50,6 +58,7 @@ func FindSalaryInText(text string) string {
 		whole, rest := strings.ToLower(text[m[0]:m[1]]), text[m[1]:]
 		hourly := payHourly.MatchString(rest) || strings.Contains(whole, "hr") || strings.Contains(whole, "hour")
 		before := payBefore(text, m[0])
+		hourly = hourly || high <= 1000 && payHourlyWord.MatchString(before)
 		if low > high || !payLikely(low, hourly) || !payLikely(high, hourly) || payOtherAfter.MatchString(rest) || payForOther(before) {
 			continue
 		}
@@ -71,7 +80,7 @@ func FindSalaryInText(text string) string {
 	}
 	for _, m := range paySingle.FindAllStringSubmatchIndex(text, -1) {
 		rest, before := text[m[1]:], payBefore(text, m[0])
-		hourly := payHourly.MatchString(rest)
+		hourly := payHourly.MatchString(rest) || m[8] < 0 && m[5]-m[4] <= 3 && payHourlyWord.MatchString(before)
 		if !hourly && !payYearly.MatchString(rest) && !payWords.MatchString(before) {
 			continue
 		}
