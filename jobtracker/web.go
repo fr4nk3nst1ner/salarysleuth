@@ -84,6 +84,7 @@ func startWebServer() {
 	ensureAlertsDir()
 	runHistoryCleanup()
 	startScheduler()
+	startEmailAlerts()
 	go readPayInBackground(payPause())
 
 	// Public endpoints
@@ -105,6 +106,8 @@ func startWebServer() {
 	http.HandleFunc("/api/history/results/", requireAuth(handleHistoryResults))
 	http.HandleFunc("/api/history/clear", requireAuth(handleClearHistory))
 	http.HandleFunc("/api/saved", requireAuth(limitWrites(handleSavedJobs)))
+	http.HandleFunc("/api/alerts/email", requireAuth(limitWrites(handleEmailAlerts)))
+	http.HandleFunc("/email/stop", handleStopEmail)
 	http.HandleFunc("/api/alerts/config", requireInvited(handleAlertsConfig))
 	http.HandleFunc("/api/alerts/telegram/test", requireInvited(handleTestTelegram))
 	http.HandleFunc("/api/alerts/schedules", requireInvited(handleSchedules))
@@ -1073,6 +1076,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.job-meta { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin-top: 0.4rem; }
 		.job-meta span { display: flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; color: var(--text-muted); }
 		.job-meta svg { flex-shrink: 0; }
+		.email-alert { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.4rem 0; }
+		.email-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem; }
+		.email-row.hidden { display: none; }
+		.email-row .field { flex: 1; min-width: 180px; max-width: 360px; }
 		.saved-stages { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }
 		.saved-stages:empty { display: none; }
 		.saved-job-actions .field { width: auto; }
@@ -1807,6 +1814,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			<div class="results-actions">
 				<button id="close-search-results" class="btn-reset hidden" onclick="closeSearchResults()">Back to security jobs</button>
 				<button id="copy-link-btn" class="btn-reset" title="Copy a link to this list with its filters" onclick="copyLink()">Copy link</button>
+				<button id="email-alert-btn" class="btn-reset hidden" title="Get an email when new jobs match these filters" onclick="addEmailAlert()">Email me new ones</button>
 				<button id="clear-results-btn" class="btn-reset hidden" onclick="clearResultsForUser()">Clear list</button>
 				<button id="restore-results-btn" class="btn-reset hidden" onclick="restoreResults()">Restore list</button>
 				<button id="refresh-btn" class="refresh-btn quiet hidden" onclick="refreshJobs()">
@@ -1866,6 +1874,21 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				<button onclick="toggleAlertsPanel()" class="btn-reset">Close</button>
 			</div>
 
+			<div id="email-alerts" class="hidden" style="padding:1rem">
+				<h3 style="font-size:1rem;margin-bottom:0.5rem">Email alerts</h3>
+				<p id="email-status" style="color:var(--text-secondary);font-size:0.85rem;margin-bottom:0.75rem"></p>
+				<div class="email-row">
+					<input type="email" id="email-address" class="field" maxlength="254" autocomplete="email" aria-label="Email address" placeholder="you@example.com" onkeydown="if(event.key==='Enter')sendEmailCode()">
+					<button onclick="sendEmailCode()" class="refresh-btn quiet">Send code</button>
+				</div>
+				<div id="email-code-row" class="email-row hidden">
+					<input type="text" id="email-code" class="field" maxlength="10" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code from the email" onkeydown="if(event.key==='Enter')confirmEmailCode()">
+					<button onclick="confirmEmailCode()" class="refresh-btn quiet">Confirm</button>
+				</div>
+				<div id="email-alerts-list"></div>
+			</div>
+
+			<div id="telegram-alerts">
 			<div style="padding:1rem">
 				<h3 style="font-size:1rem;margin-bottom:0.5rem">Telegram Setup</h3>
 				<p style="color:var(--text-secondary);font-size:0.85rem;margin-bottom:0.75rem">Enter your Telegram Bot Token and Chat ID to receive job alerts. <a href="https://core.telegram.org/bots/tutorial" target="_blank" rel="noopener" style="color:var(--accent-primary)">How to create a bot</a></p>
@@ -1894,7 +1917,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						<input type="text" id="sched-name" placeholder="Schedule name (e.g. Daily OffSec Check)" style="padding:0.5rem 0.75rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Inter',sans-serif">
 						<div style="display:flex;gap:0.5rem;flex-wrap:wrap">
 							<select id="sched-type" onchange="onSchedTypeChange()" style="flex:1;min-width:140px;padding:0.5rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Inter',sans-serif">
-								<option value="default">Default OffSec Roles</option>
+								<option value="default">Security jobs</option>
 								<option value="custom">Custom Search</option>
 							</select>
 							<input type="text" id="sched-query" placeholder="Search query..." style="flex:1;min-width:140px;padding:0.5rem;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:0.85rem;font-family:'Inter',sans-serif;display:none">
@@ -1924,6 +1947,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						<button onclick="addSchedule()" class="refresh-btn" style="font-size:0.85rem;align-self:flex-start">Add Schedule</button>
 					</div>
 				</div>
+			</div>
 			</div>
 		</div>
 
@@ -2039,59 +2063,21 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 	function applyFilters() {
-		var category = document.getElementById('filter-category').value;
-		var level = document.getElementById('filter-level').value;
-		var cert = document.getElementById('filter-cert').value;
-		var source = document.getElementById('filter-source').value;
+		var filter = readFilters();
 		var sortBy = document.getElementById('filter-sort').value;
-		var remoteOnly = document.getElementById('filter-remote').checked;
-		var showExcluded = document.getElementById('filter-show-excluded').checked;
-		var salaryOnly = document.getElementById('filter-salary-only').checked;
-		var searchInput = document.getElementById('search-input');
-		var searchQuery = searchInput ? searchInput.value.trim() : '';
-		var excludeWordsRaw = (document.getElementById('filter-exclude-words').value || '').trim();
-		var excludeWords = excludeWordsRaw ? excludeWordsRaw.split(',').map(function(w) { return w.trim().toLowerCase(); }).filter(function(w) { return w.length > 0; }) : [];
 		var exactMatch = document.getElementById('filter-exact-match').checked;
-
-		var minPay = Number(document.getElementById('filter-min-pay').value) || 0;
-		var place = document.getElementById('filter-place').value;
 		var newOnly = document.getElementById('filter-new').checked && !viewingSearchResults;
 
 		var baseJobs = viewingSearchResults ? currentSearchResults : allJobs;
 
-		var international = document.getElementById('include-international').checked;
-		baseJobs = baseJobs.filter(function(j) { return international || !j.job.international; });
+		baseJobs = baseJobs.filter(function(j) { return filter.international || !j.job.international; });
 		document.getElementById('stat-total').textContent = groupJobs(baseJobs).length;
 		var filtered = baseJobs.filter(function(j) {
-			if (!viewingSearchResults) {
-				if (!showExcluded && j.tags.is_excluded) return false;
-				if (category && j.tags.categories.indexOf(category) === -1) return false;
-				if (cert && j.tags.certifications.indexOf(cert) === -1) return false;
-			}
 			if (exactMatch && viewingSearchResults && currentSearchQuery) {
 				var titleLower = (j.job.title || '').toLowerCase();
 				if (titleLower.indexOf(currentSearchQuery.toLowerCase()) === -1) return false;
 			}
-			if (level && j.tags.level !== level) return false;
-			if (source && j.job.source !== source) return false;
-			if (remoteOnly && !j.tags.is_remote) return false;
-			if (salaryOnly && !hasSalary(j)) return false;
-			if (minPay && !((j.tags.pay_high || 0) >= minPay)) return false;
-			if (place && !inPlace(j, place)) return false;
-			if (excludeWords.length > 0) {
-				var titleLower = (j.job.title || '').toLowerCase();
-				for (var i = 0; i < excludeWords.length; i++) {
-					if (titleLower.indexOf(excludeWords[i]) !== -1) return false;
-				}
-			}
-			if (searchQuery) {
-				var q = searchQuery.toLowerCase();
-				var inTitle = (j.job.title || '').toLowerCase().indexOf(q) !== -1;
-				var inCompany = (j.job.company || '').toLowerCase().indexOf(q) !== -1;
-				var inLocation = (j.job.location || '').toLowerCase().indexOf(q) !== -1;
-				if (!inTitle && !inCompany && !inLocation) return false;
-			}
-			return true;
+			return matchesFilters(j, filter);
 		});
 
 		filtered.sort(function(a, b) {
@@ -2144,10 +2130,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 	}
 
-	function hasSalary(job) {
-		return !!postedPay(job.job);
-	}
-
 		function postedPay(job) {
 			return job.salary_range && job.salary_range !== 'Not Available' ? job.salary_range : '';
 		}
@@ -2160,6 +2142,42 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			statusMsg.style.display = 'block';
 		}
 	}
+
+		// The filters as a link or an email alert keeps them.
+		function readFilters() {
+			var value = function(id) { return document.getElementById(id).value.trim(); };
+			var checked = function(id) { return document.getElementById(id).checked; };
+			var filter = {
+				q: value('search-input'), category: value('filter-category'), level: value('filter-level'), cert: value('filter-cert'),
+				source: value('filter-source'), pay: Number(value('filter-min-pay')) || 0, place: value('filter-place'), hide: value('filter-exclude-words'),
+				remote: checked('filter-remote'), salary: checked('filter-salary-only'), excluded: checked('filter-show-excluded'), international: checked('include-international')
+			};
+			// Category, certification and exclude rules only describe the security list.
+			if (viewingSearchResults) { filter.category = filter.cert = ''; filter.excluded = true; }
+			return filter;
+		}
+
+		// Email alerts use the same rules in filters.go; change both together.
+		function matchesFilters(j, f) {
+			var title = (j.job.title || '').toLowerCase();
+			if (j.job.international && !f.international) return false;
+			if (j.tags.is_excluded && !f.excluded) return false;
+			if (f.category && j.tags.categories.indexOf(f.category) === -1) return false;
+			if (f.cert && j.tags.certifications.indexOf(f.cert) === -1) return false;
+			if (f.level && j.tags.level !== f.level) return false;
+			if (f.source && j.job.source !== f.source) return false;
+			if (f.remote && !j.tags.is_remote) return false;
+			if (f.salary && !postedPay(j.job)) return false;
+			if (f.pay && !((j.tags.pay_high || 0) >= f.pay)) return false;
+			if (f.place && !inPlace(j, f.place)) return false;
+			var hidden = (f.hide || '').split(',').some(function(word) {
+				word = word.trim().toLowerCase();
+				return word && title.indexOf(word) !== -1;
+			});
+			if (hidden) return false;
+			var text = (f.q || '').trim().toLowerCase();
+			return !text || [title, (j.job.company || '').toLowerCase(), (j.job.location || '').toLowerCase()].some(function(part) { return part.indexOf(text) !== -1; });
+		}
 
 		// One card per role: the same company and title in other places joins it.
 		function groupJobs(jobs) {
@@ -2456,6 +2474,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				case 'history': loadHistoryResults(data.id, data.query); break;
 				case 'replay': replayFilter(data.filters); break;
 				case 'toggle-schedule': toggleSchedule(data.id, data.enabled === 'true'); break;
+				case 'delete-email-alert': deleteEmailAlert(data.id); break;
 				case 'delete-schedule': deleteSchedule(data.id); break;
 				case 'close-toast': closeToast(button.parentElement); break;
 				default: return;
@@ -2624,7 +2643,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 		
 		var isAuthenticated = false;
-		var publicSearch = false, openSignup = false, alertsAllowed = true;
+		var publicSearch = false, openSignup = false, alertsAllowed = true, emailAlertsOn = false;
 		var currentUser = null;
 		var currentRole = null;
 		var viewingSearchResults = false;
@@ -2645,6 +2664,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					publicSearch = !!data.public_search;
 					openSignup = !!data.open_signup;
 					alertsAllowed = data.alerts !== false;
+					emailAlertsOn = !!data.email_alerts;
 					currentUser = data.username || null;
 					currentRole = data.role || null;
 					updateAuthUI();
@@ -2675,7 +2695,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				customSearchPanel.classList.remove('hidden');
 				historyBtn.classList.remove('hidden');
 				savedJobsBtn.classList.remove('hidden');
-				alertsBtn.classList.toggle('hidden', !alertsAllowed);
+				alertsBtn.classList.toggle('hidden', !alertsAllowed && !emailAlertsOn);
+				document.getElementById('telegram-alerts').classList.toggle('hidden', !alertsAllowed);
+				document.getElementById('email-alerts').classList.toggle('hidden', !emailAlertsOn);
+				showEmailAlertButton();
 				if (!resultsCleared) clearResultsBtn.classList.remove('hidden');
 				userInfo.style.display = '';
 				userDisplay.textContent = currentUser + ' (' + currentRole + ')';
@@ -2705,6 +2728,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				historyBtn.classList.add('hidden');
 				savedJobsBtn.classList.add('hidden');
 				alertsBtn.classList.add('hidden');
+				showEmailAlertButton();
 				clearResultsBtn.classList.add('hidden');
 				restoreResultsBtn.classList.add('hidden');
 				userInfo.style.display = 'none';
@@ -3026,6 +3050,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			}
 			document.getElementById('results-title').textContent = isSearch ? 'Results for "' + currentSearchQuery + '"' : 'Security jobs';
 			document.getElementById('results-updated').style.display = isSearch ? 'none' : '';
+			showEmailAlertButton();
 			document.querySelectorAll('.preset').forEach(function(button) {
 				button.classList.toggle('active', isSearch ? button.dataset.query.toLowerCase() === currentSearchQuery.toLowerCase() : !button.dataset.query);
 			});
@@ -3620,10 +3645,72 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var panel = document.getElementById('alerts-panel');
 			if (panel.classList.contains('hidden')) {
 				revealPanel(panel);
-				loadAlertsConfig();
+				if (emailAlertsOn) loadEmailAlerts();
+				if (alertsAllowed) loadAlertsConfig();
 			} else {
 				panel.classList.add('hidden');
 			}
+		}
+
+		// Alerts cover the security list, which is scanned daily; a search is not.
+		function showEmailAlertButton() {
+			document.getElementById('email-alert-btn').classList.toggle('hidden', !isAuthenticated || !emailAlertsOn || viewingSearchResults);
+		}
+
+		function callEmailAlerts(method, body) {
+			return fetch('/api/alerts/email', {
+				method: method,
+				credentials: 'same-origin',
+				headers: { 'Content-Type': 'application/json' },
+				body: body ? JSON.stringify(body) : undefined
+			}).then(alertReply).then(function(data) { renderEmailAlerts(data); return data; });
+		}
+
+		function loadEmailAlerts() {
+			callEmailAlerts('GET').catch(function(err) { showLoadFailure('email-alerts-list', err); });
+		}
+
+		function addEmailAlert() {
+			callEmailAlerts('POST', { filter: readFilters() }).then(function(data) {
+				if (data.address) { showToast('success', 'Alert added', 'New matches go to ' + data.address + ', at most once a day.'); return; }
+				revealPanel(document.getElementById('alerts-panel'));
+				if (alertsAllowed) loadAlertsConfig();
+				showToast('info', 'Alert added', 'Add your email address to start getting it.');
+			}).catch(function(err) { alertFailed('Alert not added', err); });
+		}
+
+		function sendEmailCode() {
+			callEmailAlerts('POST', { address: document.getElementById('email-address').value.trim() }).then(function(data) {
+				document.getElementById('email-code').focus();
+				showToast('info', 'Code sent', 'Enter the code sent to ' + data.pending + '.');
+			}).catch(function(err) { alertFailed('Code not sent', err); });
+		}
+
+		function confirmEmailCode() {
+			var code = document.getElementById('email-code').value.trim();
+			if (!code) { showToast('warning', 'No code', 'Enter the code from the email.'); return; }
+			callEmailAlerts('POST', { code: code }).then(function(data) {
+				document.getElementById('email-code').value = '';
+				document.getElementById('email-address').value = '';
+				showToast('success', 'Address confirmed', 'Alerts go to ' + data.address + '.');
+			}).catch(function(err) { alertFailed('Address not confirmed', err); });
+		}
+
+		function deleteEmailAlert(id) {
+			callEmailAlerts('DELETE', { id: id }).catch(function(err) { alertFailed('Alert not removed', err); });
+		}
+
+		function renderEmailAlerts(data) {
+			var alerts = data.alerts || [];
+			document.getElementById('email-status').textContent = data.address ? 'Alerts go to ' + data.address + ', at most once a day.'
+				: alerts.length ? 'Your alerts start once you confirm an address.' : 'Get an email when new jobs match your filters, at most once a day.';
+			document.getElementById('email-code-row').classList.toggle('hidden', !data.pending);
+			document.getElementById('email-code').setAttribute('aria-label', 'Code sent to ' + (data.pending || 'your address'));
+			document.getElementById('email-address').placeholder = data.address ? 'Change address' : 'you@example.com';
+			document.getElementById('email-alerts-list').innerHTML = alerts.map(function(alert) {
+				return '<div class="email-alert"><span>' + escapeHtml(alert.name) + '</span>' +
+					'<button class="btn-sm btn-danger" data-action="delete-email-alert" data-id="' + escapeHtml(alert.id) + '">Remove</button></div>';
+			}).join('') || '<p style="color:var(--text-secondary);font-size:0.85rem">No alerts yet. Set the filters above the list, then choose Email me new ones.</p>';
 		}
 
 		function loadAlertsConfig() {

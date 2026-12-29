@@ -26,7 +26,7 @@ const context = {
   activeSearchRunID: 'test-run', searchRequestSequence: 0,
   searchPollingInterval: 1, refreshPollingInterval: 1, lastPartialShown: '',
   console, viewingSearchResults: false, allJobs: [], latestSearchRunID: null,
-  toggleSearchFilters() {}, applyFilters() {}, setInterval: () => 1,
+  toggleSearchFilters() {}, applyFilters() {}, showEmailAlertButton() {}, setInterval: () => 1,
 };
 vm.createContext(context);
 for (const name of ['escapeHtml', 'postedPay', 'checkActiveSearch', 'closeSearchResults', 'runCustomSearch', 'searchRefused', 'revealPanel', 'rememberClosedSearch', 'wasSearchClosed', 'renderSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {
@@ -123,7 +123,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   context.fetch = reply;
   // Searches start with the salary filter off, and closing one restores it.
   const fields = {}, presets = ['', 'Data Scientist'].map(query => ({ dataset: { query }, classList: { toggle(name, on) { this.active = on; } } }));
-  const filters = { currentSearchQuery: 'data scientist', salaryOnlyBeforeSearch: null, document: {
+  const filters = { currentSearchQuery: 'data scientist', salaryOnlyBeforeSearch: null, showEmailAlertButton() {}, document: {
     getElementById: id => fields[id] || (fields[id] = { checked: true, style: {}, parentElement: { style: {} } }), querySelectorAll: () => presets } };
   vm.createContext(filters);
   vm.runInContext(shipped('toggleSearchFilters'), filters);

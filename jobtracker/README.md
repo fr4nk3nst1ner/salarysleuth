@@ -121,6 +121,16 @@ Saved jobs can be marked as applied, interviewing, offer or rejected, with a not
 Every account keeps at most 1,000 saved jobs, 500 history entries and the
 results of its last 50 searches.
 
+### Email alerts
+
+With `SMTP_HOST`, `SMTP_FROM` and `WEB_SITE_URL` set (see `.env.example`), every
+account can choose *Email me new ones* above the list. It gets one email a day at
+most, with the new jobs that match the filters of up to 10 alerts. They cover the
+default security list, not searches for other jobs. An address gets nothing but a
+code until its owner enters it, and each email has a link that stops them without
+signing in. The site sends up to 200 emails and 60 codes a day. A job whose pay
+is found later than half an hour after the scan can miss a minimum pay alert.
+
 The Admin panel's Job Sources list shows how the last scan of each job site went.
 Only admins can see it.
 
@@ -169,7 +179,7 @@ dashboard's initial controls. Use `SCRAPE_PAGES`, `SCRAPE_DESCRIPTION` or script
 flags for scans, and the dashboard controls for the displayed jobs.
 
 Keep the **whole** data directory together: `jobs.json`, `users.json`,
-`tokens.json`, `saved_jobs/`, `history/`, `search_results/`, `alerts/`,
+`tokens.json`, `saved_jobs/`, `history/`, `search_results/`, `alerts/`, `email_alerts/`,
 `last_refresh.json` and any per-user UI state. These include private account and
 Telegram settings. Restrict filesystem/backup access. Existing JSON formats load
 without migration. History/results keep their existing 30-day cleanup policy.

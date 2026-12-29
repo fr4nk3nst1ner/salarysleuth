@@ -404,6 +404,7 @@ func handleAuthCheck(w http.ResponseWriter, r *http.Request) {
 		"username":      user.Username,
 		"role":          user.Role,
 		"alerts":        !user.selfRegistered(),
+		"email_alerts":  emailEnabled(),
 	})
 }
 
@@ -987,7 +988,7 @@ func signupRefusal(us *UserStoreData, username string) (string, int) {
 			return "Username already taken", http.StatusConflict
 		}
 	}
-	for _, file := range []string{userSavedJobsFile(username), userHistoryFile(username), userAlertFile(username)} {
+	for _, file := range []string{userSavedJobsFile(username), userHistoryFile(username), userAlertFile(username), userEmailAlertsFile(username)} {
 		if _, err := os.Lstat(file); !os.IsNotExist(err) {
 			return "Username already taken", http.StatusConflict
 		}
@@ -1254,6 +1255,11 @@ func handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 		alertsMu.Lock()
 		err := os.Remove(userAlertFile(req.Username))
 		alertsMu.Unlock()
+		emailAlertsMu.Lock()
+		if emailErr := os.Remove(userEmailAlertsFile(req.Username)); emailErr != nil && !os.IsNotExist(emailErr) {
+			err = emailErr
+		}
+		emailAlertsMu.Unlock()
 		if err != nil && !os.IsNotExist(err) {
 			jsonError(w, "User deleted; alert file cleanup failed", http.StatusInternalServerError)
 			return
