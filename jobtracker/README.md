@@ -64,7 +64,8 @@ loopback. Health checks report liveness, not authentication or fresh jobs.
 Visitors who aren't signed in can read, filter and text-search the listed jobs.
 The same role in several places is one card that lists each place. Typical
 pay shows the usual posted range for the jobs in the list, by specialty, level,
-state or company. Filters are
+state or company. A daily summary is kept in `pay_history.json`, so changes over
+time can be shown later. Filters are
 kept after the `#` in the address, so a copied link opens the same list. Which
 jobs are new since the last visit is remembered in the browser only.
 Saving jobs, history, alerts and new searches need an account; refresh and Admin

@@ -151,6 +151,8 @@ func checkData(files map[string][]byte) error {
 			err = decodeStore(data, "tokens", &TokenStoreData{})
 		case name == "jobs.json":
 			err = decodeStore(data, "jobs", &JobStore{})
+		case name == "pay_history.json":
+			err = decodeStore(data, "days", &payHistory{})
 		case !strings.HasSuffix(base, ".json"):
 		case folder == "saved_jobs/":
 			err = decodeStore(data, "jobs", &UserSavedJobs{})
