@@ -29,6 +29,7 @@ function handleDashboardAction(event) {
 		case 'saved-stage': savedStage = data.id; renderSavedJobs(); break;
 		case 'delete-token': deleteToken(data.id); break;
 		case 'delete-user': deleteUser(data.id); break;
+		case 'reset-user': resetUser(data.id); break;
 		case 'history': loadHistoryResults(data.id, data.query); break;
 		case 'replay': replayFilter(data.filters); break;
 		case 'toggle-schedule': toggleSchedule(data.id, data.enabled === 'true'); break;

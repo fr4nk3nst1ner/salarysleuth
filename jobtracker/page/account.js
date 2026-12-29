@@ -98,3 +98,35 @@ function login() { window.location.href = '/login'; }
 function logout() {
 	window.location.href = '/logout';
 }
+
+function toggleAccountPanel() {
+	var panel = document.getElementById('account-panel');
+	document.getElementById('account-code').classList.add('hidden');
+	document.getElementById('account-password').value = document.getElementById('account-new').value = '';
+	if (!panel.classList.contains('hidden')) { panel.classList.add('hidden'); return; }
+	revealPanel(panel);
+	fetch('/api/account', { credentials: 'same-origin' }).then(alertReply).then(function(account) {
+		document.getElementById('account-recovery').textContent = account.has_recovery_code
+			? 'You have a recovery code. A new one replaces it.'
+			: 'You have no recovery code yet. Without one, only an admin can help you if you lose your password.';
+	}).catch(function(err) { document.getElementById('account-recovery').textContent = err.message; });
+}
+
+function changeAccount(action) {
+	if (action === 'delete' && !confirm('Delete your account, with its saved jobs, notes, history and alerts? This can\'t be undone.')) return;
+	fetch('/api/account', {
+		method: 'POST',
+		credentials: 'same-origin',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ action: action, password: document.getElementById('account-password').value, new_password: document.getElementById('account-new').value })
+	}).then(alertReply).then(function(data) {
+		if (action === 'delete') { window.location.href = '/'; return; }
+		document.getElementById('account-password').value = document.getElementById('account-new').value = '';
+		if (data.recovery_code) {
+			document.getElementById('account-recovery').textContent = 'Save this code somewhere safe. It is shown once, and any earlier code has stopped working.';
+			document.getElementById('account-code').textContent = data.recovery_code;
+			document.getElementById('account-code').classList.remove('hidden');
+		}
+		if (action === 'password') showToast('success', 'Password changed', 'Other devices were signed out. Save your new recovery code.');
+	}).catch(function(err) { alertFailed('Nothing was changed', err); });
+}

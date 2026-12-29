@@ -129,6 +129,7 @@
 		}
 		.login-footer a:hover { text-decoration: underline; }
 		.register-link { margin-top: 1rem; }
+		.recovery-code { display: block; margin: 1rem 0; padding: 0.8rem; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-primary); font-size: 1.05rem; text-align: center; user-select: all; overflow-wrap: anywhere; }
 	</style>
 </head>
 <body data-open-signup="{{OPEN_SIGNUP}}">
@@ -150,8 +151,36 @@
 				<button type="submit" class="btn-login" id="login-btn">Sign In</button>
 			</form>
 			<div class="login-footer register-link">
-				<span id="signup-prompt">Have a registration token?</span> <a href="#" onclick="return showRegSection()">Create an account</a>
+				<span id="signup-prompt">Have a registration token?</span> <a href="#" onclick="return showSection('register-section')">Create an account</a>
 			</div>
+			<div class="login-footer"><a href="#" onclick="return showSection('reset-section')">Forgot your password?</a></div>
+		</div>
+		<div id="reset-section" class="login-card" style="display:none">
+			<h2>Set a new password</h2>
+			<div id="reset-error" class="form-error"></div>
+			<form onsubmit="return doReset(event)">
+				<div class="form-group">
+					<label for="reset-username">Username</label>
+					<input type="text" id="reset-username" autocomplete="username" maxlength="32">
+				</div>
+				<div class="form-group">
+					<label for="reset-code">Recovery code</label>
+					<input type="text" id="reset-code" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+				</div>
+				<div class="form-group">
+					<label for="reset-password">New password</label>
+					<input type="password" id="reset-password" placeholder="8+ characters" autocomplete="new-password">
+				</div>
+				<p class="form-note">You got a recovery code when you signed up. If you don't have it, ask this site's admin for a reset code.</p>
+				<button type="submit" class="btn-login" id="reset-btn">Set password and sign in</button>
+			</form>
+			<div class="login-footer register-link"><a href="#" onclick="return showSection('login-section')">Back to sign in</a></div>
+		</div>
+		<div id="recovery-section" class="login-card" style="display:none">
+			<h2>Save your recovery code</h2>
+			<p class="form-note">This is the only way to get back in by yourself if you lose your password. It's shown once, so put it somewhere safe.</p>
+			<p><code id="recovery-code" class="recovery-code"></code></p>
+			<button type="button" class="btn-login" id="recovery-btn" onclick="window.location.href='/'">I've saved it</button>
 		</div>
 		<div id="register-section" class="login-card" style="display:none">
 			<h2>Create an account</h2>
@@ -169,11 +198,11 @@
 					<label for="reg-token" id="reg-token-label">Registration Token</label>
 					<input type="text" id="reg-token" placeholder="Paste token from admin" autocomplete="off">
 				</div>
-				<p class="form-note">Keep your password somewhere safe. No email is asked for, so a lost password can't be reset.</p>
+				<p class="form-note">No email needed. Next you'll get a recovery code in case you lose your password.</p>
 				<button type="submit" class="btn-login" id="reg-btn">Create Account</button>
 			</form>
 			<div class="login-footer register-link">
-				<a href="#" onclick="return hideRegSection()">Back to sign in</a>
+				<a href="#" onclick="return showSection('login-section')">Back to sign in</a>
 			</div>
 		</div>
 	</div>
@@ -183,7 +212,56 @@
 			document.getElementById('reg-token-label').textContent = 'Invitation token (optional)';
 			document.getElementById('reg-token').placeholder = 'Only if an admin gave you one';
 		}
-		function doLogin(e) {
+		// A link from an admin fills in the form. The part after # never reaches the server.
+		var fromLink = new URLSearchParams(location.hash.slice(1));
+		if (fromLink.get('reset')) {
+			history.replaceState(null, '', '/login');
+			document.getElementById('reset-username').value = fromLink.get('user') || '';
+			document.getElementById('reset-code').value = fromLink.get('reset');
+			showSection('reset-section');
+		}
+		function showSection(id) {
+			['login-section', 'register-section', 'reset-section', 'recovery-section'].forEach(function(name) {
+				document.getElementById(name).style.display = name === id ? 'block' : 'none';
+			});
+			var first = Array.from(document.querySelectorAll('#' + id + ' input')).find(function(field) { return !field.value; });
+			if (first) first.focus();
+			return false;
+		}
+		function showRecoveryCode(code) {
+			document.getElementById('recovery-code').textContent = code;
+			showSection('recovery-section');
+		}
+		function doReset(e) {
+			e.preventDefault();
+			var errEl = document.getElementById('reset-error');
+			var btn = document.getElementById('reset-btn');
+			errEl.style.display = 'none';
+			btn.disabled = true;
+			fetch('/api/auth/reset', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					username: document.getElementById('reset-username').value.trim(),
+					code: document.getElementById('reset-code').value,
+					password: document.getElementById('reset-password').value
+				})
+			})
+			.then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
+			.then(function(r) {
+				btn.disabled = false;
+				if (r.ok) { showRecoveryCode(r.data.recovery_code); return; }
+				errEl.textContent = r.data.error || 'The password was not changed';
+				errEl.style.display = 'block';
+			})
+			.catch(function() {
+				btn.disabled = false;
+				errEl.textContent = 'Connection error. Please try again.';
+				errEl.style.display = 'block';
+			});
+			return false;
+		}
+		function doLogin(e, recoveryCode) {
 			e.preventDefault();
 			var errEl = document.getElementById('login-error');
 			var btn = document.getElementById('login-btn');
@@ -200,6 +278,7 @@
 			})
 			.then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
 			.then(function(r) {
+				if (recoveryCode) { showRecoveryCode(recoveryCode); return; } // Even if signing in failed.
 				if (r.ok && r.data.success) {
 					window.location.href = '/';
 				} else {
@@ -210,22 +289,12 @@
 				}
 			})
 			.catch(function() {
+				if (recoveryCode) { showRecoveryCode(recoveryCode); return; }
 				errEl.textContent = 'Connection error. Please try again.';
 				errEl.style.display = 'block';
 				btn.disabled = false;
 				btn.textContent = 'Sign In';
 			});
-			return false;
-		}
-		function showRegSection() {
-			document.getElementById('login-section').style.display = 'none';
-			document.getElementById('register-section').style.display = 'block';
-			document.getElementById('reg-username').focus();
-			return false;
-		}
-		function hideRegSection() {
-			document.getElementById('register-section').style.display = 'none';
-			document.getElementById('login-section').style.display = 'block';
 			return false;
 		}
 		function doRegister(e) {
@@ -248,10 +317,10 @@
 				btn.disabled = false;
 				if (r.ok) {
 					// If signing in fails, the sign-in form shows why and is ready to retry.
-					hideRegSection();
+					showSection('login-section');
 					document.getElementById('username').value = r.data.username;
 					document.getElementById('password').value = document.getElementById('reg-password').value;
-					doLogin(e);
+					doLogin(e, r.data.recovery_code);
 				} else {
 					errEl.textContent = r.data.error || 'Registration failed';
 					errEl.style.display = 'block';

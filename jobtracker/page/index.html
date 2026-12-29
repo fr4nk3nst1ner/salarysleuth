@@ -25,7 +25,7 @@
 				<button id="admin-history-btn" class="nav-btn hidden" onclick="toggleAdminHistoryPanel()">All History</button>
 				<button id="admin-panel-btn" class="nav-btn hidden" onclick="toggleAdminPanel()">Admin</button>
 				<div id="user-info" style="display:none">
-					<span id="user-display" class="auth-hint"></span>
+					<button id="user-display" class="nav-btn" onclick="toggleAccountPanel()" title="Your account"></button>
 					<button class="nav-btn" onclick="logout()">Logout</button>
 				</div>
 				<div id="anon-actions" style="display:none">
@@ -158,6 +158,26 @@
 			<div id="saved-jobs-list" class="history-list">
 				<div class="history-empty">Loading...</div>
 			</div>
+		</div>
+
+		<div id="account-panel" class="history-panel hidden">
+			<div class="history-header">
+				<h2>Your account</h2>
+				<button onclick="toggleAccountPanel()" class="btn-reset">Close</button>
+			</div>
+			<form class="account-form" onsubmit="return false">
+				<p id="account-recovery" class="auth-hint"></p>
+				<p id="account-code" class="recovery-code hidden"></p>
+				<label for="account-password">Current password, needed for any change</label>
+				<input type="password" id="account-password" class="field" autocomplete="current-password">
+				<label for="account-new">New password</label>
+				<input type="password" id="account-new" class="field" autocomplete="new-password" placeholder="8+ characters">
+				<div class="account-actions">
+					<button type="button" class="refresh-btn quiet" onclick="changeAccount('password')">Change password</button>
+					<button type="button" class="refresh-btn quiet" onclick="changeAccount('recovery')">New recovery code</button>
+					<button type="button" class="btn-sm btn-danger" onclick="changeAccount('delete')">Delete account</button>
+				</div>
+			</form>
 		</div>
 
 		<div id="history-panel" class="history-panel hidden">
@@ -302,6 +322,7 @@
 			</div>
 			<div class="admin-section">
 				<h3>Users</h3>
+				<p id="reset-link" class="recovery-code hidden"></p>
 				<div id="users-list"><p class="auth-hint">Loading...</p></div>
 			</div>
 		</div>

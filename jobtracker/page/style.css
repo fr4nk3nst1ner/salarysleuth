@@ -730,3 +730,9 @@ footer a { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
 	*, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+.account-form { padding: 1rem; display: grid; gap: 0.5rem; max-width: 460px; }
+.account-form .auth-hint { text-align: left; }
+.account-form label { font-size: 0.85rem; color: var(--text-secondary); }
+.account-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.4rem; }
+.recovery-code { padding: 0.7rem; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-primary); font-family: monospace; font-size: 1rem; text-align: center; user-select: all; overflow-wrap: anywhere; }
