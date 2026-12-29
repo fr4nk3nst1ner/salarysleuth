@@ -895,21 +895,21 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>OffSec Jobs | SalarySleuth Tracker</title>
-	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' style='stop-color:%238ec07c'/%3E%3Cstop offset='100%25' style='stop-color:%23689d6a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='20' fill='%231d2021'/%3E%3Cpath d='M50 15 L80 30 L80 55 C80 70 65 82 50 88 C35 82 20 70 20 55 L20 30 Z' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ctext x='50' y='62' text-anchor='middle' font-family='monospace' font-size='28' font-weight='bold' fill='%238ec07c'%3E$%3C/text%3E%3C/svg%3E">
+	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' style='stop-color:%2383a598'/%3E%3Cstop offset='100%25' style='stop-color:%235b8587'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='20' fill='%231d2021'/%3E%3Cpath d='M50 15 L80 30 L80 55 C80 70 65 82 50 88 C35 82 20 70 20 55 L20 30 Z' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ctext x='50' y='62' text-anchor='middle' font-family='monospace' font-size='28' font-weight='bold' fill='%2383a598'%3E$%3C/text%3E%3C/svg%3E">
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 	<style>
-		/* Gruvbox dark (https://github.com/morhetz/gruvbox), with less yellow: aqua accents and more neutral text. */
+		/* Gruvbox dark (https://github.com/morhetz/gruvbox), with less yellow: muted blue accents and more neutral text. */
 		:root {
 			color-scheme: dark;
 			--bg-primary: #1d2021;
 			--bg-secondary: #282828;
 			--bg-card: #32302f;
 			--bg-card-hover: #3c3836;
-			--accent-primary: #8ec07c;
-			--accent-secondary: #689d6a;
-			--accent-glow: rgba(142, 192, 124, 0.15);
+			--accent-primary: #83a598;
+			--accent-secondary: #5b8587;
+			--accent-glow: rgba(131, 165, 152, 0.15);
 			--text-primary: #e6dfd0;
 			--text-secondary: #b9b0a2;
 			--text-muted: #a69c8f;
@@ -928,17 +928,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			color: var(--text-primary);
 			min-height: 100vh;
 			line-height: 1.6;
-		}
-
-		body::before {
-			content: '';
-			position: fixed;
-			inset: 0;
-			background: 
-				radial-gradient(ellipse at 20% 20%, rgba(142, 192, 124, 0.08) 0%, transparent 50%),
-				radial-gradient(ellipse at 80% 80%, rgba(104, 157, 106, 0.06) 0%, transparent 50%);
-			pointer-events: none;
-			z-index: -1;
 		}
 
 		.container { max-width: 1400px; margin: 0 auto; padding: 1.5rem; }
@@ -1156,15 +1145,15 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		.badge-category {
-			background: rgba(142, 192, 124, 0.15);
+			background: rgba(131, 165, 152, 0.15);
 			color: var(--accent-primary);
-			border: 1px solid rgba(142, 192, 124, 0.3);
+			border: 1px solid rgba(131, 165, 152, 0.3);
 		}
 
 		.badge-level {
-			background: rgba(254, 128, 25, 0.15);
-			color: var(--warning);
-			border: 1px solid rgba(254, 128, 25, 0.3);
+			background: rgba(185, 176, 162, 0.1);
+			color: var(--text-secondary);
+			border: 1px solid rgba(185, 176, 162, 0.25);
 		}
 
 		.badge-cert {
@@ -1174,9 +1163,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		.badge-remote {
-			background: rgba(131, 165, 152, 0.15);
-			color: #83a598;
-			border: 1px solid rgba(131, 165, 152, 0.3);
+			background: rgba(169, 183, 160, 0.12);
+			color: #a9b7a0;
+			border: 1px solid rgba(169, 183, 160, 0.3);
 		}
 
 		.badge-excluded {
@@ -1226,9 +1215,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.levels-link { color: var(--accent-primary); text-decoration: underline; text-underline-offset: 2px; }
 		.levels-link:hover { color: #fbf1c7; }
 		.salary-badge.levels {
-			background: linear-gradient(135deg, #2f3b2c 0%, #283226 100%);
+			background: linear-gradient(135deg, #2c3836 0%, #263130 100%);
 			color: var(--accent-primary);
-			border: 1px solid rgba(142, 192, 124, 0.3);
+			border: 1px solid rgba(131, 165, 152, 0.3);
 		}
 		.salary-badge.posting {
 			background: linear-gradient(135deg, #4f422e 0%, #3c3522 100%);
@@ -1351,7 +1340,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-size: 0.85rem;
 			margin-bottom: 1rem;
 			padding: 0.5rem;
-			background: rgba(142, 192, 124, 0.1);
+			background: rgba(131, 165, 152, 0.1);
 			border-radius: 6px;
 		}
 		.form-actions {
@@ -1483,7 +1472,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.badge-role-user { background: rgba(131, 165, 152, 0.15); color: #83a598; padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; font-weight: 600; }
 		.badge-status-used { background: rgba(168, 153, 132, 0.15); color: var(--text-muted); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
 		.badge-status-expired { background: rgba(251, 73, 52, 0.15); color: var(--danger); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
-		.badge-status-active { background: rgba(142, 192, 124, 0.15); color: var(--accent-primary); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
+		.badge-status-active { background: rgba(131, 165, 152, 0.15); color: var(--accent-primary); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
 
 		.search-group { grid-column: 1 / -1; }
 		.search-group input {
@@ -1684,7 +1673,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.history-entry:hover { background: var(--bg-card); border-radius: 8px; }
 		.history-entry:last-child { border-bottom: none; }
 		.history-clickable { cursor: pointer; }
-		.history-clickable:hover { background: rgba(142, 192, 124, 0.08); border-radius: 8px; }
+		.history-clickable:hover { background: rgba(131, 165, 152, 0.08); border-radius: 8px; }
 		.history-view-hint { color: var(--accent-primary); font-size: 0.7rem; margin-left: 0.5rem; }
 		.history-icon {
 			flex-shrink: 0;
@@ -1697,7 +1686,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-size: 0.85rem;
 		}
 		.history-icon.filter-type {
-			background: rgba(142, 192, 124, 0.1);
+			background: rgba(131, 165, 152, 0.1);
 			color: var(--accent-primary);
 		}
 		.history-icon.search-type {
@@ -1727,9 +1716,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			font-size: 0.6rem;
 			padding: 0.1rem 0.35rem;
 			border-radius: 3px;
-			background: rgba(142, 192, 124, 0.1);
+			background: rgba(131, 165, 152, 0.1);
 			color: var(--accent-primary);
-			border: 1px solid rgba(142, 192, 124, 0.2);
+			border: 1px solid rgba(131, 165, 152, 0.2);
 		}
 		.history-result-count {
 			font-family: 'JetBrains Mono', monospace;
