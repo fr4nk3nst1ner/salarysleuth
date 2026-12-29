@@ -883,7 +883,9 @@ func alertMutationError(w http.ResponseWriter, err error) {
 }
 
 func handleIndex(w http.ResponseWriter, r *http.Request) {
+	stored := storageSpan(r.Context(), "read saved jobs list")
 	store := loadJobStore()
+	stored()
 	cfg, _ := LoadConfig()
 
 	// Sort jobs by FirstSeen (newest first)
