@@ -97,6 +97,7 @@ func main() {
 	backupTo := flag.String("backup", "", "Write a checked backup of the data directory into this folder")
 	checkFile := flag.String("check-backup", "", "Check a backup file without changing anything")
 	restoreFile := flag.String("restore", "", "Replace the data directory with this backup (stop the tracker first)")
+	listsOnly := flag.Bool("lists", false, "Update only the ready-made lists, such as software engineering")
 	flag.Parse()
 
 	// Determine data directory
@@ -141,7 +142,7 @@ func main() {
 	if err := os.MkdirAll(config.DataDir, 0755); err != nil {
 		log.Fatalf("Failed to create data directory: %v", err)
 	}
-	if *webOnly || *runScraper {
+	if *webOnly || *runScraper || *listsOnly {
 		if err := restoreInterrupted(); err != nil {
 			log.Fatal(err)
 		}
@@ -154,6 +155,15 @@ func main() {
 		return
 	}
 
+	if *listsOnly {
+		err := refreshReadyLists(context.Background(), scanAll)
+		trace.Flush()
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	if *runScraper {
 		newJobs, store, err := refreshJobs(context.Background())
 		trace.Flush()
@@ -161,6 +171,14 @@ func main() {
 		if len(newJobs) > 0 {
 			ensureAlertsDir()
 			notifySubscribedUsers("Default OffSec Scan", newJobs)
+		}
+		// A tracker set up for its own searches doesn't get these lists.
+		if config.Description == defaultDescription {
+			// Their problems don't make the scan a failed one.
+			if err := refreshReadyLists(context.Background(), scanAll); err != nil {
+				log.Print(err)
+			}
+			trace.Flush()
 		}
 		if err != nil {
 			log.Print(err)
@@ -173,6 +191,7 @@ func main() {
 	if !*runScraper && !*webOnly {
 		fmt.Println("Usage:")
 		fmt.Println("  -scrape    Run the scraper to fetch and process new jobs")
+		fmt.Println("  -lists     Update only the ready-made lists, such as software engineering")
 		fmt.Println("  -web       Run only the web server")
 		fmt.Println("  -port N    Web server port (default: 8080)")
 		fmt.Println("  -pages N   Number of pages to scrape (default: 20)")

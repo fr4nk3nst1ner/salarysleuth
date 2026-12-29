@@ -26,7 +26,7 @@ function loadSavedJobIDs() {
 		.then(alertReply)
 		.then(function(data) {
 			setSavedJobs(data.jobs || []);
-			if (!viewingSearchResults) {
+			if (!viewingSearchResults || currentSearchResults.length) { // Draw the Save buttons.
 				applyFilters();
 			}
 		})

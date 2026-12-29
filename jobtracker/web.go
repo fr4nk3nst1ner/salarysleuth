@@ -23,6 +23,7 @@ func startWebServer() {
 	// Public endpoints
 	http.HandleFunc("/health", handleHealth)
 	http.HandleFunc("/", handleIndex)
+	http.HandleFunc("/api/lists/", handleReadyList)
 	http.HandleFunc("/api/refresh/status", handleRefreshStatus)
 	http.HandleFunc("/api/auth/register", handleRegister)
 	http.HandleFunc("/api/auth/check", handleAuthCheck)

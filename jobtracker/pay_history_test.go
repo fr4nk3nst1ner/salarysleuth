@@ -76,6 +76,13 @@ func TestPayHistoryKeepsOneSummaryADay(t *testing.T) {
 	if len(days) != 2 || days[1].Date != now.Format(time.DateOnly) || days[1].Pay["all"].Roles != 12 || days[1].Pay["state:TX"].Employers != 4 {
 		t.Fatalf("%+v", days)
 	}
+	if err := readyLists[0].save(JobStore{LastUpdated: now, Jobs: jobs}); err != nil {
+		t.Fatal(err)
+	}
+	record(now)
+	if list := read().Days[1].Lists["software"]; list["all"].Roles != 12 || len(read().Days) != 2 {
+		t.Fatalf("software list: %+v", list)
+	}
 	if _, thin := days[1].Pay["state:NV"]; thin {
 		t.Error("one job was called typical")
 	}

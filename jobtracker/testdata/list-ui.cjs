@@ -10,7 +10,7 @@ const context = {
   localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
   location: { hash: '', pathname: '/', search: '' },
   history: { replaceState(_, __, url) { context.location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; } },
-  URLSearchParams, URL, console, viewingSearchResults: false, currentSearchQuery: '', linkedSearch: '',
+  URLSearchParams, URL, console, viewingSearchResults: false, currentSearchQuery: '', linkedSearch: '', readyList: '',
   stateNames: { texas: 'TX', washington: 'WA', 'district of columbia': 'DC', 'new york': 'NY' }, seenBefore: 0,
 };
 vm.createContext(context);
@@ -73,6 +73,11 @@ elements['filter-place'].value = 'Austin, TX'; elements['filter-min-pay'].value 
 context.viewingSearchResults = true; context.currentSearchQuery = 'Nurse';
 context.rememberFilters();
 const link = context.location.hash;
+context.readyList = 'software';
+context.rememberFilters();
+assert.match(context.location.hash, /list=software/);
+assert.doesNotMatch(context.location.hash, /job=/);
+context.readyList = ''; context.location.hash = link;
 context.viewingSearchResults = false;
 Object.values(elements).forEach(e => { e.value = ''; e.checked = false; });
 context.openLink();

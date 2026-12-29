@@ -65,11 +65,19 @@ Visitors who aren't signed in can read, filter and text-search the listed jobs.
 The same role in several places is one card that lists each place. Typical
 pay shows the usual posted range for the jobs in the list, by specialty, level,
 state or company. A daily summary is kept in `pay_history.json`, so changes over
-time can be shown later. Filters are
-kept after the `#` in the address, so a copied link opens the same list. Which
+time can be shown later. Filters are kept after the `#` in the address, so a copied link opens the same list. Which
 jobs are new since the last visit is remembered in the browser only.
 Saving jobs, history, alerts and new searches need an account; refresh and Admin
 need an admin.
+
+### Ready-made lists
+
+Software engineering jobs in the United States have a list of their own, which
+opens at once from the Software Engineer button instead of needing a search. The
+daily scan updates it after the main list, reading fewer LinkedIn pages, and
+keeps it in `lists/software.json`. `docker compose run --rm scraper lists` updates only
+these lists. A tracker with its own `SCRAPE_DESCRIPTION` doesn't get them; its button
+starts a search as before. More can be added in `lists.go`.
 
 ### What a scan covers
 

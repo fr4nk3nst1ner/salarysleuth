@@ -292,12 +292,14 @@ var linkFields = {
 	pay: 'filter-min-pay', place: 'filter-place', hide: 'filter-exclude-words', sort: 'filter-sort',
 	remote: 'filter-remote', salary: 'filter-salary-only', excluded: 'filter-show-excluded', international: 'include-international'
 };
+var readyList = ''; // The ready-made list being shown, such as software.
 var linkedSearch = ''; // A job title from a link, until someone searches.
 
 function filterLink() {
 	var parts = new URLSearchParams();
 	var search = viewingSearchResults ? currentSearchQuery : linkedSearch;
-	if (search) parts.set('job', search);
+	if (viewingSearchResults && readyList) parts.set('list', readyList);
+	else if (search) parts.set('job', search);
 	Object.keys(linkFields).forEach(function(name) {
 		var field = document.getElementById(linkFields[name]);
 		var value = field.type === 'checkbox' ? (field.checked ? '1' : '') : field.value.trim();
@@ -323,6 +325,8 @@ function openLink() {
 		if (field.tagName === 'SELECT' && field.selectedIndex < 0) field.value = name === 'sort' ? 'salary_high' : ''; // No such choice.
 	});
 	// Searching takes minutes and is limited, so leave starting it to the person.
+	var list = parts.get('list');
+	if (/^[a-z]+$/.test(list || '') && list !== readyList) setTimeout(function() { openReadyList(list, ''); }, 0); // Once the page is set up.
 	linkedSearch = (parts.get('job') || '').trim().slice(0, 100);
 	if (linkedSearch) {
 		document.getElementById('custom-search-input').value = linkedSearch;

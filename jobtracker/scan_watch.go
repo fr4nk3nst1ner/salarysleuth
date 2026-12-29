@@ -44,6 +44,7 @@ func startScanWatch() {
 func watchScans(now time.Time, send func(string) error) {
 	store, err := readJobStore()
 	problems := scanProblems(store, now)
+	problems = append(problems, readyListProblems(now)...)
 	if err != nil {
 		problems = []string{"The saved jobs can't be read, so nothing can be updated."}
 	}

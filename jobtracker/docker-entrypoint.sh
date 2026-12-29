@@ -33,6 +33,7 @@ start_web() {
 }
 case "${1:-web}" in
     scrape) prepare; run_scraper ;;
+    lists) prepare; "${as_user[@]}" /app/jobtracker -lists ;;
     web) prepare; start_web ;;
     scrape-and-web) prepare; run_scraper; start_web ;;
     backup|check-backup|restore)
@@ -48,5 +49,5 @@ case "${1:-web}" in
             if [[ "$1" == restore ]]; then status=1; fi
         fi
         exit "$status" ;;
-    *) echo "Usage: [web|scrape|scrape-and-web|backup FOLDER|check-backup FILE|restore FILE]" >&2; exit 2 ;;
+    *) echo "Usage: [web|scrape|lists|scrape-and-web|backup FOLDER|check-backup FILE|restore FILE]" >&2; exit 2 ;;
 esac

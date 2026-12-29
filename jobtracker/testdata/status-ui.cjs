@@ -18,7 +18,7 @@ const context = {
   setTimeout() { reloads++; }, location: { reload() {} },
   activeSearchRunID: 'test-run', searchRequestSequence: 0,
   searchPollingInterval: 1, refreshPollingInterval: 1, lastPartialShown: '',
-  console, viewingSearchResults: false, allJobs: [], latestSearchRunID: null,
+  console, viewingSearchResults: false, allJobs: [], latestSearchRunID: null, readyList: '', linkedSearch: '', listRequest: 0, salaryOnlyBeforeSearch: null,
   toggleSearchFilters() {}, applyFilters() {}, showEmailAlertButton() {}, setInterval: () => 1,
 };
 vm.createContext(context);
@@ -116,7 +116,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   context.fetch = reply;
   // Searches start with the salary filter off, and closing one restores it.
   const fields = {}, presets = ['', 'Data Scientist'].map(query => ({ dataset: { query }, classList: { toggle(name, on) { this.active = on; } } }));
-  const filters = { currentSearchQuery: 'data scientist', salaryOnlyBeforeSearch: null, showEmailAlertButton() {}, document: {
+  const filters = { currentSearchQuery: 'data scientist', salaryOnlyBeforeSearch: null, mainListUpdated: '', showEmailAlertButton() {}, document: {
     getElementById: id => fields[id] || (fields[id] = { checked: true, style: {}, parentElement: { style: {} } }), querySelectorAll: () => presets } };
   vm.createContext(filters);
   vm.runInContext(shipped('toggleSearchFilters'), filters);
@@ -130,6 +130,29 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   filters.toggleSearchFilters(false);
   assert.equal(fields['filter-salary-only'].checked, true, 'the default list gets its filter back');
   assert.equal(fields['results-title'].textContent, 'Security jobs');
+  // A ready-made list opens without a search, and an earlier search doesn't replace it.
+  vm.runInContext(shipped('openReadyList'), context);
+  let searched = '';
+  context.runPreset = query => { searched = query; };
+  const list = (found, status = 404) => async () => ({ ok: found, status, json: async () => ({ name: 'Software engineering', query: 'Software Engineer', last_updated: '2026-12-29T15:20:00Z', jobs: [{ id: 'ready' }] }) });
+  context.fetch = list(false);
+  context.openReadyList('software', 'Software Engineer'); await tick();
+  assert.equal(searched, 'Software Engineer', 'without the list, search instead');
+  assert.equal(context.readyList, '');
+  searched = ''; context.fetch = list(false, 503);
+  context.openReadyList('software', 'Software Engineer'); await tick();
+  assert.equal(searched, '', 'a passing problem starts no search');
+  context.fetch = list(true); displayed = null;
+  context.openReadyList('software', 'Software Engineer');
+  context.listRequest++; await tick(); // Something else was opened meanwhile.
+  assert.equal(displayed, null);
+  context.openReadyList('software', 'Software Engineer'); await tick();
+  assert.deepEqual([searched, context.readyList, displayed[0].id, elements.get('results-title').textContent], ['', 'software', 'ready', 'Software engineering jobs']);
+  context.fetch = reply;
+  await load(ended);
+  assert.equal(displayed, undefined, 'an ended search leaves the list in place');
+  context.closeSearchResults();
+  assert.equal(context.readyList, '');
   delete context.localStorage;
   await load(ended);
   assert.equal(displayed.length, 1, 'works without browser storage');
