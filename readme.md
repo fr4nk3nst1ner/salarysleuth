@@ -12,7 +12,7 @@ or partial source returns a nonzero exit status while retaining the jobs already
 found. Diagnostics go to stderr. `-pages` must be positive. `-json` emits version 1
 JSON Lines: cumulative jobs per source followed by a final outcome. Only a final
 `success` permits retirement for covered companies, excluding named missing-board
-warnings. Greenhouse/Lever HTTP 404 boards are configuration warnings rather than
+warnings. Greenhouse/Lever/Ashby HTTP 404 boards are configuration warnings rather than
 request failures; their companies' saved jobs must be retained. More than half of
 attempted boards returning 404 makes the source incomplete (all missing is failed).
 Other errors still fail coverage. The stream includes optional `warnings` records
@@ -30,8 +30,8 @@ salarysleuth [-description job_characteristic] [-city location] [-title title_ke
 * `-description job_characteristic` - Job characteristic or keyword to search for in the job description
 * `-city location` - LinkedIn only; requires `-source linkedin`. Other sources reject this option before searching.
 * `-title title_keyword` - Optional: Keyword to search for in job titles
-* `-pages num_pages` - Number of pages for page-based sources (default: 10); Greenhouse/Lever scan their configured company lists.
-* `-source source_name` - Source to scrape (linkedin, greenhouse, lever, monster, indeed). Default: LinkedIn, Greenhouse and Lever.
+* `-pages num_pages` - Number of pages for page-based sources (default: 10); Greenhouse/Lever/Ashby scan their configured company lists.
+* `-source source_name` - Source to scrape (linkedin, greenhouse, lever, ashby, monster, indeed). Default: LinkedIn, Greenhouse, Lever and Ashby.
 * `-json` - Versioned per-source JSON Lines with cumulative jobs and final coverage status.
 * `-remote` - Only show remote positions (includes jobs with "remote", "work from home", or "United States" location)
 * `-internships` - Only show jobs with "intern" or "internship" in the title
@@ -167,7 +167,7 @@ and the [pinned scanner's exit definitions](https://go.googlesource.com/vuln/+/r
 - [x] Add `-internships` flag to return only internships
 - [x] Add `-top-paying-companies` flag to show top paying companies from levels.fyi
 - [x] Add `-table` flag to display results in table format
-- [x] Support multiple job sources (LinkedIn, Greenhouse, Lever, Monster, Indeed)
+- [x] Support multiple job sources (LinkedIn, Greenhouse, Lever, Ashby, Monster, Indeed)
 - [x] Add `-examples` flag to display usage examples
 - [x] Improve remote job detection to include jobs with "United States" location
 - [ ] Add jobs.smartrecruiters.com and builtin.com as sources for more job returns

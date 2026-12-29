@@ -27,3 +27,9 @@ unnamed legacy listings remain protected too. Live boards still use the separate
 
 Upgrade CLI and tracker together: older trackers reject unknown warning codes
 as incomplete coverage, preserving jobs rather than silently accepting it.
+
+On 2026-12-29 Ashby was added as a source. Notion, Snowflake, Zapier, ClickUp,
+Linear and Plaid publish there now, so they are no longer coverage exclusions and
+their old Greenhouse and Lever listings can retire. Ramp moved from Greenhouse to
+Ashby too. Ashby's public feed is
+`https://api.ashbyhq.com/posting-api/job-board/<slug>?includeCompensation=true`.

@@ -243,6 +243,7 @@ func IsValidSource(source string) bool {
 	validSources := map[string]bool{
 		"greenhouse": true,
 		"lever":      true,
+		"ashby":      true,
 		"linkedin":   true,
 		"monster":    true,
 		"indeed":     true,

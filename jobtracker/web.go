@@ -2574,7 +2574,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			statusMsg.textContent = 'Searching for: ' + query + '...';
 
 			var container = document.getElementById('jobs-container');
-			container.innerHTML = '<div class="empty-state"><div class="searching-spinner"></div><h2>Searching for "' + escapeHtml(query) + '"</h2><p>Scanning LinkedIn, Greenhouse, and Lever. This may take a few minutes (5 min timeout).</p></div>';
+			container.innerHTML = '<div class="empty-state"><div class="searching-spinner"></div><h2>Searching for "' + escapeHtml(query) + '"</h2><p>Scanning LinkedIn, Greenhouse, Lever and Ashby. This may take a few minutes (5 min timeout).</p></div>';
 			document.getElementById('stat-showing').textContent = '0';
 			viewingSearchResults = true;
 			currentSearchResults = [];

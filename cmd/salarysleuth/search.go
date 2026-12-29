@@ -19,6 +19,7 @@ var (
 	scrapeLinkedIn   = scraper.ScrapeLinkedIn
 	scrapeGreenhouse = scraper.ScrapeGreenhouse
 	scrapeLever      = scraper.ScrapeLever
+	scrapeAshby      = scraper.ScrapeAshby
 	scrapeMonster    = scraper.ScrapeMonster
 	scrapeIndeed     = scraper.ScrapeIndeed
 )
@@ -61,6 +62,8 @@ func searchSource(source string, options searchOptions, progress *models.ScrapeP
 		results, err = scrapeGreenhouse(options.description, options.pages, options.debug, options.proxy, progress, options.topPay)
 	case "lever":
 		results, err = scrapeLever(options.description, options.pages, options.debug, options.proxy, progress, options.topPay)
+	case "ashby":
+		results, err = scrapeAshby(options.description, options.pages, options.debug, options.proxy, progress, options.topPay)
 	case "monster":
 		results, err = scrapeMonster(options.description, options.pages, options.debug, options.proxy, progress, options.topPay)
 	case "indeed":

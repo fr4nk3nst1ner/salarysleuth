@@ -54,7 +54,7 @@ func main() {
 	city := flag.String("city", "", "City to search in")
 	titleKeyword := flag.String("title", "", "Title keyword to filter by")
 	pages := flag.Int("pages", 10, "Number of pages to scrape")
-	source := flag.String("source", "", "Source to scrape (linkedin, greenhouse, lever, monster, indeed). If not specified, searches all sources.")
+	source := flag.String("source", "", "Source to scrape (linkedin, greenhouse, lever, ashby, monster, indeed). If not specified, searches all sources.")
 	remoteOnly := flag.Bool("remote", false, "Only show remote positions")
 	international := flag.Bool("international", false, "Include jobs outside the United States")
 	days := flag.Int("days", 0, "Only LinkedIn jobs posted in the last days (0 for any time)")
@@ -145,13 +145,13 @@ func main() {
 	var sourcesToSearch []string
 	if *source != "" {
 		if !utils.IsValidSource(*source) {
-			log.Fatal("Invalid source. Must be one of: linkedin, greenhouse, lever, monster, indeed")
+			log.Fatal("Invalid source. Must be one of: linkedin, greenhouse, lever, ashby, monster, indeed")
 		}
 		sourcesToSearch = []string{*source}
 	} else {
 		// Search all reliable sources when none specified
-		sourcesToSearch = []string{"linkedin", "greenhouse", "lever"}
-		fmt.Fprintln(os.Stderr, "Searching all sources: LinkedIn, Greenhouse, Lever")
+		sourcesToSearch = []string{"linkedin", "greenhouse", "lever", "ashby"}
+		fmt.Fprintln(os.Stderr, "Searching all sources: LinkedIn, Greenhouse, Lever, Ashby")
 	}
 
 	// Search each source

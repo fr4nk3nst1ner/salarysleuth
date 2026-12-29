@@ -81,7 +81,7 @@ var leverCompanies = []string{
 	"kabam",
 }
 
-var removedLeverBoards = []string{"secureframe", "threatconnect", "plaid", "color"}
+var removedLeverBoards = []string{"secureframe", "threatconnect", "color"}
 
 // ScrapeLever scrapes job listings from Lever's public API
 func ScrapeLever(description string, pages int, debug bool, proxyURL string, progress *models.ScrapeProgress, topPayOnly bool) ([]models.SalaryInfo, error) {
