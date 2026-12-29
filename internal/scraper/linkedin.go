@@ -20,7 +20,6 @@ import (
 const (
 	linkedinJobSearchURL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 	linkedinBaseURL      = "https://www.linkedin.com"
-	levelsBaseURL        = "https://www.levels.fyi/js/salaryData.json"
 	maxRetries           = 3
 	worldwide            = "Worldwide"
 	linkedinPageSize     = 10 // Fixed by LinkedIn. A larger step skips jobs.
@@ -315,13 +314,6 @@ func fetchPage(httpClient *http.Client, url string, addReferrer bool, debug bool
 		return nil, fmt.Errorf("unrecognized search response; coverage unknown")
 	}
 	return doc, nil
-}
-
-// fetchLevelsSalary fetches salary data from job description
-func fetchLevelsSalary(company string, debug bool) string {
-	// For now, we'll return an empty string since we can't reliably get salary data
-	// TODO: Implement alternative salary data sources or premium API access
-	return ""
 }
 
 // visitHomepage visits LinkedIn homepage to get initial cookies

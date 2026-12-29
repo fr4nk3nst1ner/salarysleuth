@@ -243,7 +243,7 @@ func fetchMonsterSearchPage(httpClient *http.Client, searchURL string, topPayOnl
 				return
 			}
 			recognized = true
-			if topPayOnly && !utils.IsTopPayingCompany(company, debug) {
+			if topPayOnly && !utils.IsTopPayingCompany(company) {
 				return
 			}
 

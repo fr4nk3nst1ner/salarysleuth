@@ -164,7 +164,7 @@ func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string
 
 	for _, company := range greenhouseCompanies {
 		// Skip if not in top paying companies when filter is enabled
-		if topPayOnly && !utils.IsTopPayingCompany(company, debug) {
+		if topPayOnly && !utils.IsTopPayingCompany(company) {
 			if debug {
 				fmt.Fprintf(os.Stderr, "Skipping %s - not in top paying companies list\n", company)
 			}

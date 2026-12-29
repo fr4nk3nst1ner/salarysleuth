@@ -89,8 +89,6 @@ func formatJobMessage(job Job) string {
 	// Salary info
 	if job.SalaryRange != "" && job.SalaryRange != noPay {
 		sb.WriteString(fmt.Sprintf("💰 %s\n", escapeMarkdown(job.SalaryRange)))
-	} else if job.LevelSalary != "" && job.LevelSalary != "No Data" {
-		sb.WriteString(fmt.Sprintf("💰 %s\n", escapeMarkdown(job.LevelSalary)))
 	}
 
 	// Source

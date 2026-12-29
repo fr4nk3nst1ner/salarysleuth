@@ -230,7 +230,7 @@ func fetchIndeedPage(httpClient *http.Client, searchURL string, topPayOnly bool,
 				return
 			}
 			recognized = true
-			if topPayOnly && !utils.IsTopPayingCompany(company, debug) {
+			if topPayOnly && !utils.IsTopPayingCompany(company) {
 				return
 			}
 

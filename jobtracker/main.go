@@ -57,7 +57,6 @@ type Job struct {
 	Location    string `json:"location"`
 	URL         string `json:"url"`
 	SalaryRange string `json:"salary_range,omitempty"`
-	LevelSalary string `json:"level_salary,omitempty"`
 	// PayChecked is set once the job's own page was read for posted pay.
 	PayChecked bool `json:"pay_checked,omitempty"`
 	// International is set for jobs that are only outside the United States.
@@ -341,18 +340,6 @@ func parseScraperOutput(output string) ([]Job, error) {
 			if salary != "" && salary != "Not Available" && isValidSalary(salary) {
 				currentJob.SalaryRange = salary
 			}
-		} else if strings.HasPrefix(line, "Levels.fyi Average: ") {
-			salary := strings.TrimPrefix(line, "Levels.fyi Average: ")
-			salary = stripANSI(salary) // Remove ANSI color codes
-			if salary != "" && salary != "No Data" && isValidSalary(salary) {
-				currentJob.LevelSalary = salary
-			}
-		} else if strings.HasPrefix(line, "Levels.fyi Median: ") {
-			salary := strings.TrimPrefix(line, "Levels.fyi Median: ")
-			salary = stripANSI(salary) // Remove ANSI color codes
-			if salary != "" && salary != "No Data" && currentJob.LevelSalary == "" && isValidSalary(salary) {
-				currentJob.LevelSalary = salary
-			}
 		}
 	}
 
@@ -502,9 +489,6 @@ func processJobs(newJobs []Job, existingStore JobStore) ([]Job, JobStore) {
 
 			// Update salary data if the new scrape has it and existing doesn't
 			// This ensures salary data is captured even if it wasn't available initially
-			if job.LevelSalary != "" && existing.LevelSalary == "" {
-				existing.LevelSalary = job.LevelSalary
-			}
 			if existing.SalaryRange == noPay { // Saved by older versions.
 				existing.SalaryRange = ""
 			}

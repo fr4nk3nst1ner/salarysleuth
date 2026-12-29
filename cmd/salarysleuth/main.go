@@ -6,7 +6,9 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -31,7 +33,7 @@ func printExamples() {
 	fmt.Println("\n4. Search for jobs at top paying tech companies that mention \"Python\":")
 	fmt.Println("   salarysleuth -description \"Python\" -top-pay")
 
-	fmt.Println("\n5. Display the list of top paying companies according to levels.fyi:")
+	fmt.Println("\n5. Display the list of top paying companies:")
 	fmt.Println("   salarysleuth -top-paying-companies")
 
 	fmt.Println("\n6. Search for \"Software Engineer\" jobs across multiple pages with a proxy:")
@@ -60,12 +62,12 @@ func main() {
 	days := flag.Int("days", 0, "Only LinkedIn jobs posted in the last days (0 for any time)")
 	postedPay := flag.Bool("posted-pay", false, "Read LinkedIn job links from stdin and stream the pay each one posts as JSON")
 	internshipsOnly := flag.Bool("internships", false, "Only show internship positions")
-	topPayOnly := flag.Bool("top-pay", false, "Only show jobs from top paying companies according to levels.fyi")
+	topPayOnly := flag.Bool("top-pay", false, "Only show jobs from top paying companies")
 	debug := flag.Bool("debug", false, "Enable debug mode")
 	proxyURL := flag.String("proxy", "", "Proxy URL to use")
-	table := flag.Bool("table", false, "Show results in table format (only jobs with Levels.fyi data)")
-	noLevels := flag.Bool("no-levels", false, "Skip fetching salary data from Levels.fyi")
-	topPayingCompanies := flag.Bool("top-paying-companies", false, "Show the list of top paying companies from Levels.fyi")
+	table := flag.Bool("table", false, "Show results in table format (only jobs with posted pay)")
+	flag.Bool("no-levels", false, "Does nothing; kept so that older scripts still run")
+	topPayingCompanies := flag.Bool("top-paying-companies", false, "Show the list of top paying companies")
 	examples := flag.Bool("examples", false, "Show usage examples")
 
 	// Banner control flags (two aliases for the same functionality)
@@ -114,9 +116,7 @@ func main() {
 
 	// Handle -top-paying-companies flag
 	if *topPayingCompanies {
-		if err := utils.PrintTopPayingCompanies(*debug); err != nil {
-			log.Fatalf("Error fetching top paying companies: %v", err)
-		}
+		utils.PrintTopPayingCompanies()
 		return
 	}
 
@@ -126,11 +126,6 @@ func main() {
 	}
 	if *city != "" && *source != "linkedin" {
 		log.Fatal("-city requires -source linkedin; other sources do not support city searches")
-	}
-
-	// Validate table mode with no-levels
-	if *table && *noLevels {
-		log.Fatal("Cannot use -table with -no-levels as table mode requires Levels.fyi data")
 	}
 
 	// Initialize progress tracking
@@ -184,9 +179,6 @@ func main() {
 		}
 
 		if *machine {
-			if len(results) > 0 && !*noLevels {
-				utils.ProcessWithLevelsFyi(results, false)
-			}
 			stream.emit(src, models.SourceStatus(err), results, true, progress.Warnings...)
 		} else if err == nil {
 			fmt.Fprintf(os.Stderr, "Source %s: success (%d jobs)\n", src, len(results))
@@ -208,34 +200,28 @@ func main() {
 		}
 	}
 
-	// Process results with Levels.fyi data if not disabled
-	if len(allResults) > 0 && !*noLevels {
-		fmt.Printf("\nFetching salary data from Levels.fyi...\n")
-		utils.ProcessWithLevelsFyi(allResults, *debug)
-	}
-
 	// Print results
 	fmt.Printf("\nFound %d jobs with salary information\n\n", len(allResults))
 
 	if *table {
-		// Filter jobs with Levels.fyi salary data only
+		// Keep only jobs with posted pay
 		filteredJobs := []models.SalaryInfo{}
 		for _, job := range allResults {
-			if job.LevelSalary != "" && job.LevelSalary != "No Data" {
+			if job.SalaryRange != "" && job.SalaryRange != "Not Available" {
 				filteredJobs = append(filteredJobs, job)
 			}
 		}
 
 		// Sort jobs by salary
 		sort.SliceStable(filteredJobs, func(i, j int) bool {
-			salaryI := utils.ExtractNumericValue(filteredJobs[i].LevelSalary)
-			salaryJ := utils.ExtractNumericValue(filteredJobs[j].LevelSalary)
+			salaryI := lowestPay(filteredJobs[i].SalaryRange)
+			salaryJ := lowestPay(filteredJobs[j].SalaryRange)
 			return salaryI > salaryJ
 		})
 
 		// Print table header
 		fmt.Printf("\n\033[1m%-15s %-25s %-37s %-20s %s\033[0m\n",
-			"Company Name", "Levels.fyi Median", "Job Title", "Source", "Job URL")
+			"Company Name", "Posted Pay", "Job Title", "Source", "Job URL")
 		fmt.Println(strings.Repeat("-", 175))
 
 		// Print table rows
@@ -243,13 +229,13 @@ func main() {
 			// Salary column uses %-36s to compensate for ~11 invisible ANSI color escape chars
 			fmt.Printf("\033[35m%-15s\033[0m %-34s %-37s %-20s %s\n",
 				truncateString(job.Company, 14),
-				ui.ColorizeSalary(job.LevelSalary),
+				ui.ColorizeSalary(job.SalaryRange),
 				truncateString(job.Title, 36),
 				job.Source,
 				ui.FormatURL(job.URL, *hyperlink))
 		}
 		fmt.Println(strings.Repeat("-", 175))
-		fmt.Printf("\nShowing %d jobs with Levels.fyi salary data\n", len(filteredJobs))
+		fmt.Printf("\nShowing %d jobs with posted pay\n", len(filteredJobs))
 	} else {
 		// Standard output format
 		for _, job := range allResults {
@@ -257,9 +243,6 @@ func main() {
 			fmt.Printf("Title: %s\n", job.Title)
 			fmt.Printf("Location: %s\n", job.Location)
 			fmt.Printf("Salary Range: %s\n", ui.ColorizeSalary(job.SalaryRange))
-			if !*noLevels && job.LevelSalary != "" && job.LevelSalary != "No Data" {
-				fmt.Printf("Levels.fyi Average: %s\n", ui.ColorizeSalary(job.LevelSalary))
-			}
 			fmt.Printf("URL: %s\n", ui.FormatURL(job.URL, *hyperlink))
 			fmt.Printf("Source: %s\n", job.Source)
 			fmt.Println(strings.Repeat("-", 80))
@@ -268,6 +251,17 @@ func main() {
 	if degraded {
 		os.Exit(1)
 	}
+}
+
+var firstAmount = regexp.MustCompile(`[0-9][0-9,]*(?:\.[0-9]+)?`)
+
+// lowestPay is the first amount in a pay range, as a yearly figure.
+func lowestPay(pay string) float64 {
+	amount, _ := strconv.ParseFloat(strings.ReplaceAll(firstAmount.FindString(pay), ",", ""), 64)
+	if strings.Contains(pay, "/h") {
+		amount *= 2080
+	}
+	return amount
 }
 
 // truncateString truncates a string to the specified length and adds "..." if necessary
