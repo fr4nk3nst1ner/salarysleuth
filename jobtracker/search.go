@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	maxSearchWorkers     = 3
+	maxSearchWorkers     = 4
 	maxUserSearchWorkers = 2 // One current run plus one canceled run finishing cleanup.
 	maxRetainedSearches  = 100
 	searchRetention      = 30 * time.Minute
@@ -27,6 +27,7 @@ type searchRun struct {
 	started, finished          time.Time
 	running, canceled, revoked bool
 	guest, public              bool // public: a guest or a self-registered account
+	limited                    bool
 	pages                      int
 	cached                     []sourceOutcome
 	results                    []TaggedJob
@@ -58,7 +59,9 @@ func (s *searchRegistry) prune(now time.Time) {
 	for len(s.runs) >= maxRetainedSearches {
 		var oldest *searchRun
 		for _, run := range s.runs {
-			if !run.running && (oldest == nil || run.finished.Before(oldest.finished)) {
+			// Forget searches by the public before those by invited accounts.
+			if !run.running && (oldest == nil || (run.public && !oldest.public) ||
+				(run.public == oldest.public && run.finished.Before(oldest.finished))) {
 				oldest = run
 			}
 		}
@@ -120,6 +123,9 @@ func (s *searchRegistry) addSource(id string, outcome sourceOutcome, jobs []Tagg
 		return
 	}
 	run.sources[outcome.Source] = SourceHealth{Status: outcome.Status, LastAttempt: time.Now(), Warnings: outcome.Warnings}
+	if run.public && len(jobs) > maxPublicJobsPerSource {
+		jobs, run.limited = jobs[:maxPublicJobsPerSource], true
+	}
 	run.results = append(run.results, jobs...)
 }
 
@@ -215,8 +221,10 @@ func (s *searchRegistry) snapshot(owner, id string) (map[string]interface{}, boo
 		"results": results, "count": len(results), "sources": health, "source_summary": sourceSummary(JobStore{Sources: health}),
 	}
 	if run.running {
-		response["partial_count"], response["partial_results"] = len(results), results
 		response["message"] = fmt.Sprintf("Searching for: %s... Found %d jobs so far, waiting for more sources...", run.query, len(results))
+	}
+	if run.limited {
+		response["limited"] = maxPublicJobsPerSource
 	}
 	if status == "canceled" {
 		response["cancelled"] = true
@@ -256,8 +264,8 @@ func executeCustomSearch(run *searchRun) {
 		}(i, source)
 	}
 	workers.Wait()
-	if run.cached == nil {
-		recentSearches.put(run.query, run.pages, outcomes, time.Now())
+	if run.public && run.cached == nil {
+		recentSearches.put(run.query, outcomes, time.Now())
 	}
 	if run.guest { // No account to check, and no history to keep.
 		searches.finish(run.id)
@@ -321,9 +329,11 @@ func handleCustomSearch(w http.ResponseWriter, r *http.Request) {
 	if user.public() && pages > publicSearchPages {
 		pages = publicSearchPages
 	}
-	cached := recentSearches.get(request.Query, pages, time.Now())
+	// Invited accounts always get a fresh search, and theirs aren't shared.
+	var cached []sourceOutcome
 	undo := func() {}
 	if user.public() {
+		cached = recentSearches.get(request.Query, time.Now())
 		rules := newSearchRules(user, clientAddress(r))
 		if cached != nil {
 			rules = repeatSearchRules(clientAddress(r))
@@ -389,6 +399,13 @@ func handleSearchStatus(w http.ResponseWriter, r *http.Request) {
 	owner := searchOwner(w, r)
 	if owner == "" {
 		return
+	}
+	if user := requestUser(r); user.public() {
+		if _, wait, _ := publicUsage.take(time.Now(), addressRules("poll", clientAddress(r), 240, time.Minute)); wait > 0 {
+			w.Header().Set("Retry-After", "60")
+			jsonError(w, "Too many requests. Try again in a minute.", http.StatusTooManyRequests)
+			return
+		}
 	}
 	if !lockRequestAccount(w, r) {
 		return

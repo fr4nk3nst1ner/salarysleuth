@@ -77,13 +77,14 @@ Each new search scrapes other sites from this server, so these limits apply:
 | | New searches | Notes |
 | --- | --- | --- |
 | Visitor | 5 an hour, 15 a day per address | 100 a day for all visitors |
-| Self-registered account | 10 an hour, 30 a day | No alerts or schedules |
+| Self-registered account | 10 an hour, 30 a day | 40 a day per address; no alerts or schedules |
 | All public searches | 30 an hour, 150 a day | Visitors and self-registered accounts |
 | Invited account or admin | No count | As before |
 
-Public searches read up to 5 pages per site, and use at most two of the three
-search places. A search completed in the last 6 hours is answered from memory
-and doesn't count, up to 60 an hour per address. New accounts are limited to 3 a
+Public searches read up to 5 pages per site, and use at most two of the four
+search places, and show up to 300 jobs per site. A public search completed in the
+last 6 hours is answered from memory and doesn't count, up to 60 an hour per
+address. Invited accounts always get a fresh search, which isn't shared. New accounts are limited to 3 a
 day per address, 50 a day in total and 1,000 altogether. IPv6 /48 networks get
 three times the per-address limit. Counts are kept in memory and clear on
 restart. Behind a proxy, `WEB_BEHIND_PROXY=true` is needed to tell visitors apart.
