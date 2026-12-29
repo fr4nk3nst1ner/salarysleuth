@@ -28,7 +28,7 @@ trap finish EXIT
 fail() { echo "FAILED: $*" >&2; exit 1; }
 api() { curl -fsS -b "$work/cookies" -c "$work/cookies" -H 'Content-Type: application/json' "$@"; }
 sign_in() { api -d "{\"username\":\"smoke\",\"password\":\"$password\"}" "$url/api/auth/login" >/dev/null; }
-saved() { api "$url/api/saved/ids"; }
+saved() { api "$url/api/saved"; }
 
 printf 'WEB_USERNAME=smoke\nWEB_PASSWORD=%s\n' "$password" > .env
 chmod 600 .env
