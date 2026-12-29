@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/fr4nk3nst1ner/salarysleuth/jobtracker/internal/trace"
 )
 
 const (
@@ -284,6 +286,10 @@ func executeCustomSearch(run *searchRun) {
 			searches.addSource(run.id, outcome, TagJobs(outcome.Jobs, cfg))
 		}
 	}
+	searchCtx, span := trace.Start(run.ctx, trace.Internal, "job search")
+	span.Set("search.cached", run.cached != nil)
+	span.Set("search.international", run.international)
+	defer span.End("")
 	for i, source := range scanSources {
 		if run.cached != nil {
 			break
@@ -291,7 +297,7 @@ func executeCustomSearch(run *searchRun) {
 		workers.Add(1)
 		go func(i int, source string) {
 			defer workers.Done()
-			ctx, cancel := context.WithTimeout(withScope(run.ctx, scanScope{international: run.international}), 3*time.Minute)
+			ctx, cancel := context.WithTimeout(withScope(searchCtx, scanScope{international: run.international}), 3*time.Minute)
 			defer cancel()
 			outcome := customSearchSource(ctx, run.query, run.pages, source)
 			if run.public && len(outcome.Jobs) > maxPublicJobsPerSource+1 {
@@ -301,7 +307,7 @@ func executeCustomSearch(run *searchRun) {
 			if source == "linkedin" {
 				searches.setReadingPay(run.id, true)
 				read := make(map[string]string)
-				findPostedPay(run.ctx, outcome.Jobs, searchPayBudget, func() bool { return payReadAllowed(run.public) }, func(link, pay string) {
+				findPostedPay(searchCtx, outcome.Jobs, searchPayBudget, func() bool { return payReadAllowed(run.public) }, func(link, pay string) {
 					read[link] = pay
 					searches.setPay(run.id, link, pay)
 				})
@@ -312,6 +318,7 @@ func executeCustomSearch(run *searchRun) {
 		}(i, source)
 	}
 	workers.Wait()
+	span.End("")
 	if run.public && run.cached == nil && run.ctx.Err() == nil {
 		recentSearches.put(cacheName(run.query, run.international), outcomes, time.Now())
 	}

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/fr4nk3nst1ner/salarysleuth/jobtracker/internal/trace"
 )
 
 const (
@@ -115,8 +117,20 @@ func findPostedPay(ctx context.Context, jobs []Job, budget time.Duration, allow 
 	}
 }
 
-func readPostedPay(ctx context.Context, links []string, found func(link, pay string)) error {
+func readPostedPay(ctx context.Context, links []string, found func(link, pay string)) (err error) {
+	ctx, span := trace.Start(ctx, trace.Internal, "read posted pay")
+	pages, paid := 0, 0
+	defer func() {
+		span.Set("pay.pages_wanted", len(links))
+		span.Set("pay.pages_read", pages)
+		span.Set("pay.found", paid)
+		if err != nil {
+			span.End("stopped early")
+		}
+		span.End("")
+	}()
 	command := exec.CommandContext(ctx, findSalarySleuthExecutable(), "-nobanner", "-posted-pay")
+	command.Env = traceEnvironment(ctx)
 	command.Stdin = strings.NewReader(strings.Join(links, "\n") + "\n")
 	command.Stderr = proxyWarnings{}
 	output, err := command.StdoutPipe()
@@ -130,6 +144,10 @@ func readPostedPay(ctx context.Context, links []string, found func(link, pay str
 	for lines.Scan() {
 		var read struct{ URL, Pay string }
 		if json.Unmarshal(lines.Bytes(), &read) == nil && read.URL != "" {
+			pages++
+			if read.Pay != "" {
+				paid++
+			}
 			found(read.URL, read.Pay)
 		}
 	}
@@ -167,7 +185,9 @@ func addPostedPay(ctx context.Context, store JobStore, newJobs []Job) ([]Job, Jo
 		return newJobs, store
 	}
 	setPostedPay(newJobs, read)
+	stored := storageSpan(ctx, "save posted pay")
 	latest, err := savePostedPay(read)
+	stored()
 	if err != nil {
 		log.Printf("Posted pay was not saved: %v", err)
 		return newJobs, store

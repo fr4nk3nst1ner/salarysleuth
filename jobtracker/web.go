@@ -131,7 +131,7 @@ func startWebServer() {
 		log.Printf("Web server listening at %s (explicit WEB_OPEN_MODE; all features available without login)", addr)
 	}
 
-	log.Fatal(newServer(addr, http.DefaultServeMux).ListenAndServe())
+	log.Fatal(newServer(addr, traceRequests(http.DefaultServeMux)).ListenAndServe())
 }
 
 func handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -189,7 +189,9 @@ func sanitizeConfigForPublic(cfg *AppConfig) map[string]interface{} {
 }
 
 func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
+	stored := storageSpan(r.Context(), "read saved scan")
 	store, err := readJobStore()
+	stored()
 	if err != nil {
 		http.Error(w, "Saved jobs unavailable; restore jobs.json before refreshing", http.StatusServiceUnavailable)
 		return
@@ -224,7 +226,9 @@ func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
 
 // handleAdminSources reports how the last scan of each job site went.
 func handleAdminSources(w http.ResponseWriter, r *http.Request) {
+	stored := storageSpan(r.Context(), "read saved scan")
 	store, err := readJobStore()
+	stored()
 	if err != nil {
 		jsonError(w, "Saved jobs unavailable; restore jobs.json before refreshing", http.StatusServiceUnavailable)
 		return
@@ -352,7 +356,9 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
+		stored := storageSpan(r.Context(), "read history")
 		entries, err := readHistory(username)
+		stored()
 		if err != nil {
 			storeError(w, "search history", err)
 			return
@@ -440,7 +446,9 @@ func handleHistoryResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	stored := storageSpan(r.Context(), "read history")
 	entries, err := readHistory(username)
+	stored()
 	if err != nil {
 		storeError(w, "search history", err)
 		return
@@ -461,7 +469,9 @@ func handleHistoryResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	stored = storageSpan(r.Context(), "read search results")
 	data, err := loadSearchResults(found.ResultsFile)
+	stored()
 	if os.IsNotExist(err) {
 		jsonError(w, "Stored results not found; they may have expired", http.StatusNotFound)
 		return
@@ -489,7 +499,9 @@ func handleAdminHistory(w http.ResponseWriter, r *http.Request) {
 	// Allow admin to query a specific user's history via ?user=username
 	targetUser := r.URL.Query().Get("user")
 	if targetUser != "" {
+		stored := storageSpan(r.Context(), "read history")
 		entries, err := readHistory(targetUser)
+		stored()
 		if err != nil {
 			storeError(w, "search history", err)
 			return
@@ -503,7 +515,9 @@ func handleAdminHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	stored := storageSpan(r.Context(), "read history")
 	allHistory, err := readAllHistory()
+	stored()
 	if err != nil {
 		storeError(w, "search history", err)
 		return
@@ -517,7 +531,9 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
+		stored := storageSpan(r.Context(), "read saved jobs")
 		jobs, err := readSavedJobs(username)
+		stored()
 		if err != nil {
 			storeError(w, "saved jobs", err)
 			return
@@ -608,7 +624,9 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 
 func handleSavedJobIDs(w http.ResponseWriter, r *http.Request) {
 	username := r.Header.Get("X-Auth-User")
+	stored := storageSpan(r.Context(), "read saved jobs")
 	jobs, err := readSavedJobs(username)
+	stored()
 	if err != nil {
 		storeError(w, "saved jobs", err)
 		return

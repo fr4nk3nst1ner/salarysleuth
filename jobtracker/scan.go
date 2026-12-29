@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/fr4nk3nst1ner/salarysleuth/jobtracker/internal/trace"
 )
 
 var scanSources = []string{"linkedin", "greenhouse", "lever"}
@@ -78,8 +80,17 @@ func scopeOf(ctx context.Context) scanScope {
 	return scope
 }
 
-func scanSource(ctx context.Context, query string, pages int, source string) sourceOutcome {
-	result := sourceOutcome{Source: source, Status: "failed", Final: true}
+func scanSource(ctx context.Context, query string, pages int, source string) (result sourceOutcome) {
+	result = sourceOutcome{Source: source, Status: "failed", Final: true}
+	ctx, span := trace.Start(ctx, trace.Internal, "scan "+source)
+	defer func() {
+		span.Set("scan.status", result.Status)
+		span.Set("scan.jobs", len(result.Jobs))
+		if result.Status == "failed" {
+			span.End("scan failed")
+		}
+		span.End("")
+	}()
 	executable := findSalarySleuthExecutable()
 	if executable == "" {
 		return result
@@ -96,6 +107,7 @@ func scanSource(ctx context.Context, query string, pages int, source string) sou
 		args = append(args, "-days", fmt.Sprint(scope.days))
 	}
 	command := exec.CommandContext(ctx, executable, args...)
+	command.Env = traceEnvironment(ctx)
 	command.Stderr = proxyWarnings{}
 	output, err := command.StdoutPipe()
 	if err != nil || command.Start() != nil {
@@ -338,9 +350,13 @@ func mergeSourceWarnings(previous, current []sourceWarning) []sourceWarning {
 }
 
 func refreshJobs(ctx context.Context) ([]Job, JobStore, error) {
+	ctx, span := trace.Start(ctx, trace.Internal, "refresh jobs")
+	defer span.End("")
 	// The list holds international jobs too; the page hides them until asked.
 	newJobs, store, err := refreshWith(withScope(ctx, scanScope{international: true, refresh: true, days: refreshDays, boardsAlso: "security"}), scanAll, 1, 0)
 	newJobs, store = addPostedPay(ctx, store, newJobs)
+	span.Set("jobs.new", len(newJobs))
+	span.Set("jobs.saved", len(store.Jobs))
 	return newJobs, store, err
 }
 
@@ -391,6 +407,7 @@ func refreshWith(ctx context.Context, scan func(context.Context, string, int) []
 	}
 	var newJobs []Job
 	var before, after JobStore
+	stored := storageSpan(ctx, "save scan")
 	err := withJobsLocked(func() (err error) {
 		if before, err = readJobStore(); err != nil {
 			return err
@@ -398,6 +415,7 @@ func refreshWith(ctx context.Context, scan func(context.Context, string, int) []
 		newJobs, after = mergeSourceResults(before, outcomes)
 		return saveJobStore(after)
 	})
+	stored()
 	if err != nil {
 		return nil, before, err
 	}

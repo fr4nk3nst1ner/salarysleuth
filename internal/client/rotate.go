@@ -95,7 +95,7 @@ func (r *rotator) RoundTrip(req *http.Request) (*http.Response, error) {
 	for {
 		tries--
 		used := &usedAddress{}
-		resp, err := r.proxied.RoundTrip(req.WithContext(context.WithValue(req.Context(), usedAddressKey{}, used)))
+		resp, err := tracedRequest(req.WithContext(context.WithValue(req.Context(), usedAddressKey{}, used)), r.proxied, func() string { return used.addr })
 		if errors.Is(err, errNoProxy) {
 			return r.goDirect(req)
 		}
@@ -128,7 +128,7 @@ func (r *rotator) goDirect(req *http.Request) (*http.Response, error) {
 	case <-req.Context().Done():
 		return nil, req.Context().Err()
 	}
-	return r.direct.RoundTrip(req)
+	return Traced(r.direct).RoundTrip(req)
 }
 
 // dial connects through the next working address. It looks up the site itself,
