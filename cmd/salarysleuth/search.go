@@ -12,6 +12,7 @@ type searchOptions struct {
 	description, city, title, proxy    string
 	remote, internships, topPay, debug bool
 	pages, days                        int
+	maxJobs                            int // 0 for defaultMaxJobs.
 	international                      bool
 }
 
@@ -24,25 +25,33 @@ var (
 	scrapeIndeed     = scraper.ScrapeIndeed
 )
 
-// maxSourceJobs bounds a search that matches nearly everything.
-const maxSourceJobs = 3000
+// defaultMaxJobs bounds a search that matches nearly everything.
+const defaultMaxJobs = 3000
 
-func filterSearchResults(jobs []models.SalaryInfo, options searchOptions) []models.SalaryInfo {
-	filtered := make([]models.SalaryInfo, 0, len(jobs))
+// filterSearchResults also says how many fitting jobs were over the limit.
+func filterSearchResults(jobs []models.SalaryInfo, options searchOptions) (filtered []models.SalaryInfo, over int) {
+	limit := options.maxJobs
+	if limit <= 0 {
+		limit = defaultMaxJobs
+	}
+	filtered = make([]models.SalaryInfo, 0, len(jobs))
 	for _, job := range jobs {
-		if len(filtered) == maxSourceJobs {
-			break
-		}
 		job.International = utils.IsInternational(job.Location)
 		if job.International && !options.international && options.city == "" {
 			continue
 		}
-		if utils.IsValidJob(job.Title, job.Location, options.title, options.remote, options.internships, options.topPay, job.Company) {
-			filtered = append(filtered, job)
+		if !utils.IsValidJob(job.Title, job.Location, options.title, options.remote, options.internships, options.topPay, job.Company) {
+			continue
 		}
+		if len(filtered) == limit {
+			over++
+			continue
+		}
+		filtered = append(filtered, job)
 	}
-	return filtered
+	return filtered, over
 }
+
 func searchSource(source string, options searchOptions, progress *models.ScrapeProgress) ([]models.SalaryInfo, error) {
 	source = strings.ToLower(source)
 	if options.city != "" && source != "linkedin" {
@@ -50,7 +59,10 @@ func searchSource(source string, options searchOptions, progress *models.ScrapeP
 	}
 	original := progress.OnResults
 	if original != nil {
-		progress.OnResults = func(jobs []models.SalaryInfo) { original(filterSearchResults(jobs, options)) }
+		progress.OnResults = func(jobs []models.SalaryInfo) {
+			filtered, _ := filterSearchResults(jobs, options)
+			original(filtered)
+		}
 		defer func() { progress.OnResults = original }()
 	}
 	var results []models.SalaryInfo
@@ -71,5 +83,10 @@ func searchSource(source string, options searchOptions, progress *models.ScrapeP
 	default:
 		return nil, fmt.Errorf("unsupported source")
 	}
-	return filterSearchResults(results, options), err
+	filtered, over := filterSearchResults(results, options)
+	if over > 0 && err == nil {
+		// Left-out jobs must not look closed.
+		err = fmt.Errorf("%d jobs over the limit of one search: %w", over, &models.CoverageError{Completed: len(filtered), Failed: over})
+	}
+	return filtered, err
 }

@@ -144,7 +144,7 @@ func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Tag all jobs
-	taggedJobs := dropRepeats(TagJobs(store.Jobs, cfg))
+	taggedJobs := rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), true)
 
 	// Sanitize config to only include display information
 	sanitizedConfig := sanitizeConfigForPublic(cfg)

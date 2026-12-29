@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -27,8 +28,75 @@ func TestReadyListTitles(t *testing.T) {
 		"Backend Engineer": true, "Software Architect": true,
 		"Product Manager, Deploy Data": false, "Software Account Executive": false, "Senior Interior Designer": false, "Security Engineer": false,
 	} {
-		if list.Title.MatchString(title) != want {
+		if list.fits(title) != want {
 			t.Errorf("%q: want %t", title, want)
+		}
+	}
+}
+
+// boardsFind follows TitleMatches in the scraper, which is another module.
+func boardsFind(title, search string) bool {
+	title = strings.ToLower(title)
+	for _, term := range strings.Split(strings.ToLower(search), "|") {
+		phrase := strings.Trim(term, `"`)
+		if strings.Contains(title, phrase) {
+			return true
+		}
+		words, found := 0, 0
+		for _, word := range strings.Fields(phrase) {
+			if len(word) < 4 || phrase != term {
+				continue
+			}
+			words++
+			if stem := regexp.MustCompile(`(?:ing|ers|er|s)$`).ReplaceAllString(word, ""); len(stem) >= 4 {
+				word = stem
+			}
+			if strings.Contains(title, word) {
+				found++
+			}
+		}
+		if words > 0 && found == words {
+			return true
+		}
+	}
+	return false
+}
+
+func TestMoreReadyListTitles(t *testing.T) {
+	for id, titles := range map[string]map[string]bool{
+		"software": {
+			"Backend Engineer": true, "Back-End Developer": true, "Senior Frontend Developer": true, "Mobile Engineer, iOS": true, "Software Architect": true, "Web Architect": true, "Full Stack Programmer": true, "Senior Full-Stack Engineer": true,
+			"Business Development Representative": false,
+		},
+		"devops": {
+			"Senior DevOps Engineer I": true, "DevOps": true, "Site Reliability Engineer, Infrastructure Security": true, "Senior SRE - Lead": true, "Software Engineer, Cloud Infrastructure": true,
+			"Staff Platform Engineer": true, "Engineering Manager, Infrastructure (Device Trust)": true, "Software Engineer, Site Reliability (SRE)": true,
+			"Electrical Engineer, Launch Infrastructure": false, "Shipyard Production Engineer": false, "Site Reliability Operations Analyst - Legal": false, "Client Platform Engineer": false,
+			"Software Engineer, Billing Platform": false, "Infrastructure Security Engineer": false, "Technical Recruiter, Production Engineering": false, "Technical Recruiter, SRE": false, "Dev Ops Lead": true, "Dev-Ops Manager": true, "Senior Cloud Infra Engineer": true,
+		},
+		"data": {
+			"Data Scientist II, Fraud & Risk": true, "Senior Analytics Engineer": true, "Head of Data Science": true, "Senior Product Analyst": true, "BI Developer": true, "Software Engineer, Data Engineering (X)": true,
+			"Product Engineer, AI": false, "Data Center Technician": false, "Sr. Product Manager, Data Engineering": false, "Mobility Analyst": false, "Rabbi Engineer": false, "Quantitative Scientist": true, "Senior BI Engineer": true,
+		},
+		"product": {
+			"Principal Product Manager, Security": true, "Director, Product Management - Design Systems": true, "Director of Product, Growth": true, "Product Lead, Funnel": true, "VP, Product": true,
+			"Head of Product Partnerships": false, "Recruiter, Product Management": false, "Vice President, Product": true, "Chief Product Officer": true, "Director, Product Design": false, "Senior Product Designer": false, "Product Marketing Manager": false, "Production Manager": false, "Director, Product PR": false,
+		},
+	} {
+		for _, list := range readyLists {
+			for title, want := range titles {
+				if list.ID == id && list.fits(title) != want {
+					t.Errorf("%s %q: want %t", id, title, want)
+				}
+				if list.ID == id && want && !boardsFind(title, list.Boards) {
+					t.Errorf("%s: its own board search misses %q", id, title)
+				}
+			}
+		}
+	}
+	for _, list := range readyLists {
+		if list.Boards == "" || list.Query == "" || list.Pages == 0 || list.Days == 0 || !regexp.MustCompile(`^[a-z]+$`).MatchString(list.ID) {
+			t.Errorf("%s: incomplete", list.ID)
 		}
 	}
 }
@@ -43,18 +111,28 @@ func TestReadyListIsKeptAndServed(t *testing.T) {
 	if code, _ := openList(t, "software"); code != 404 {
 		t.Fatalf("a list that was never made: %d", code)
 	}
-	status := "success"
+	status, boardScans := "success", 0
 	page := "https://www.linkedin.com/jobs/view/1234567890"
 	scan := func(ctx context.Context, query string, pages int) []sourceOutcome {
-		if scope := scopeOf(ctx); scope.international || !scope.refresh || query != "Software Engineer" || pages != 10 {
+		scope := scopeOf(ctx)
+		if scope.international || !scope.refresh {
 			t.Errorf("scan: %+v %q %d", scope, query, pages)
+		}
+		if scope.sources[0] == "linkedin" {
+			if query == "Software Engineer" && (pages != 10 || scope.days != 7) {
+				t.Errorf("scan: %+v %q %d", scope, query, pages)
+			}
+			return []sourceOutcome{{Source: "linkedin", Status: "success", Final: true, Jobs: []Job{{ID: "c", Title: "Backend Engineer", Company: "Other", Source: "linkedin", URL: page}}}}
+		}
+		boardScans++
+		if !strings.Contains(query, "|Programmer|DevOps|") || !strings.HasSuffix(query, "Chief Product Officer") {
+			t.Errorf("boards were asked for %q", query)
 		}
 		boards := []Job{{ID: "a", Title: "Software Engineer", Company: "Acme", Source: "lever", SalaryRange: "$100,000 - $150,000"}, {ID: "b", Title: "Product Manager", Company: "Acme", Source: "lever"}}
 		if status != "success" {
 			boards = nil
 		}
-		return []sourceOutcome{{Source: "lever", Status: status, Final: true, Jobs: boards},
-			{Source: "linkedin", Status: "success", Final: true, Jobs: []Job{{ID: "c", Title: "Backend Engineer", Company: "Other", Source: "linkedin", URL: page}}}}
+		return []sourceOutcome{{Source: "lever", Status: status, Final: true, Jobs: boards}}
 	}
 	if err := refreshReadyLists(context.Background(), scan); err != nil {
 		t.Fatal(err)
@@ -62,6 +140,9 @@ func TestReadyListIsKeptAndServed(t *testing.T) {
 	code, jobs := openList(t, "software")
 	if code != 200 || len(jobs) != 2 {
 		t.Fatalf("%d %+v", code, jobs)
+	}
+	if _, products := openList(t, "product"); boardScans != 1 || len(products) != 1 || products[0].Job.ID != "b" {
+		t.Errorf("one read of the boards fills every list: %d reads, %+v", boardScans, products)
 	}
 	first := jobs[0].Job.FirstSeen
 	status = "failed"
@@ -92,7 +173,7 @@ func TestReadyListIsKeptAndServed(t *testing.T) {
 	if problems := readyListProblems(time.Now()); len(problems) != 0 {
 		t.Error(problems)
 	}
-	if problems := readyListProblems(time.Now().Add(48 * time.Hour)); len(problems) != 1 || !strings.Contains(problems[0], "last updated") {
+	if problems := readyListProblems(time.Now().Add(48 * time.Hour)); len(problems) != len(readyLists) || !strings.Contains(problems[0], "last updated") {
 		t.Error(problems)
 	}
 	if err := os.WriteFile(readyLists[0].file(), []byte("{"), 0600); err != nil {
