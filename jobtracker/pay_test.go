@@ -281,3 +281,14 @@ func TestPayIsReadSteadilyInUsefulOrder(t *testing.T) {
 		t.Fatalf("asked %d, left %d", len(asked), len(payOrder(store.Jobs)))
 	}
 }
+
+func TestOldNotAvailableJobsStillNeedPay(t *testing.T) {
+	jobs := []Job{{Source: "linkedin", URL: "old", SalaryRange: noPay}}
+	if !needsPay(jobs[0]) {
+		t.Fatal("an older job is never read")
+	}
+	setPostedPay(jobs, map[string]string{"old": ""})
+	if needsPay(jobs[0]) || jobs[0].SalaryRange != "" {
+		t.Fatalf("%+v", jobs[0])
+	}
+}

@@ -55,7 +55,8 @@ func (m *payMemory) put(link, pay string) {
 }
 
 func needsPay(job Job) bool {
-	return job.Source == "linkedin" && job.SalaryRange == "" && !job.PayChecked && job.URL != ""
+	unknown := job.SalaryRange == "" || job.SalaryRange == noPay // Older versions saved noPay.
+	return job.Source == "linkedin" && unknown && !job.PayChecked && job.URL != ""
 }
 
 // findPostedPay reports the pay posted for each link ("" if none), as it is

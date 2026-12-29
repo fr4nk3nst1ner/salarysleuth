@@ -41,6 +41,8 @@ const outputs=[context.renderJobCard({job,tags})];
 assert.match(outputs[0],/badge-excluded/,'the default list marks excluded jobs');
 context.viewingSearchResults=true;outputs.push(context.renderJobCard({job,tags}));context.viewingSearchResults=false;
 assert(!/excluded/.test(outputs[1]),'a search for another job is not judged by the security rules');
+const unlisted=context.renderJobCard({job:{...job,company:'Toast',salary_range:'$146,000 - $234,000',level_salary:''},tags});
+if(!unlisted.includes('$146,000 - $234,000')||!unlisted.includes('https://www.levels.fyi/companies/toast/salaries/')||!unlisted.includes('Check Levels.fyi')||unlisted.includes('est. by')) throw new Error('a job without a Levels.fyi figure needs a link: '+unlisted);
 const paid=context.renderJobCard({job:{...job,salary_range:'$320,000 - $405,000',level_salary:'$723,456'},tags});
 assert(paid.indexOf('$320,000')<paid.indexOf('$723,456'),'posted pay comes before the company estimate');
 assert(!/Not Available/.test(context.renderJobCard({job:{...job,salary_range:'Not Available'},tags})),'no pay is not shown as pay');
