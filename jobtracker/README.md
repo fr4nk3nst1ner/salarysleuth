@@ -62,6 +62,9 @@ and put the app behind HTTPS. The supplied Compose file publishes only host
 loopback. Health checks report liveness, not authentication or fresh jobs.
 
 Visitors who aren't signed in can read, filter and text-search the listed jobs.
+The same role in several places is one card that lists each place. Filters are
+kept after the `#` in the address, so a copied link opens the same list. Which
+jobs are new since the last visit is remembered in the browser only.
 Saving jobs, history, alerts and new searches need an account; refresh and Admin
 need an admin.
 

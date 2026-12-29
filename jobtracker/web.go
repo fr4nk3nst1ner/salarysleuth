@@ -481,6 +481,17 @@ func handleHistoryResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Results saved by older versions lack the pay and states the filters use.
+	var results []TaggedJob
+	if json.Unmarshal(data, &results) == nil {
+		for i := range results {
+			results[i].readFacts()
+		}
+		if updated, err := json.Marshal(results); err == nil {
+			data = updated
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Write([]byte(`{"entry":`))
 	entryJSON, _ := json.Marshal(found)
@@ -909,6 +920,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 	// Convert jobs to JSON for JavaScript
 	jobsJSON, _ := json.Marshal(jobs)
 	configJSON, _ := json.Marshal(sanitizeConfigForPublic(cfg))
+	statesJSON, _ := json.Marshal(stateCodes)
 
 	lastUpdatedStr := "Never"
 	if !lastUpdated.IsZero() {
@@ -1037,6 +1049,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		.job-header { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }
 		.company-name { font-size: 0.82rem; font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
+		.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-primary); cursor: pointer; text-decoration: underline; }
 		.job-age { font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
 		.job-age.new { color: var(--accent-primary); font-weight: 600; }
 		.job-title { font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); line-height: 1.35; overflow-wrap: anywhere; }
@@ -1044,6 +1057,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.job-meta { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin-top: 0.4rem; }
 		.job-meta span { display: flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; color: var(--text-muted); }
 		.job-meta svg { flex-shrink: 0; }
+		.job-places { font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.4rem; }
+		.job-places summary { cursor: pointer; }
+		.job-places ul { list-style: none; max-height: 14rem; overflow-y: auto; margin-top: 0.3rem; }
+		.job-places li { padding: 0.2rem 0; }
+		.job-places a { color: var(--accent-primary); }
 		.job-source { text-transform: capitalize; }
 
 		.salary-info { display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.9rem; }
@@ -1725,6 +1743,22 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					</select>
 				</div>
 				<div>
+					<select id="filter-min-pay" class="field" aria-label="Minimum pay" title="Jobs whose posted yearly pay reaches this amount" onchange="userApplyFilters()">
+						<option value="">Any pay</option>
+						<option value="100000">$100k or more</option>
+						<option value="125000">$125k or more</option>
+						<option value="150000">$150k or more</option>
+						<option value="180000">$180k or more</option>
+						<option value="200000">$200k or more</option>
+						<option value="250000">$250k or more</option>
+						<option value="300000">$300k or more</option>
+					</select>
+				</div>
+				<div>
+					<input type="text" id="filter-place" class="field" list="places" maxlength="100" autocomplete="off" aria-label="City or state" placeholder="City or state" oninput="userApplyFilters()">
+					<datalist id="places"></datalist>
+				</div>
+				<div>
 					<select id="filter-sort" class="field" aria-label="Sort by" onchange="userApplyFilters()">
 						<option value="newest">Newest first</option>
 						<option value="salary_high">Highest salary</option>
@@ -1735,6 +1769,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				</div>
 				<div class="filters-row">
 					<label class="chip"><input type="checkbox" id="filter-remote" onchange="userApplyFilters()">Remote</label>
+					<label class="chip" id="filter-new-group" style="display:none"><input type="checkbox" id="filter-new" onchange="userApplyFilters()">New since your last visit</label>
 					<label class="chip"><input type="checkbox" id="filter-salary-only" onchange="userApplyFilters()">Has salary</label>
 					<label class="chip" id="filter-show-excluded-group"><input type="checkbox" id="filter-show-excluded" onchange="userApplyFilters()">Show excluded</label>
 					<label class="chip" id="filter-exact-match-group" style="display:none"><input type="checkbox" id="filter-exact-match" onchange="userApplyFilters()">Exact title match</label>
@@ -1747,10 +1782,11 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		<div class="results-bar">
 			<div>
 				<h2 id="results-title">Security jobs</h2>
-				<p class="results-meta"><strong id="stat-showing">0</strong> of <span id="stat-total">0</span> jobs<span id="results-updated"> &middot; Updated <span id="stat-updated">{{LAST_UPDATED}}</span></span></p>
+				<p class="results-meta"><strong id="stat-showing">0</strong> of <span id="stat-total">0</span> jobs<span id="results-updated"> &middot; Updated <span id="stat-updated">{{LAST_UPDATED}}</span></span><span id="results-new"></span></p>
 			</div>
 			<div class="results-actions">
 				<button id="close-search-results" class="btn-reset hidden" onclick="closeSearchResults()">Back to security jobs</button>
+				<button id="copy-link-btn" class="btn-reset" title="Copy a link to this list with its filters" onclick="copyLink()">Copy link</button>
 				<button id="clear-results-btn" class="btn-reset hidden" onclick="clearResultsForUser()">Clear list</button>
 				<button id="restore-results-btn" class="btn-reset hidden" onclick="restoreResults()">Restore list</button>
 				<button id="refresh-btn" class="refresh-btn quiet hidden" onclick="refreshJobs()">
@@ -1975,8 +2011,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				sourceSelect.appendChild(opt);
 			});
 
-			document.getElementById('stat-total').textContent = allJobs.length;
-			
+			listPlaces();
+
 			// Best paid first. Jobs that post no pay follow instead of being hidden.
 			document.getElementById('filter-sort').value = 'salary_high';
 		}
@@ -1996,11 +2032,15 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		var excludeWords = excludeWordsRaw ? excludeWordsRaw.split(',').map(function(w) { return w.trim().toLowerCase(); }).filter(function(w) { return w.length > 0; }) : [];
 		var exactMatch = document.getElementById('filter-exact-match').checked;
 
+		var minPay = Number(document.getElementById('filter-min-pay').value) || 0;
+		var place = document.getElementById('filter-place').value;
+		var newOnly = document.getElementById('filter-new').checked && !viewingSearchResults;
+
 		var baseJobs = viewingSearchResults ? currentSearchResults : allJobs;
 
 		var international = document.getElementById('include-international').checked;
 		baseJobs = baseJobs.filter(function(j) { return international || !j.job.international; });
-		document.getElementById('stat-total').textContent = baseJobs.length;
+		document.getElementById('stat-total').textContent = groupJobs(baseJobs).length;
 		var filtered = baseJobs.filter(function(j) {
 			if (!viewingSearchResults) {
 				if (!showExcluded && j.tags.is_excluded) return false;
@@ -2015,6 +2055,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			if (source && j.job.source !== source) return false;
 			if (remoteOnly && !j.tags.is_remote) return false;
 			if (salaryOnly && !hasSalary(j)) return false;
+			if (minPay && !((j.tags.pay_high || 0) >= minPay)) return false;
+			if (place && !inPlace(j, place)) return false;
 			if (excludeWords.length > 0) {
 				var titleLower = (j.job.title || '').toLowerCase();
 				for (var i = 0; i < excludeWords.length; i++) {
@@ -2034,9 +2076,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		filtered.sort(function(a, b) {
 			switch(sortBy) {
 				case 'salary_high':
-					return extractSalary(b) - extractSalary(a);
+					return (b.tags.pay_high || 0) - (a.tags.pay_high || 0) || (b.tags.pay_low || 0) - (a.tags.pay_low || 0);
 				case 'salary_low':
-					return extractSalary(a) - extractSalary(b);
+					return (a.tags.pay_low || Infinity) - (b.tags.pay_low || Infinity) || 0;
 				case 'company':
 					return a.job.company.localeCompare(b.job.company);
 				default:
@@ -2044,14 +2086,23 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			}
 		});
 
+		var groups = groupJobs(filtered);
+		if (newOnly) groups = groups.filter(isNewGroup);
+		if (sortBy === 'newest') {
+			// A role is as old as its oldest listing, so a new city doesn't make it new.
+			groups.sort(function(a, b) { return b.firstSeen - a.firstSeen; });
+		}
+
 		updateFilterCount();
-		renderJobs(filtered);
-		document.getElementById('stat-showing').textContent = filtered.length;
+		showNewCount();
+		rememberFilters();
+		renderJobs(groups);
+		document.getElementById('stat-showing').textContent = groups.length;
 	}
 
 	function updateFilterCount() {
-		var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
-			+ ['filter-remote', 'filter-salary-only', 'filter-show-excluded', 'filter-exact-match'].filter(function(id) { return document.getElementById(id).checked; }).length;
+		var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-min-pay', 'filter-place', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
+			+ ['filter-remote', 'filter-new', 'filter-salary-only', 'filter-show-excluded', 'filter-exact-match'].filter(function(id) { return document.getElementById(id).checked; }).length;
 		document.getElementById('filters-toggle').textContent = on ? 'Filters (' + on + ')' : 'Filters';
 	}
 
@@ -2072,14 +2123,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 	}
 
-	function extractSalary(job) {
-		var salary = postedPay(job.job);
-		var match = salary.match(/[$£€]\s?([0-9][0-9,]*(?:\.[0-9]+)?)\s?(k\b)?/i);
-		if (!match) return 0;
-		var amount = parseFloat(match[1].replace(/,/g, '')) * (match[2] ? 1000 : 1);
-		return /\/\s?h(ou)?r/i.test(salary) ? amount * 2080 : amount; // A year of full-time hours.
-	}
-
 	function hasSalary(job) {
 		return !!postedPay(job.job);
 	}
@@ -2097,28 +2140,192 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 	}
 
-		function renderJobs(jobs) {
+		// One card per role: the same company and title in other places joins it.
+		function groupJobs(jobs) {
+			var groups = [], byRole = {};
+			jobs.forEach(function(j) {
+				var words = function(text) { return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim(); };
+				var key = words(j.job.company) + '|' + words(j.job.title);
+				if (key === '|') key = 'id|' + j.job.id;
+				var group = Object.prototype.hasOwnProperty.call(byRole, key) ? byRole[key] : null;
+				if (!group) {
+					group = byRole[key] = { jobs: [], firstSeen: Infinity };
+					groups.push(group);
+				}
+				group.jobs.push(j);
+				group.firstSeen = Math.min(group.firstSeen, new Date(j.job.first_seen).getTime() || 0);
+			});
+			return groups;
+		}
+
+		// The listing a card shows: one with pay, and the company's own page over LinkedIn.
+		function mainListing(jobs) {
+			var score = function(j) { return (postedPay(j.job) ? 2 : 0) + (j.job.source !== 'linkedin' ? 1 : 0); };
+			return jobs.reduce(function(best, j) { return score(j) > score(best) ? j : best; });
+		}
+
+		var stateNames = {{STATE_NAMES}}; // Lower-case name to code.
+
+		// "Texas" and "TX" mean the state. Anything else is looked for in the location.
+		function inPlace(taggedJob, place) {
+			var text = place.trim().toLowerCase().replace(/\s+/g, ' ');
+			if (!text) return true;
+			var states = taggedJob.tags.states || [];
+			var stateOf = function(name) {
+				if (Object.prototype.hasOwnProperty.call(stateNames, name)) return stateNames[name];
+				return Object.keys(stateNames).some(function(n) { return stateNames[n] === name.toUpperCase(); }) ? name.toUpperCase() : '';
+			};
+			var state = stateOf(text);
+			if (state) return states.indexOf(state) !== -1;
+			var location = String(taggedJob.job.location || '').toLowerCase().replace(/d\.c\./g, 'dc');
+			if (location.indexOf(text) !== -1) return true;
+			var parts = text.split(/\s*,\s*/); // "Austin, TX" also finds "Austin, Texas".
+			state = parts.length === 2 ? stateOf(parts[1]) : '';
+			return !!state && !!parts[0] && states.indexOf(state) !== -1 && location.indexOf(parts[0]) !== -1;
+		}
+
+		// Suggest the states in the list, then its most common cities.
+		function listPlaces() {
+			var states = {}, cities = {};
+			allJobs.forEach(function(j) {
+				(j.tags.states || []).forEach(function(code) { states[code] = true; });
+				if (j.job.international) return;
+				(String(j.job.location || '').match(/[A-Z][A-Za-z. ]+, [A-Z]{2}(?![A-Za-z])/g) || []).forEach(function(city) {
+					if ((j.tags.states || []).indexOf(city.slice(-2)) !== -1) cities[city] = (cities[city] || 0) + 1;
+				});
+			});
+			var names = Object.keys(stateNames).filter(function(name) { return states[stateNames[name]]; }).sort().map(function(name) {
+				return name.replace(/\b(?!of\b)[a-z]/g, function(letter) { return letter.toUpperCase(); });
+			});
+			var top = Object.keys(cities).sort(function(a, b) { return cities[b] - cities[a]; }).slice(0, 60).sort();
+			document.getElementById('places').innerHTML = names.concat(top).map(function(name) { return '<option value="' + escapeHtml(name) + '"></option>'; }).join('');
+		}
+
+		// Newest job this browser had seen before this visit; 0 on a first visit.
+		var seenBefore = startVisit(allJobs, Date.now());
+
+		function startVisit(jobs, now) {
+			try {
+				var visit = JSON.parse(localStorage.getItem('visit') || 'null') || {};
+				// Reloading within half an hour is still the same visit.
+				var since = now - (visit.at || 0) > 30 * 60000 ? visit.latest || 0 : visit.since || 0;
+				var latest = jobs.reduce(function(max, j) { return Math.max(max, new Date(j.job.first_seen).getTime() || 0); }, visit.latest || 0);
+				localStorage.setItem('visit', JSON.stringify({ at: now, since: since, latest: latest }));
+				return since;
+			} catch (err) { return 0; }
+		}
+
+		function isNewGroup(group) {
+			return seenBefore > 0 && group.firstSeen > seenBefore;
+		}
+
+		function showNewCount() {
+			var line = document.getElementById('results-new');
+			var show = seenBefore > 0 && !viewingSearchResults;
+			document.getElementById('filter-new-group').style.display = show ? '' : 'none';
+			if (!show) { line.textContent = ''; return; }
+			var international = document.getElementById('include-international').checked;
+			var count = groupJobs(allJobs.filter(function(j) { return !j.tags.is_excluded && (international || !j.job.international); })).filter(isNewGroup).length;
+			line.innerHTML = ' &middot; ' + (count ? '<button class="link-btn" data-action="show-new">' + count + ' new since your last visit</button>' : 'Nothing new since your last visit');
+		}
+
+		// Filters live after the # in the address, so a link brings them back and
+		// the server never sees them.
+		var linkFields = {
+			q: 'search-input', category: 'filter-category', level: 'filter-level', cert: 'filter-cert', source: 'filter-source',
+			pay: 'filter-min-pay', place: 'filter-place', hide: 'filter-exclude-words', sort: 'filter-sort',
+			remote: 'filter-remote', salary: 'filter-salary-only', excluded: 'filter-show-excluded', international: 'include-international'
+		};
+		var linkedSearch = ''; // A job title from a link, until someone searches.
+
+		function filterLink() {
+			var parts = new URLSearchParams();
+			var search = viewingSearchResults ? currentSearchQuery : linkedSearch;
+			if (search) parts.set('job', search);
+			Object.keys(linkFields).forEach(function(name) {
+				var field = document.getElementById(linkFields[name]);
+				var value = field.type === 'checkbox' ? (field.checked ? '1' : '') : field.value.trim();
+				if (value && !(name === 'sort' && value === 'salary_high')) parts.set(name, value);
+			});
+			return parts.toString();
+		}
+
+		function rememberFilters() {
+			var link = filterLink();
+			if (link === location.hash.slice(1)) return;
+			// Browsers refuse very frequent changes; the next one catches up.
+			try { history.replaceState(null, '', location.pathname + location.search + (link ? '#' + link : '')); } catch (err) {}
+		}
+
+		function openLink() {
+			var parts = new URLSearchParams(location.hash.slice(1));
+			Object.keys(linkFields).forEach(function(name) {
+				var field = document.getElementById(linkFields[name]);
+				var value = (parts.get(name) || '').slice(0, 200);
+				if (field.type === 'checkbox') { field.checked = value === '1'; return; }
+				field.value = value || (name === 'sort' ? 'salary_high' : '');
+				if (field.tagName === 'SELECT' && field.selectedIndex < 0) field.value = name === 'sort' ? 'salary_high' : ''; // No such choice.
+			});
+			// Searching takes minutes and is limited, so leave starting it to the person.
+			linkedSearch = (parts.get('job') || '').trim().slice(0, 100);
+			if (linkedSearch) {
+				document.getElementById('custom-search-input').value = linkedSearch;
+				var statusMsg = document.getElementById('search-status-msg');
+				statusMsg.textContent = 'Press Search to look for "' + linkedSearch + '".';
+				statusMsg.style.display = 'block';
+			}
+			if (filterLink().replace(/^job=[^&]*&?/, '')) document.getElementById('filters-body').classList.add('open');
+		}
+
+		function copyLink() {
+			rememberFilters();
+			var failed = function() { showToast('info', 'Copy the address', 'The address bar holds a link to this list.'); };
+			if (!navigator.clipboard) { failed(); return; }
+			navigator.clipboard.writeText(location.href).then(function() {
+				showToast('success', 'Link copied', 'It opens this list with the same filters.');
+			}, failed);
+		}
+
+		function renderJobs(groups) {
 			var container = document.getElementById('jobs-container');
 			
-			if (jobs.length === 0) {
+			if (groups.length === 0) {
 				container.innerHTML = '<div class="empty-state"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg><h2>No jobs match your filters</h2><p>Try adjusting the filters above</p></div>';
 				return;
 			}
 
-			container.innerHTML = jobs.map(function(j) { return renderJobCard(j); }).join('');
+			container.innerHTML = groups.map(renderJobCard).join('');
 		}
 
 		var savedJobIDs = {};
 
-		function renderJobCard(taggedJob) {
+		// List each place of a role, with its own link, and its pay where that differs.
+		function renderPlaces(jobs) {
+			if (jobs.length < 2) return '';
+			var pays = {};
+			jobs.forEach(function(j) { pays[postedPay(j.job)] = true; });
+			var differs = Object.keys(pays).filter(Boolean).length > 1;
+			var sorted = jobs.slice().sort(function(a, b) { return String(a.job.location).localeCompare(String(b.job.location)); });
+			return '<details class="job-places"><summary>' + jobs.length + ' listings' + (differs ? ', pay varies' : '') + '</summary><ul>' + sorted.map(function(j) {
+				return '<li><a ' + jobLinkAttributes(j.job.url) + ' target="_blank" rel="noopener noreferrer">' + escapeHtml(j.job.location || 'Location not listed') + '</a>' +
+					(differs && postedPay(j.job) ? ' ' + escapeHtml(postedPay(j.job)) : '') + '</li>';
+			}).join('') + '</ul></details>';
+		}
+
+		function renderJobCard(group) {
+			var taggedJob = mainListing(group.jobs);
 			var job = taggedJob.job;
 			var tags = taggedJob.tags;
 			
-			var days = Math.floor((Date.now() - new Date(job.first_seen).getTime()) / 86400000);
-			var ageHTML = viewingSearchResults || !(days >= 0) || days > 3650 ? '' : '<span class="job-age' + (days ? '' : ' new') + '">' + (days ? days + 'd ago' : 'New') + '</span>';
+			var days = Math.floor((Date.now() - group.firstSeen) / 86400000);
+			var isNew = seenBefore ? isNewGroup(group) : !days;
+			var ageHTML = viewingSearchResults || !(days >= 0) || days > 3650 ? '' : '<span class="job-age' + (isNew ? ' new' : '') + '">' + (isNew ? 'New' : days ? days + 'd ago' : 'Today') + '</span>';
 			// The exclude rules describe the security list, not a search for another job.
 			var isExcluded = tags.is_excluded && !viewingSearchResults;
-			var isSaved = !!savedJobIDs[job.id];
+			// Saving any listing of a role marks its card, and the star removes that one.
+			var savedListing = group.jobs.find(function(j) { return savedJobIDs[j.job.id]; });
+			var isSaved = !!savedListing;
+			var saveJob = (savedListing || taggedJob).job;
 			
 			var tagsHTML = '';
 			tags.categories.forEach(function(cat) {
@@ -2157,17 +2364,16 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 			var cardClass = 'job-card' + (isExcluded ? ' excluded' : '');
 
-			var salaryStr = posted;
-			var saveDataAttr = 'data-jobid="' + escapeHtml(job.id) + '" '
-				+ 'data-company="' + escapeHtml(job.company) + '" '
-				+ 'data-title="' + escapeHtml(job.title) + '" '
-				+ 'data-location="' + escapeHtml(job.location) + '" '
-				+ 'data-url="' + escapeHtml(safeJobURL(job.url)) + '" '
-				+ 'data-source="' + escapeHtml(job.source) + '" '
-				+ 'data-salary="' + escapeHtml(salaryStr) + '"';
+			var saveDataAttr = 'data-jobid="' + escapeHtml(saveJob.id) + '" '
+				+ 'data-company="' + escapeHtml(saveJob.company) + '" '
+				+ 'data-title="' + escapeHtml(saveJob.title) + '" '
+				+ 'data-location="' + escapeHtml(saveJob.location) + '" '
+				+ 'data-url="' + escapeHtml(safeJobURL(saveJob.url)) + '" '
+				+ 'data-source="' + escapeHtml(saveJob.source) + '" '
+				+ 'data-salary="' + escapeHtml(postedPay(saveJob)) + '"';
 
 			var saveBtn = isAuthenticated
-				? '<button class="save-btn' + (isSaved ? ' saved' : '') + '" id="save-btn-' + escapeHtml(job.id) + '" data-action="save" ' + saveDataAttr + '>'
+				? '<button class="save-btn' + (isSaved ? ' saved' : '') + '" id="save-btn-' + escapeHtml(saveJob.id) + '" data-action="save" ' + saveDataAttr + '>'
 					+ (isSaved ? '&#9733; Saved' : '&#9734; Save')
 					+ '</button>'
 				: '';
@@ -2182,6 +2388,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					'<span><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> ' + escapeHtml(job.location) + '</span>' +
 					'<span class="job-source"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> ' + escapeHtml(job.source) + '</span>' +
 				'</div>' +
+				renderPlaces(group.jobs) +
 				salaryHTML +
 				'<div class="job-tags">' + tagsHTML + '</div>' +
 				'<div class="job-actions">' +
@@ -2219,6 +2426,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			var data = button.dataset;
 			switch (data.action) {
 				case 'preset': runPreset(data.query); break;
+				case 'show-new': document.getElementById('filter-new').checked = true; userApplyFilters(); break;
 				case 'save': toggleSaveJob(button); break;
 				case 'unsave': unsaveJob(data.id); break;
 				case 'delete-token': deleteToken(data.id); break;
@@ -2238,7 +2446,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		document.getElementById('filter-level').value = '';
 		document.getElementById('filter-cert').value = '';
 		document.getElementById('filter-source').value = '';
-		document.getElementById('filter-sort').value = 'newest';
+		document.getElementById('filter-min-pay').value = '';
+		document.getElementById('filter-place').value = '';
+		document.getElementById('filter-new').checked = false;
+		document.getElementById('filter-sort').value = 'salary_high';
 		document.getElementById('filter-remote').checked = false;
 		document.getElementById('filter-show-excluded').checked = false;
 		document.getElementById('filter-salary-only').checked = false;
@@ -2250,7 +2461,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 	}
 
 		initFilters();
+		openLink();
 		applyFilters();
+		window.addEventListener('hashchange', function() { openLink(); applyFilters(); });
 
 		function showToast(type, title, message, duration) {
 			duration = duration || 5000;
@@ -2554,6 +2767,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				showToast('warning', 'Too Short', 'Search query must be at least 3 characters');
 				return;
 			}
+			linkedSearch = '';
 			var sequence = ++searchRequestSequence;
 			activeSearchRunID = null;
 			if (searchPollingInterval) { clearInterval(searchPollingInterval); searchPollingInterval = null; }
@@ -2747,13 +2961,13 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			currentSearchResults = results;
 			currentSearchQuery = query || '';
 			document.getElementById('close-search-results').classList.remove('hidden');
-			document.getElementById('stat-total').textContent = results.length;
 			document.getElementById('filter-exact-match-group').style.display = '';
 			toggleSearchFilters(true);
 			applyFilters();
 		}
 
 		function closeSearchResults() {
+			linkedSearch = '';
 			rememberClosedSearch(latestSearchRunID);
 			searchRequestSequence++;
 			activeSearchRunID = null;
@@ -2764,7 +2978,6 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			currentSearchQuery = '';
 			document.getElementById('close-search-results').classList.add('hidden');
 			document.getElementById('search-status-msg').style.display = 'none';
-			document.getElementById('stat-total').textContent = allJobs.length;
 			document.getElementById('filter-exact-match').checked = false;
 			document.getElementById('filter-exact-match-group').style.display = 'none';
 			toggleSearchFilters(false);
@@ -3084,6 +3297,9 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				show_excluded: document.getElementById('filter-show-excluded').checked,
 				salary_only: document.getElementById('filter-salary-only').checked,
 				exclude_words: document.getElementById('filter-exclude-words').value.trim(),
+				source: document.getElementById('filter-source').value,
+				min_pay: document.getElementById('filter-min-pay').value,
+				place: document.getElementById('filter-place').value.trim(),
 				search_text: document.getElementById('search-input') ? document.getElementById('search-input').value.trim() : ''
 			};
 
@@ -3226,6 +3442,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				if (f.search_text) {
 					parts.push('"' + escapeHtml(f.search_text) + '"');
 				}
+				if (f.place) parts.push(escapeHtml(f.place));
+				if (f.min_pay) parts.push('$' + Math.round(Number(f.min_pay) / 1000) + 'k or more');
+				if (f.source) parts.push(escapeHtml(f.source));
+				if (f.exclude_words) parts.push('without ' + escapeHtml(f.exclude_words));
 				if (f.remote_only) parts.push('Remote');
 				if (f.salary_only) parts.push('With Salary');
 				if (f.show_excluded) parts.push('Inc. Excluded');
@@ -3275,6 +3495,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			document.getElementById('filter-show-excluded').checked = !!f.show_excluded;
 			document.getElementById('filter-salary-only').checked = !!f.salary_only;
 			document.getElementById('filter-exclude-words').value = f.exclude_words || '';
+			document.getElementById('filter-source').value = f.source || '';
+			document.getElementById('filter-min-pay').value = f.min_pay || '';
+			document.getElementById('filter-place').value = f.place || '';
+			document.getElementById('filter-new').checked = false;
 			var searchInput = document.getElementById('search-input');
 			if (searchInput) searchInput.value = f.search_text || '';
 			if (viewingSearchResults) closeSearchResults();
@@ -3569,7 +3793,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 </html>`
 
 	// Replace placeholders
-	html = strings.NewReplacer("{{LAST_UPDATED}}", lastUpdatedStr, "{{ALL_JOBS}}", jobsStr, "{{APP_CONFIG}}", configStr).Replace(html)
+	html = strings.NewReplacer("{{LAST_UPDATED}}", lastUpdatedStr, "{{ALL_JOBS}}", jobsStr, "{{APP_CONFIG}}", configStr, "{{STATE_NAMES}}", string(statesJSON)).Replace(html)
 
 	return html
 }

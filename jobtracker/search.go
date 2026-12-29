@@ -148,6 +148,7 @@ func (s *searchRegistry) setPay(id, link, pay string) {
 	for i := range run.results {
 		if job := &run.results[i].Job; job.URL == link && needsPay(*job) {
 			job.SalaryRange, job.PayChecked = pay, true
+			run.results[i].readFacts()
 		}
 	}
 }
