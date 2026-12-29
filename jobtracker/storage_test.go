@@ -46,7 +46,7 @@ var privateDataRequests = []struct {
 	handler            http.HandlerFunc
 }{
 	{"list saved", "GET", "", handleSavedJobs},
-	{"saved ids", "GET", "", handleSavedJobIDs},
+	{"saved change", "PATCH", `{"job_id":"kept","stage":"applied"}`, handleSavedJobs},
 	{"save", "POST", `{"job_id":"another"}`, handleSavedJobs},
 	{"unsave", "DELETE", `{"job_id":"kept"}`, handleSavedJobs},
 	{"list history", "GET", "", handleHistory},

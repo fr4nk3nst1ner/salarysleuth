@@ -105,7 +105,6 @@ func startWebServer() {
 	http.HandleFunc("/api/history/results/", requireAuth(handleHistoryResults))
 	http.HandleFunc("/api/history/clear", requireAuth(handleClearHistory))
 	http.HandleFunc("/api/saved", requireAuth(limitWrites(handleSavedJobs)))
-	http.HandleFunc("/api/saved/ids", requireAuth(handleSavedJobIDs))
 	http.HandleFunc("/api/alerts/config", requireInvited(handleAlertsConfig))
 	http.HandleFunc("/api/alerts/telegram/test", requireInvited(handleTestTelegram))
 	http.HandleFunc("/api/alerts/schedules", requireInvited(handleSchedules))
@@ -570,7 +569,7 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req = req.shortened()
-		req.SavedAt = time.Now()
+		req.SavedAt, req.Stage, req.StageAt = time.Now(), "", nil
 		if !lockRequestAccount(w, r) {
 			return
 		}
@@ -597,6 +596,40 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 				"message": "Job saved",
 			})
 		}
+
+	case http.MethodPatch:
+		var req struct {
+			JobID string  `json:"job_id"`
+			Stage *string `json:"stage"`
+			Note  *string `json:"note"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			jsonError(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
+		if req.Stage != nil && *req.Stage != "" && !applicationStages[*req.Stage] {
+			jsonError(w, "Unknown stage", http.StatusBadRequest)
+			return
+		}
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
+		job, found, err := updateSavedJob(username, req.JobID, req.Stage, req.Note)
+		if err == errTooManySavedJobs {
+			jsonError(w, "Your saved list is full. Shorten some notes or remove some jobs first.", http.StatusConflict)
+			return
+		}
+		if err != nil {
+			storeError(w, "saved jobs", err)
+			return
+		}
+		if !found {
+			jsonError(w, "Job not found in saved list", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(job)
 
 	case http.MethodDelete:
 		var req struct {
@@ -631,23 +664,6 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
-}
-
-func handleSavedJobIDs(w http.ResponseWriter, r *http.Request) {
-	username := r.Header.Get("X-Auth-User")
-	stored := storageSpan(r.Context(), "read saved jobs")
-	jobs, err := readSavedJobs(username)
-	stored()
-	if err != nil {
-		storeError(w, "saved jobs", err)
-		return
-	}
-	idList := make([]string, 0, len(jobs))
-	for _, job := range jobs {
-		idList = append(idList, job.JobID)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(idList)
 }
 
 func handleAlertsConfig(w http.ResponseWriter, r *http.Request) {
@@ -1057,6 +1073,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		.job-meta { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin-top: 0.4rem; }
 		.job-meta span { display: flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; color: var(--text-muted); }
 		.job-meta svg { flex-shrink: 0; }
+		.saved-stages { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }
+		.saved-stages:empty { display: none; }
+		.saved-job-actions .field { width: auto; }
+		.saved-job-note { width: 100%; min-height: 2.6rem; margin-bottom: 0.5rem; padding: 0.5rem 0.75rem; resize: vertical; font: inherit; font-size: 0.85rem; }
 		.job-places { font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.4rem; }
 		.job-places summary { cursor: pointer; }
 		.job-places ul { list-style: none; max-height: 14rem; overflow-y: auto; margin-top: 0.3rem; }
@@ -1809,6 +1829,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 					<button class="btn-reset" onclick="toggleSavedJobsPanel()">Close</button>
 				</div>
 			</div>
+			<div id="saved-stages" class="saved-stages" role="group" aria-label="Show saved jobs by stage"></div>
 			<div id="saved-jobs-list" class="history-list">
 				<div class="history-empty">Loading...</div>
 			</div>
@@ -2374,7 +2395,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 			var saveBtn = isAuthenticated
 				? '<button class="save-btn' + (isSaved ? ' saved' : '') + '" id="save-btn-' + escapeHtml(saveJob.id) + '" data-action="save" ' + saveDataAttr + '>'
-					+ (isSaved ? '&#9733; Saved' : '&#9734; Save')
+					+ saveLabel(saveJob.id)
 					+ '</button>'
 				: '';
 
@@ -2429,6 +2450,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 				case 'show-new': document.getElementById('filter-new').checked = true; userApplyFilters(); break;
 				case 'save': toggleSaveJob(button); break;
 				case 'unsave': unsaveJob(data.id); break;
+				case 'saved-stage': savedStage = data.id; renderSavedJobs(); break;
 				case 'delete-token': deleteToken(data.id); break;
 				case 'delete-user': deleteUser(data.id); break;
 				case 'history': loadHistoryResults(data.id, data.query); break;
@@ -3029,12 +3051,32 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		// --- Saved Jobs ---
 
+		var savedJobs = [], savedStage = 'all';
+		var stageNames = { '': 'Saved', applied: 'Applied', interviewing: 'Interviewing', offer: 'Offer', rejected: 'Rejected' };
+
+		function setSavedJobs(jobs) {
+			savedJobs = jobs;
+			savedJobIDs = {};
+			jobs.forEach(function(job) { savedJobIDs[job.job_id] = job.stage || 'saved'; });
+		}
+
+		function saveLabel(jobId) {
+			var stage = savedJobIDs[jobId];
+			return stage ? '&#9733; ' + (stageNames[stage] || 'Saved') : '&#9734; Save';
+		}
+
+		function showSaveState(jobId) {
+			var button = document.getElementById('save-btn-' + jobId);
+			if (!button) return;
+			button.classList.toggle('saved', !!savedJobIDs[jobId]);
+			button.innerHTML = saveLabel(jobId);
+		}
+
 		function loadSavedJobIDs() {
-			fetch('/api/saved/ids', { credentials: 'same-origin' })
+			fetch('/api/saved', { credentials: 'same-origin' })
 				.then(alertReply)
-				.then(function(ids) {
-					savedJobIDs = {};
-					(ids || []).forEach(function(id) { savedJobIDs[id] = true; });
+				.then(function(data) {
+					setSavedJobs(data.jobs || []);
 					if (!viewingSearchResults) {
 						applyFilters();
 					}
@@ -3044,49 +3086,36 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		function toggleSaveJob(btn) {
 			var jobId = btn.getAttribute('data-jobid');
-			var isSaved = btn.classList.contains('saved');
+			if (savedJobIDs[jobId]) { unsaveJob(jobId); return; }
+			var payload = {
+				job_id: jobId,
+				company: btn.getAttribute('data-company'),
+				title: btn.getAttribute('data-title'),
+				location: btn.getAttribute('data-location'),
+				url: btn.getAttribute('data-url'),
+				source: btn.getAttribute('data-source'),
+				salary: btn.getAttribute('data-salary')
+			};
+			fetch('/api/saved', {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(payload)
+			})
+			.then(alertReply)
+			.then(function(data) {
+				payload.saved_at = new Date().toISOString();
+				savedChanged(jobId, [payload].concat(savedJobs));
+				showToast('success', 'Saved', 'Job added to your saved list');
+			})
+			.catch(function(err) { alertFailed('Job not saved', err); });
+		}
 
-			if (isSaved) {
-				fetch('/api/saved', {
-					method: 'DELETE',
-					credentials: 'same-origin',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ job_id: jobId })
-				})
-				.then(alertReply)
-				.then(function(data) {
-					if (!data.success) throw new Error(data.message);
-					delete savedJobIDs[jobId];
-					btn.classList.remove('saved');
-					btn.innerHTML = '&#9734; Save';
-					showToast('info', 'Removed', 'Job removed from saved list');
-				})
-				.catch(function(err) { alertFailed('Job not removed', err); });
-			} else {
-				var payload = {
-					job_id: jobId,
-					company: btn.getAttribute('data-company'),
-					title: btn.getAttribute('data-title'),
-					location: btn.getAttribute('data-location'),
-					url: btn.getAttribute('data-url'),
-					source: btn.getAttribute('data-source'),
-					salary: btn.getAttribute('data-salary')
-				};
-				fetch('/api/saved', {
-					method: 'POST',
-					credentials: 'same-origin',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify(payload)
-				})
-				.then(alertReply)
-				.then(function(data) {
-					savedJobIDs[jobId] = true;
-					btn.classList.add('saved');
-					btn.innerHTML = '&#9733; Saved';
-					showToast('success', 'Saved', 'Job added to your saved list');
-				})
-				.catch(function(err) { alertFailed('Job not saved', err); });
-			}
+		// Show a change to the saved list on the job's card and in an open panel.
+		function savedChanged(jobId, jobs) {
+			setSavedJobs(jobs);
+			showSaveState(jobId);
+			if (!document.getElementById('saved-jobs-panel').classList.contains('hidden')) renderSavedJobs();
 		}
 
 		// Panels share one spot above the job list, so open one at a time.
@@ -3110,14 +3139,57 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			fetch('/api/saved', { credentials: 'same-origin' })
 				.then(alertReply)
 				.then(function(data) {
-					renderSavedJobsList(data.jobs || []);
-					document.getElementById('saved-jobs-count').textContent = (data.count || 0) + ' saved';
+					setSavedJobs(data.jobs || []);
+					renderSavedJobs();
 				})
 				.catch(function(err) {
 					document.getElementById('saved-jobs-count').textContent = '';
+					document.getElementById('saved-stages').innerHTML = '';
 					showLoadFailure('saved-jobs-list', err);
 				});
 		}
+
+		function renderSavedJobs() {
+			var counts = {};
+			savedJobs.forEach(function(job) { counts[job.stage || ''] = (counts[job.stage || ''] || 0) + 1; });
+			if (savedStage !== 'all' && !counts[savedStage]) savedStage = 'all';
+			var stages = Object.keys(stageNames).filter(function(stage) { return counts[stage]; });
+			document.getElementById('saved-jobs-count').textContent = savedJobs.length + ' in total';
+			document.getElementById('saved-stages').innerHTML = stages.length < 2 ? '' : ['all'].concat(stages).map(function(stage) {
+				var on = stage === savedStage;
+				return '<button class="preset' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-action="saved-stage" data-id="' + stage + '">' +
+					(stage === 'all' ? 'All ' + savedJobs.length : stageNames[stage] + ' ' + counts[stage]) + '</button>';
+			}).join('');
+			renderSavedJobsList(savedStage === 'all' ? savedJobs : savedJobs.filter(function(job) { return (job.stage || '') === savedStage; }));
+		}
+
+		function updateSavedJob(field) {
+			var jobId = field.dataset.id;
+			var change = { job_id: jobId };
+			change[field.dataset.field] = field.value;
+			// Keep the text now, so changing a stage right after typing doesn't redraw the old note.
+			savedJobs.forEach(function(job) { if (job.job_id === jobId) job[field.dataset.field] = field.value; });
+			fetch('/api/saved', {
+				method: 'PATCH',
+				credentials: 'same-origin',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(change)
+			})
+			.then(alertReply)
+			.then(function(updated) {
+				if (field.dataset.field === 'note') { showToast('success', 'Note saved', 'Your note was saved', 2000); return; }
+				savedChanged(jobId, savedJobs.map(function(job) {
+					return job.job_id === jobId ? Object.assign({}, job, { stage: updated.stage || '', stage_at: updated.stage_at }) : job;
+				}));
+			})
+			.catch(function(err) {
+				alertFailed('Change not saved', err);
+				if (field.dataset.field === 'stage') loadSavedJobsList(); // Show the stage it still has.
+			});
+		}
+		document.addEventListener('change', function(event) {
+			if (event.target.dataset && event.target.dataset.field) updateSavedJob(event.target);
+		});
 
 		function renderSavedJobsList(jobs) {
 			var container = document.getElementById('saved-jobs-list');
@@ -3141,9 +3213,14 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 						'<span>' + escapeHtml(job.location) + '</span>' +
 						'<span>' + escapeHtml(job.source) + '</span>' +
 						'<span>Saved ' + savedTime + '</span>' +
+						(job.stage && job.stage_at ? '<span>' + escapeHtml(stageNames[job.stage] || job.stage) + ' ' + formatHistoryTime(job.stage_at) + '</span>' : '') +
 					'</div>' +
 					(salaryHtml ? '<div style="margin-bottom:0.5rem">' + salaryHtml + '</div>' : '') +
+					'<textarea class="field saved-job-note" maxlength="2000" rows="1" placeholder="Notes, e.g. who you spoke to" aria-label="Notes for ' + escapeHtml(job.title) + '" data-field="note" data-id="' + escapeHtml(job.job_id) + '">' + escapeHtml(job.note) + '</textarea>' +
 					'<div class="saved-job-actions">' +
+						'<select class="field" aria-label="Stage of ' + escapeHtml(job.title) + '" data-field="stage" data-id="' + escapeHtml(job.job_id) + '">' +
+							Object.keys(stageNames).map(function(stage) { return '<option value="' + stage + '"' + (stage === (job.stage || '') ? ' selected' : '') + '>' + stageNames[stage] + '</option>'; }).join('') +
+						'</select>' +
 						'<a ' + jobLinkAttributes(job.url) + ' target="_blank" rel="noopener noreferrer" class="btn-sm" style="text-decoration:none">View Listing</a>' +
 						'<button class="btn-sm btn-danger" data-action="unsave" data-id="' + escapeHtml(job.job_id) + '">Remove</button>' +
 					'</div>' +
@@ -3153,6 +3230,8 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 		}
 
 		function unsaveJob(jobId) {
+			var job = savedJobs.find(function(j) { return j.job_id === jobId; });
+			if (job && (job.note || job.stage) && !confirm('Remove this job, with its stage and note?')) return;
 			fetch('/api/saved', {
 				method: 'DELETE',
 				credentials: 'same-origin',
@@ -3162,13 +3241,7 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 			.then(alertReply)
 			.then(function(data) {
 				if (!data.success) throw new Error(data.message);
-				delete savedJobIDs[jobId];
-				loadSavedJobsList();
-				var cardBtn = document.getElementById('save-btn-' + jobId);
-				if (cardBtn) {
-					cardBtn.classList.remove('saved');
-					cardBtn.innerHTML = '&#9734; Save';
-				}
+				savedChanged(jobId, savedJobs.filter(function(j) { return j.job_id !== jobId; }));
 				showToast('info', 'Removed', 'Job removed from saved list');
 			})
 			.catch(function(err) { alertFailed('Job not removed', err); });
@@ -3783,8 +3856,10 @@ func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppCo
 
 		checkAuth();
 
-		setTimeout(function() {
-			if (!searchPollingInterval && !viewingSearchResults) {
+		setInterval(function() {
+			// Not while a panel is open: a note or a form could be half written.
+			var busy = document.querySelector('.history-panel:not(.hidden), .admin-panel:not(.hidden)');
+			if (!searchPollingInterval && !viewingSearchResults && !busy) {
 				location.reload();
 			}
 		}, 5 * 60 * 1000);

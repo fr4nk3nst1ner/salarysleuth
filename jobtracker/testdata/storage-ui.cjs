@@ -9,20 +9,19 @@ function shipped(name) {
   assert(start >= 0, name + ' exists');
   return source.slice(start, source.indexOf('\n\t\t}', start) + '\n\t\t}'.length);
 }
-const names = ['alertReply', 'alertFailed', 'showLoadFailure', 'loadSavedJobIDs', 'toggleSaveJob', 'unsaveJob', 'loadSavedJobsList', 'loadHistory', 'loadAdminHistoryData', 'clearHistory', 'loadHistoryResults', 'deleteToken', 'loadSourceHealth', 'loadAdminData'];
+const names = ['alertReply', 'alertFailed', 'showLoadFailure', 'loadSavedJobIDs', 'setSavedJobs', 'saveLabel', 'showSaveState', 'savedChanged', 'updateSavedJob', 'toggleSaveJob', 'unsaveJob', 'loadSavedJobsList', 'loadHistory', 'loadAdminHistoryData', 'clearHistory', 'loadHistoryResults', 'deleteToken', 'loadSourceHealth', 'loadAdminData'];
 async function run(call, status, body) {
-  const toasts = [], rendered = [], elements = {};
+  const toasts = [], rendered = [], elements = {}, changes = [];
   const context = {
     fetch: async () => ({ ok: status < 400, status, json: async () => body }),
     showToast: (type, title, message) => toasts.push([type, title, message]),
     escapeHtml: text => String(text).replace(/</g, '&lt;'),
-    confirm: () => true, applyFilters() {}, viewingSearchResults: false, savedJobIDs: { one: true },
-    document: { getElementById: id => elements[id] = elements[id] || { innerHTML: 'before', textContent: 'before', classList: { remove() {}, add() {} } } },
+    confirm: () => true, applyFilters() {}, viewingSearchResults: false, savedJobIDs: { one: true }, savedJobs: [{ job_id: 'one' }], stageNames: { '': 'Saved' },
+    document: { getElementById: id => elements[id] = elements[id] || { innerHTML: 'before', textContent: 'before', classList: { remove() {}, add() {}, contains: () => true, toggle: (name, on) => changes.push(name, on) } } },
   };
   for (const name of ['renderSavedJobsList', 'renderHistory', 'renderAdminHistory', 'renderTokens', 'renderUsers', 'renderSourceHealth']) context[name] = () => rendered.push(name);
   vm.createContext(context);
   for (const name of names) vm.runInContext(shipped(name), context);
-  const changes = [];
   context.button = saved => ({ getAttribute: () => 'one', classList: { contains: () => saved, add: c => changes.push(c), remove: c => changes.push(c) } });
   call(context);
   await new Promise(resolve => setTimeout(resolve, 5));
@@ -31,7 +30,8 @@ async function run(call, status, body) {
 (async () => {
   const failure = { error: 'Your file is <damaged>' };
   for (const [label, call] of [
-    ['save', c => c.toggleSaveJob(c.button(false))],
+    ['save', c => { c.savedJobIDs = { two: true }; c.toggleSaveJob(c.button(false)); c.savedJobIDs = { one: true }; }],
+    ['note', c => c.updateSavedJob({ value: 'x', dataset: { id: 'one', field: 'note' } })],
     ['remove from card', c => c.toggleSaveJob(c.button(true))],
     ['remove from list', c => c.unsaveJob('one')],
     ['load saved ids', c => c.loadSavedJobIDs()],
@@ -82,6 +82,6 @@ async function run(call, status, body) {
   assert.deepEqual(shown, [['error', 'Search history not saved']]);
   const gone = await run(c => c.unsaveJob('one'), 200, { success: false, message: 'Job not found in saved list' });
   assert.equal(gone.toasts[0][0], 'error');
-  const saved = await run(c => c.toggleSaveJob(c.button(false)), 200, { success: true });
-  assert.deepEqual([saved.toasts[0][0], saved.changes], ['success', ['saved']]);
+  const saved = await run(c => { c.savedJobIDs = {}; c.savedJobs = []; c.toggleSaveJob(c.button(false)); }, 200, { success: true });
+  assert.deepEqual([saved.toasts[0][0], saved.changes, saved.elements['save-btn-one'].innerHTML], ['success', ['saved', true], '&#9733; Saved']);
 })().catch(err => { console.error(err); process.exit(1); });

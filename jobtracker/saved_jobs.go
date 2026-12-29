@@ -18,7 +18,13 @@ type SavedJob struct {
 	Salary   string    `json:"salary,omitempty"`
 	SavedAt  time.Time `json:"saved_at"`
 	Note     string    `json:"note,omitempty"`
+	// Stage is how far an application is; empty means only saved.
+	Stage   string     `json:"stage,omitempty"`
+	StageAt *time.Time `json:"stage_at,omitempty"`
 }
+
+// applicationStages are the steps a saved job can be in, besides only saved.
+var applicationStages = map[string]bool{"applied": true, "interviewing": true, "offer": true, "rejected": true}
 
 type UserSavedJobs struct {
 	Username string     `json:"username"`
@@ -31,6 +37,7 @@ const (
 	maxSavedJobs  = 1000
 	maxSavedBytes = 2 << 20 // The whole file, which is read for every request.
 	maxSavedText  = 300
+	maxSavedNote  = 2000
 	maxSavedID    = 200
 	maxSavedURL   = 2000
 )
@@ -67,9 +74,10 @@ func saveUserSavedJobsUnsafe(data *UserSavedJobs) error {
 
 // shortened keeps saved text to a size a real listing needs.
 func (j SavedJob) shortened() SavedJob {
-	for _, text := range []*string{&j.Company, &j.Title, &j.Location, &j.Source, &j.Salary, &j.Note} {
+	for _, text := range []*string{&j.Company, &j.Title, &j.Location, &j.Source, &j.Salary} {
 		*text = shorten(*text, maxSavedText)
 	}
+	j.Note = shorten(j.Note, maxSavedNote)
 	return j
 }
 
@@ -104,6 +112,38 @@ func addSavedJob(username string, job SavedJob) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// updateSavedJob changes the stage, the note, or both; nil leaves one as it is.
+func updateSavedJob(username, jobID string, stage, note *string) (SavedJob, bool, error) {
+	savedJobsMu.Lock()
+	defer savedJobsMu.Unlock()
+
+	store, err := readSavedJobsUnsafe(username)
+	if err != nil {
+		return SavedJob{}, false, err
+	}
+	for i := range store.Jobs {
+		job := &store.Jobs[i]
+		if job.JobID != jobID {
+			continue
+		}
+		if stage != nil && *stage != job.Stage {
+			now := time.Now()
+			job.Stage, job.StageAt = *stage, &now
+			if *stage == "" {
+				job.StageAt = nil
+			}
+		}
+		if note != nil {
+			job.Note = shorten(*note, maxSavedNote)
+		}
+		if out, err := json.MarshalIndent(store, "", "  "); err != nil || len(out) > maxSavedBytes {
+			return SavedJob{}, true, errTooManySavedJobs
+		}
+		return *job, true, saveUserSavedJobsUnsafe(store)
+	}
+	return SavedJob{}, false, nil
 }
 
 func removeSavedJob(username, jobID string) (bool, error) {

@@ -117,6 +117,7 @@ restart. Behind a proxy, `WEB_BEHIND_PROXY=true` is needed to tell visitors apar
 
 There is no email or password reset: an admin can only delete the account, and
 its name can't be registered again without an invitation while its files remain.
+Saved jobs can be marked as applied, interviewing, offer or rejected, with a note.
 Every account keeps at most 1,000 saved jobs, 500 history entries and the
 results of its last 50 searches.
 
