@@ -29,6 +29,8 @@ type SourceHealth struct {
 	LastAttempt time.Time       `json:"last_attempt"`
 	LastSuccess time.Time       `json:"last_success,omitempty"`
 	Warnings    []sourceWarning `json:"warnings,omitempty"`
+	Found       int             `json:"found,omitempty"` // By the last scan.
+	Usual       int             `json:"usual,omitempty"`
 }
 
 type sourceOutcome struct {
@@ -301,6 +303,8 @@ func mergeSourceResults(before JobStore, outcomes []sourceOutcome) ([]Job, JobSt
 		health.Status = o.Status
 		health.Warnings = append([]sourceWarning(nil), o.Warnings...)
 		health.LastAttempt = now
+		health.Usual = usualCount(health.Usual, health.Found)
+		health.Found = len(o.Jobs)
 		if success {
 			health.LastSuccess = now
 			anySuccess = true
