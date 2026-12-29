@@ -82,7 +82,7 @@ function applyFilters() {
 			case 'company':
 				return a.job.company.localeCompare(b.job.company);
 			default:
-				return new Date(b.job.first_seen) - new Date(a.job.first_seen);
+				return 0; // Below, by role.
 		}
 	});
 
@@ -90,7 +90,7 @@ function applyFilters() {
 	if (newOnly) groups = groups.filter(isNewGroup);
 	if (sortBy === 'newest') {
 		// A role is as old as its oldest listing, so a new city doesn't make it new.
-		groups.sort(function(a, b) { return b.firstSeen - a.firstSeen; });
+		groups.sort(function(a, b) { return (b.posted || dayOf(b.firstSeen)) - (a.posted || dayOf(a.firstSeen)) || b.firstSeen - a.firstSeen; });
 	}
 
 	updateFilterCount();
@@ -189,11 +189,13 @@ function groupJobs(jobs) {
 		if (key === '|') key = 'id|' + j.job.id;
 		var group = Object.prototype.hasOwnProperty.call(byRole, key) ? byRole[key] : null;
 		if (!group) {
-			group = byRole[key] = { jobs: [], firstSeen: Infinity };
+			group = byRole[key] = { jobs: [], firstSeen: Infinity, posted: 0 };
 			groups.push(group);
 		}
 		group.jobs.push(j);
 		group.firstSeen = Math.min(group.firstSeen, new Date(j.job.first_seen).getTime() || 0);
+		var posted = Date.parse(j.job.posted) || 0;
+		if (posted && (!group.posted || posted < group.posted)) group.posted = posted;
 	});
 	return groups;
 }
@@ -394,6 +396,23 @@ function renderDetails(jobs, main) {
 	return { badges: badges, needs: needs ? '<details class="job-places job-needs"><summary>What they ask for</summary><ul>' + needs + '</ul></details>' : '' };
 }
 
+// The visitor's calendar day at a time, written like a posting date: as midnight UTC.
+function dayOf(time) {
+	var date = new Date(time);
+	return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+// How long ago a day was, roughly.
+function timeAgo(day) {
+	var days = Math.max(0, Math.round((dayOf(Date.now()) - day) / 86400000));
+	var some = function(count, unit) { return count + ' ' + unit + (count === 1 ? '' : 's') + ' ago'; };
+	if (days < 2) return days ? 'yesterday' : 'today';
+	if (days < 14) return some(days, 'day');
+	if (days < 60) return some(Math.floor(days / 7), 'week');
+	if (days < 730) return some(Math.floor(days / 30), 'month');
+	return some(Math.floor(days / 365), 'year');
+}
+
 function renderJobCard(group) {
 	var taggedJob = mainListing(group.jobs);
 	var job = taggedJob.job;
@@ -401,7 +420,11 @@ function renderJobCard(group) {
 
 	var days = Math.floor((Date.now() - group.firstSeen) / 86400000);
 	var isNew = seenBefore ? isNewGroup(group) : !days;
-	var ageHTML = viewingSearchResults || !(days >= 0) || days > 3650 ? '' : '<span class="job-age' + (isNew ? ' new' : '') + '">' + (isNew ? 'New' : days ? days + 'd ago' : 'Today') + '</span>';
+	var age = [];
+	if (isNew && !viewingSearchResults) age.push('New');
+	if (group.posted) age.push('Posted ' + timeAgo(group.posted));
+	else if (!viewingSearchResults && !isNew && days >= 0 && days < 3650) age.push('Seen ' + timeAgo(dayOf(group.firstSeen)));
+	var ageHTML = age.length ? '<span class="job-age' + (age[0] === 'New' ? ' new' : '') + '">' + age.join(' · ') + '</span>' : '';
 	// The exclude rules describe the security list, not a search for another job.
 	var isExcluded = tags.is_excluded && !viewingSearchResults;
 	// Saving any listing of a role marks its card, and the star removes that one.

@@ -41,8 +41,9 @@ type GreenhouseJob struct {
 	Location              struct {
 		Name string `json:"name"`
 	} `json:"location"`
-	Content  string `json:"content"` // HTML content (only in single job response)
-	Metadata []struct {
+	FirstPublished string `json:"first_published"`
+	Content        string `json:"content"` // HTML content (only in single job response)
+	Metadata       []struct {
 		ID        int64  `json:"id"`
 		Name      string `json:"name"`
 		ValueType string `json:"value_type"`
@@ -237,6 +238,7 @@ func ScrapeGreenhouse(description string, pages int, debug bool, proxyURL string
 				SalaryRange: salary,
 				Source:      "greenhouse",
 				Details:     pay[job.ID].details,
+				Posted:      utils.PostedDayIn(job.FirstPublished),
 			})
 		}
 	}

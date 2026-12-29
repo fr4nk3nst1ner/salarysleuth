@@ -16,7 +16,7 @@ const context = {
 vm.createContext(context);
 const fields = source.slice(source.indexOf('var linkFields = {'));
 vm.runInContext(fields.slice(0, fields.indexOf('};') + 2), context);
-for (const name of ['escapeHtml', 'safeJobURL', 'jobLinkAttributes', 'postedPay', 'groupJobs', 'mainListing', 'renderPlaces', 'inPlace', 'startVisit', 'isNewGroup', 'filterLink', 'rememberFilters', 'openLink']) vm.runInContext(shipped(name), context);
+for (const name of ['escapeHtml', 'safeJobURL', 'jobLinkAttributes', 'postedPay', 'groupJobs', 'dayOf', 'timeAgo', 'mainListing', 'renderPlaces', 'inPlace', 'startVisit', 'isNewGroup', 'filterLink', 'rememberFilters', 'openLink']) vm.runInContext(shipped(name), context);
 
 const job = (id, title, location, extra = {}, tags = {}) => ({ job: { id, company: 'Acme, Inc.', title, location, source: 'linkedin', url: 'https://example.com/' + id, first_seen: '2026-12-01T00:00:00Z', ...extra }, tags });
 
@@ -30,6 +30,13 @@ let groups = context.groupJobs([
 ]);
 same(groups.map(g => g.jobs.map(j => j.job.id).join()), ['1,3,4', '2']);
 assert.equal(groups[0].firstSeen, Date.parse('2026-12-01T00:00:00Z'), 'a role is as old as its oldest listing');
+const today = context.dayOf(Date.now());
+assert.deepEqual([0, 1, 13, 14, 59, 60, 365, 729, 730].map(days => context.timeAgo(today - days * 86400000)),
+  ['today', 'yesterday', '13 days ago', '2 weeks ago', '8 weeks ago', '2 months ago', '12 months ago', '24 months ago', '2 years ago']);
+assert.equal(context.timeAgo(today + 86400000), 'today', 'a source can be a day ahead');
+const dated = context.groupJobs([job('p1', 'Dated', 'A', { posted: '2026-03-05' }), job('p2', 'Dated', 'B', { posted: '2026-02-01' }), job('p3', 'Dated', 'C')]);
+assert.equal(dated[0].posted, Date.parse('2026-02-01'), 'posted when its oldest listing was');
+assert.equal(context.groupJobs([job('p4', 'Undated', 'A', { posted: 'soon' })])[0].posted, 0);
 assert.equal(context.mainListing(groups[0].jobs).job.id, '3', 'pay and the company page come first');
 const places = context.renderPlaces(groups[0].jobs);
 assert.match(places, /3 listings, pay varies/);

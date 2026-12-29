@@ -402,6 +402,7 @@ func refreshWith(ctx context.Context, scan func(context.Context, string, int) []
 		}
 	}
 	var outcomes []sourceOutcome
+	var observed []Job
 	for _, source := range scanSources {
 		r, exists := aggregate[source]
 		if !exists {
@@ -413,6 +414,7 @@ func refreshWith(ctx context.Context, scan func(context.Context, string, int) []
 		for _, j := range jobsBySource[source] {
 			r.Jobs = append(r.Jobs, j)
 		}
+		observed = append(observed, r.Jobs...)
 		r.Jobs = filterSecurityJobs(r.Jobs)
 		outcomes = append(outcomes, r)
 	}
@@ -424,6 +426,7 @@ func refreshWith(ctx context.Context, scan func(context.Context, string, int) []
 			return err
 		}
 		newJobs, after = mergeSourceResults(before, outcomes)
+		recordJobEvents(mainList, observed, outcomes, before.Jobs, after.Jobs, time.Now())
 		return saveJobStore(after)
 	})
 	stored()

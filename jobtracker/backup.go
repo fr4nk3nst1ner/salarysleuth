@@ -415,6 +415,10 @@ func restoreBackup(file string, now time.Time) (string, map[string][]byte, error
 		}
 	}
 
+	if err := keepJobEvents(root, staging); err != nil {
+		return "", nil, fmt.Errorf("nothing was changed: %w", err)
+	}
+
 	replaced := filepath.Join(root, replacedPrefix+now.Format("20060102-150405"))
 	if err := os.Mkdir(replaced, 0700); err != nil {
 		return "", nil, fmt.Errorf("nothing was changed: %w", err)

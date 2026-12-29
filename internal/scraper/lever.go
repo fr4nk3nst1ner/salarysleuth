@@ -139,6 +139,7 @@ func ScrapeLever(description string, pages int, debug bool, proxyURL string, pro
 				SalaryRange: extractLeverSalary(job, debug),
 				Source:      "lever",
 				Details:     job.details(),
+				Posted:      utils.PostedDay(time.UnixMilli(job.CreatedAt)),
 			})
 		}
 	}
