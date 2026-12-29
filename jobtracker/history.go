@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -283,4 +285,190 @@ func pruneAllHistory() {
 			log.Printf("History cleanup failed for %s: %v", username, err)
 		}
 	}
+}
+
+func handleHistory(w http.ResponseWriter, r *http.Request) {
+	username := r.Header.Get("X-Auth-User")
+
+	switch r.Method {
+	case http.MethodGet:
+		stored := storageSpan(r.Context(), "read history")
+		entries, err := readHistory(username)
+		stored()
+		if err != nil {
+			storeError(w, "search history", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"username": username,
+			"entries":  entries,
+			"count":    len(entries),
+		})
+
+	case http.MethodPost:
+		var req struct {
+			Type        string        `json:"type"`
+			Query       string        `json:"query"`
+			Filters     SearchFilters `json:"filters"`
+			ResultCount int           `json:"result_count"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			jsonError(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
+		if req.Type != "filter" && req.Type != "custom_search" {
+			req.Type = "filter"
+		}
+
+		entry := SearchHistoryEntry{
+			ID:          generateEntryID(),
+			Timestamp:   time.Now(),
+			Type:        req.Type,
+			Query:       shorten(req.Query, maxHistoryText),
+			Filters:     req.Filters.shortened(),
+			ResultCount: req.ResultCount,
+		}
+		if !lockRequestAccount(w, r) {
+			return
+		}
+		defer userStoreMu.RUnlock()
+		if err := addHistoryEntry(username, entry); err != nil {
+			storeError(w, "search history", err)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": true,
+			"id":      entry.ID,
+		})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func handleClearHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	username := r.Header.Get("X-Auth-User")
+	if !lockRequestAccount(w, r) {
+		return
+	}
+	defer userStoreMu.RUnlock()
+	if err := clearUserHistory(username); err != nil {
+		storeError(w, "search history", err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"message": "History cleared",
+	})
+}
+
+func handleHistoryResults(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	username := r.Header.Get("X-Auth-User")
+	entryID := strings.TrimPrefix(r.URL.Path, "/api/history/results/")
+	if entryID == "" {
+		jsonError(w, "Missing entry ID", http.StatusBadRequest)
+		return
+	}
+
+	stored := storageSpan(r.Context(), "read history")
+	entries, err := readHistory(username)
+	stored()
+	if err != nil {
+		storeError(w, "search history", err)
+		return
+	}
+	var found *SearchHistoryEntry
+	for i := range entries {
+		if entries[i].ID == entryID {
+			found = &entries[i]
+			break
+		}
+	}
+	if found == nil {
+		jsonError(w, "History entry not found", http.StatusNotFound)
+		return
+	}
+	if found.ResultsFile == "" {
+		jsonError(w, "No stored results for this entry", http.StatusNotFound)
+		return
+	}
+
+	stored = storageSpan(r.Context(), "read search results")
+	data, err := loadSearchResults(found.ResultsFile)
+	stored()
+	if os.IsNotExist(err) {
+		jsonError(w, "Stored results not found; they may have expired", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		storeError(w, "stored results", err)
+		return
+	}
+
+	// Results saved by older versions lack the pay and states the filters use.
+	var results []TaggedJob
+	if json.Unmarshal(data, &results) == nil {
+		for i := range results {
+			results[i].readFacts()
+		}
+		if updated, err := json.Marshal(results); err == nil {
+			data = updated
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Write([]byte(`{"entry":`))
+	entryJSON, _ := json.Marshal(found)
+	w.Write(entryJSON)
+	w.Write([]byte(`,"results":`))
+	w.Write(data)
+	w.Write([]byte(`}`))
+}
+
+func handleAdminHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	// Allow admin to query a specific user's history via ?user=username
+	targetUser := r.URL.Query().Get("user")
+	if targetUser != "" {
+		stored := storageSpan(r.Context(), "read history")
+		entries, err := readHistory(targetUser)
+		stored()
+		if err != nil {
+			storeError(w, "search history", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"username": targetUser,
+			"entries":  entries,
+			"count":    len(entries),
+		})
+		return
+	}
+
+	stored := storageSpan(r.Context(), "read history")
+	allHistory, err := readAllHistory()
+	stored()
+	if err != nil {
+		storeError(w, "search history", err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(allHistory)
 }

@@ -1,0 +1,42 @@
+function escapeHtml(text) {
+	if (text === null || text === undefined) return '';
+	return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function safeJobURL(value) {
+	if (typeof value !== 'string' || !/^https?:\/\//i.test(value) || /[\u0000-\u0020\u007f]/.test(value)) return '';
+	try {
+		var url = new URL(value);
+		if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return '';
+		return url.href;
+	} catch (_) { return ''; }
+}
+
+function jobLinkAttributes(value) {
+	var url = safeJobURL(value);
+	return url ? 'href="' + escapeHtml(url) + '"' : 'aria-disabled="true" tabindex="-1"';
+}
+
+function handleDashboardAction(event) {
+	var button = event.target.closest('[data-action]');
+	if (!button) return;
+	var data = button.dataset;
+	switch (data.action) {
+		case 'preset': runPreset(data.query); break;
+		case 'show-new': document.getElementById('filter-new').checked = true; userApplyFilters(); break;
+		case 'save': toggleSaveJob(button); break;
+		case 'unsave': unsaveJob(data.id); break;
+		case 'saved-stage': savedStage = data.id; renderSavedJobs(); break;
+		case 'delete-token': deleteToken(data.id); break;
+		case 'delete-user': deleteUser(data.id); break;
+		case 'history': loadHistoryResults(data.id, data.query); break;
+		case 'replay': replayFilter(data.filters); break;
+		case 'toggle-schedule': toggleSchedule(data.id, data.enabled === 'true'); break;
+		case 'delete-email-alert': deleteEmailAlert(data.id); break;
+		case 'delete-schedule': deleteSchedule(data.id); break;
+		case 'close-toast': closeToast(button.parentElement); break;
+		default: return;
+	}
+	event.preventDefault();
+}
+document.addEventListener('click', handleDashboardAction);

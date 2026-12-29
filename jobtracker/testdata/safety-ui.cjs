@@ -1,16 +1,8 @@
 // Execute the actual shipped renderers. No browser or remote resources.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('web.go', 'utf8');
-const script = source.slice(source.indexOf('\t<script>')+10,source.indexOf('\t</script>'));
-new vm.Script(script.replace('{{ALL_JOBS}}','[]').replace('{{APP_CONFIG}}','{}').replace('{{STATE_NAMES}}','{}'));
-function shipped(name) {
-  const start = source.indexOf('\t\tfunction ' + name + '(');
-  assert(start >= 0, name + ' exists');
-  const end = source.indexOf('\n\t\t}', start) + '\n\t\t}'.length;
-  return source.slice(start, end);
-}
+const { source, shipped } = require('./page.cjs');
+new vm.Script(source.replace('{{ALL_JOBS}}','[]').replace('{{APP_CONFIG}}','{}').replace('{{STATE_NAMES}}','{}'));
 const elements = new Map();
 function element() { return { textContent:'', innerHTML:'', className:'', appendChild(){}, classList:{add(){},remove(){}} }; }
 const context = {

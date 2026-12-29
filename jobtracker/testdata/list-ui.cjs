@@ -1,13 +1,7 @@
 // Run the page's own list functions: one card per role, places, visits, links.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('web.go', 'utf8');
-function shipped(name) {
-  const start = source.indexOf('\t\tfunction ' + name + '(');
-  assert(start >= 0, name + ' exists');
-  return source.slice(start, source.indexOf('\n\t\t}', start) + '\n\t\t}'.length);
-}
+const { source, shipped } = require('./page.cjs');
 const elements = {};
 const field = (type, value = '') => ({ type, value, checked: false, style: {}, classList: { add() {} }, tagName: type === 'select' ? 'SELECT' : 'INPUT', selectedIndex: 0 });
 const store = new Map();
@@ -20,7 +14,7 @@ const context = {
   stateNames: { texas: 'TX', washington: 'WA', 'district of columbia': 'DC', 'new york': 'NY' }, seenBefore: 0,
 };
 vm.createContext(context);
-const fields = source.slice(source.indexOf('\t\tvar linkFields = {'));
+const fields = source.slice(source.indexOf('var linkFields = {'));
 vm.runInContext(fields.slice(0, fields.indexOf('};') + 2), context);
 for (const name of ['escapeHtml', 'safeJobURL', 'jobLinkAttributes', 'postedPay', 'groupJobs', 'mainListing', 'renderPlaces', 'inPlace', 'startVisit', 'isNewGroup', 'filterLink', 'rememberFilters', 'openLink']) vm.runInContext(shipped(name), context);
 

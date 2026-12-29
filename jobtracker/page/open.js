@@ -1,0 +1,23 @@
+function resetFilters() {
+	document.getElementById('filter-category').value = '';
+	document.getElementById('filter-level').value = '';
+	document.getElementById('filter-cert').value = '';
+	document.getElementById('filter-source').value = '';
+	document.getElementById('filter-min-pay').value = '';
+	document.getElementById('filter-place').value = '';
+	document.getElementById('filter-new').checked = false;
+	document.getElementById('filter-sort').value = 'salary_high';
+	document.getElementById('filter-remote').checked = false;
+	document.getElementById('filter-show-excluded').checked = false;
+	document.getElementById('filter-salary-only').checked = false;
+	document.getElementById('filter-exact-match').checked = false;
+	document.getElementById('filter-exclude-words').value = '';
+	var searchInput = document.getElementById('search-input');
+	if (searchInput) searchInput.value = '';
+	applyFilters();
+}
+
+initFilters();
+openLink();
+applyFilters();
+window.addEventListener('hashchange', function() { openLink(); applyFilters(); });

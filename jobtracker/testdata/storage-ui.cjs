@@ -1,14 +1,8 @@
 // A failed save, removal or load must be shown and must not look like success
 // or like an empty list. No browser or network.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('web.go', 'utf8');
-function shipped(name) {
-  const start = source.indexOf('\t\tfunction ' + name + '(');
-  assert(start >= 0, name + ' exists');
-  return source.slice(start, source.indexOf('\n\t\t}', start) + '\n\t\t}'.length);
-}
+const { shipped } = require('./page.cjs');
 const names = ['alertReply', 'alertFailed', 'showLoadFailure', 'loadSavedJobIDs', 'setSavedJobs', 'saveLabel', 'showSaveState', 'savedChanged', 'updateSavedJob', 'toggleSaveJob', 'unsaveJob', 'loadSavedJobsList', 'loadHistory', 'loadAdminHistoryData', 'clearHistory', 'loadHistoryResults', 'deleteToken', 'loadSourceHealth', 'loadAdminData'];
 async function run(call, status, body) {
   const toasts = [], rendered = [], elements = {}, changes = [];
