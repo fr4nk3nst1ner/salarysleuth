@@ -128,6 +128,11 @@
 					<datalist id="places"></datalist>
 				</div>
 				<div>
+					<input type="text" id="skill-input" class="field" list="skills" maxlength="60" autocomplete="off" aria-label="Skill" title="Jobs whose description names the skill. Add several to need them all." placeholder="Add a skill" onchange="addSkill(this.value)">
+					<datalist id="skills"></datalist>
+					<input type="hidden" id="filter-skills">
+				</div>
+				<div>
 					<select id="filter-sort" class="field" aria-label="Sort by" onchange="userApplyFilters()">
 						<option value="newest">Newest first</option>
 						<option value="salary_high">Highest salary</option>
@@ -136,6 +141,7 @@
 					</select>
 				</div>
 				</div>
+				<div id="skill-chips" class="filters-row skill-chips"></div>
 				<div class="filters-row">
 					<label class="chip"><input type="checkbox" id="filter-remote" onchange="userApplyFilters()">Remote</label>
 					<label class="chip" id="filter-new-group" style="display:none"><input type="checkbox" id="filter-new" onchange="userApplyFilters()">New since your last visit</label>
@@ -367,6 +373,7 @@
 				<button class="preset" data-action="pay-by" data-id="company">Company</button>
 			</div>
 			<div id="pay-table"></div>
+			<div id="pay-skills"></div>
 			<p class="pay-note">Middle of the lowest and highest yearly base pay in job ads that post it, so bonus and stock are left out. Hourly pay is counted as a full-time year.</p>
 		</section>
 

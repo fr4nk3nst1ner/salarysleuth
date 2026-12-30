@@ -27,7 +27,7 @@ for(const bad of ['javascript:alert(1)','data:text/html,bad','//evil.test','/rel
  assert.equal(context.safeJobURL(bad),'',bad);
 }
 assert.equal(context.safeJobURL('https://example.test/job?q="hello"'),'https://example.test/job?q=%22hello%22');
-const job={id:hostile,company:hostile,title:hostile,location:hostile,url:'javascript:alert(1)',source:hostile,salary_range:hostile,posted:hostile,details:{years:hostile,clearance:hostile,citizen:hostile,visa:hostile,needs:[hostile]}};
+const job={id:hostile,company:hostile,title:hostile,location:hostile,url:'javascript:alert(1)',source:hostile,salary_range:hostile,posted:hostile,details:{years:hostile,clearance:hostile,citizen:hostile,visa:hostile,needs:[hostile],skills:Array(8).fill(hostile)}};
 const tags={categories:[hostile],level:hostile,certifications:[hostile],exclude_reason:hostile,is_excluded:true};
 const card=(...listings)=>context.renderJobCard({jobs:listings,firstSeen:Date.now()});
 const outputs=[card({job,tags}),card({job,tags},{job:{...job,salary_range:'$2'},tags})];
@@ -44,7 +44,7 @@ assert(ranked(92).includes('Top 10% pay')&&ranked(80).includes('Top 25% pay')&&r
 assert(!paid.includes('pay-context'),'no comparison without enough similar jobs');outputs.push(ranked(92));
 context.renderSavedJobsList([{...job,job_id:hostile,saved_at:'2026-12-28',note:hostile,stage:hostile,stage_at:'2026-12-28'}]);outputs.push(elements.get('saved-jobs-list').innerHTML);
 outputs.push(context.renderHistoryEntry({type:'custom_search',id:hostile,query:hostile,result_count:1,results_file:'one.json'},false));
-outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile,place:hostile,min_pay:hostile,max_years:hostile,clearance:hostile,visa:hostile,source:hostile,exclude_words:hostile},result_count:1},false));
+outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile,place:hostile,min_pay:hostile,max_years:hostile,clearance:hostile,visa:hostile,skills:hostile,source:hostile,exclude_words:hostile},result_count:1},false));
 vm.runInContext(source.match(/^var usageColumns = .*$/m)[0],context);
 context.renderUsage({'2026-12-28':{counts:{visits:1200,opened:3},from:{google:2,[hostile]:1}},'2026-11-30':{counts:{visits:5}},'2026-11-29':{counts:{visits:7000}},'2026-01-01':{counts:{visits:9000}}},'2026-12-29');
 assert.match(elements.get('usage-list').innerHTML,/Last 30 days<\/td><td>1,205<\/td>[^]*2026-12-28<\/td><td>1,200<\/td>[^]*Google 2/);

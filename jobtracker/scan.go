@@ -111,6 +111,7 @@ func scanSource(ctx context.Context, query string, pages int, source string) (re
 	}
 	if scope.refresh {
 		args = append(args, "-max-jobs", "20000") // The boards are read once for several lists.
+		args = append(args, descriptionArgs()...)
 	}
 	if scope.days > 0 {
 		args = append(args, "-days", fmt.Sprint(scope.days))
@@ -269,12 +270,13 @@ func alertable(jobs []Job) []Job {
 	return kept
 }
 
-// proxyWarnings logs when the scraper's proxies fail and drops its other notes.
+// proxyWarnings logs when the scraper's proxies fail or it can't keep
+// descriptions, and drops its other notes.
 type proxyWarnings struct{}
 
 func (proxyWarnings) Write(text []byte) (int, error) {
 	for _, line := range strings.Split(string(text), "\n") {
-		if strings.HasPrefix(line, "Proxy rotation:") {
+		if strings.HasPrefix(line, "Proxy rotation:") || strings.HasPrefix(line, "Descriptions are not kept:") {
 			log.Print(line)
 		}
 	}

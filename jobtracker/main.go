@@ -64,7 +64,7 @@ type Job struct {
 	// LinkedIn job's own page was read for it. Change the stored name when the
 	// rules in internal/utils/details.go change, to have the pages read again.
 	Details        *JobDetails `json:"details,omitempty"`
-	DetailsChecked bool        `json:"details_checked_1,omitempty"`
+	DetailsChecked bool        `json:"details_checked_2,omitempty"`
 	// International is set for jobs that are only outside the United States.
 	International bool      `json:"international,omitempty"`
 	Source        string    `json:"source"`
@@ -81,6 +81,8 @@ type JobDetails struct {
 	Citizen   string   `json:"citizen,omitempty"`   // "citizen", or "person" if permanent residents qualify too
 	Visa      string   `json:"visa,omitempty"`      // "yes" if it sponsors, "no" if it doesn't
 	Needs     []string `json:"needs,omitempty"`     // The first few requirements, shortened.
+	Skills    []string `json:"skills,omitempty"`    // Named in the description, required ones first.
+	Text      string   `json:"text,omitempty"`      // Which kept description it is, if they are kept.
 }
 
 // JobStore represents the stored job data
@@ -173,6 +175,7 @@ func main() {
 
 	if *listsOnly {
 		err := refreshReadyLists(context.Background(), scanAll)
+		pruneDescriptions(time.Now())
 		trace.Flush()
 		if err != nil {
 			log.Fatal(err)
@@ -196,6 +199,7 @@ func main() {
 			}
 			trace.Flush()
 		}
+		pruneDescriptions(time.Now())
 		if err != nil {
 			log.Print(err)
 			os.Exit(1)

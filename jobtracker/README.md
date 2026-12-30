@@ -79,6 +79,17 @@ filters for them. The scraper reads these with fixed rules in
 check the posting before relying on them. Company boards send descriptions with
 their listings; LinkedIn's are read from each job's page, together with pay.
 
+Skills come from a fixed list in `internal/utils/skills.go`, matched mainly in
+the parts that say what is required or helps, up to 12 a job with the required
+ones first. Names that are also ordinary words, such as Go, R, C or Rust, count
+only next to another skill or a word like "programming". The skill filter needs
+every skill you add, and **Typical pay** shows which skills the jobs ask for most.
+
+Scans keep the text of each description in `postings/` in the data folder, for
+later features. It is never sent to visitors, backups leave it out, and a text no
+saved job has used for 90 days is deleted. When the rules for LinkedIn pages
+change, rename the stored `details_checked_*` field so that they are read again.
+
 ### Posting dates and job history
 
 Cards say when a job was posted, as its source states it. A date can be when a

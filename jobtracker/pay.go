@@ -155,7 +155,7 @@ func readPostedPay(ctx context.Context, links []string, found func(link string, 
 		}
 		span.End("")
 	}()
-	command := exec.CommandContext(ctx, findSalarySleuthExecutable(), "-nobanner", "-posted-pay")
+	command := exec.CommandContext(ctx, findSalarySleuthExecutable(), append(descriptionArgs(), "-nobanner", "-posted-pay")...)
 	command.Env = traceEnvironment(ctx)
 	command.Stdin = strings.NewReader(strings.Join(links, "\n") + "\n")
 	command.Stderr = proxyWarnings{}

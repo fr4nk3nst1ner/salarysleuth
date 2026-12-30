@@ -262,7 +262,7 @@ func TestFiltersAgree(t *testing.T) {
 	}
 	cfg := getDefaultConfig()
 	jobs := TagJobs([]Job{
-		{Title: "Senior Penetration Tester (OSCP)", Company: "Acme", Location: "Remote - US", SalaryRange: "$180,000 - $220,000", Source: "linkedin", Details: &JobDetails{Years: 5, Clearance: "active", Citizen: "citizen"}},
+		{Title: "Senior Penetration Tester (OSCP)", Company: "Acme", Location: "Remote - US", SalaryRange: "$180,000 - $220,000", Source: "linkedin", Details: &JobDetails{Years: 5, Clearance: "active", Citizen: "citizen", Skills: []string{"Python", "Burp Suite", "C++"}}},
 		{Title: "Red Team Operator", Company: "Globex", Location: "New York, NY", SalaryRange: "$90/hr", Source: "greenhouse", Details: &JobDetails{Years: 3, Clearance: "helpful", Visa: "yes"}},
 		{Title: "Security Engineer", Company: "Initech", Location: "Austin, Texas, United States", SalaryRange: noPay, Source: "lever", Details: &JobDetails{Clearance: "obtain", Visa: "no"}},
 		{Title: "Security Guard", Company: "Umbrella", Location: "Washington, D.C.", Source: "linkedin"},
@@ -273,6 +273,7 @@ func TestFiltersAgree(t *testing.T) {
 		{Category: "penetration_testing"}, {Category: "none"}, {Level: "senior"}, {Level: "junior"}, {Certification: "oscp"}, {Source: "lever"},
 		{MinPay: 180000}, {MinPay: 200000}, {HasPay: true}, {Remote: true}, {Hide: "senior, ,Red team"}, {Hide: " , "},
 		{MaxYears: 3}, {MaxYears: 5}, {Clearance: "hide"}, {Clearance: "only"}, {Visa: "yes"}, {Visa: "hide"},
+		{Skills: "python"}, {Skills: " C++ ,, Burp Suite"}, {Skills: "Python,Go"}, {Skills: "Java"}, {Skills: " , "},
 		{Place: "Texas"}, {Place: "tx"}, {Place: "Austin,  TX"}, {Place: "Austin, OR"}, {Place: "Washington"}, {Place: "Washington, DC", Excluded: true},
 		{Place: "new york"}, {Place: "D.C.", Excluded: true}, {Place: "Washington DC", Excluded: true}, {Place: "Washington, D.C.", Excluded: true}, {Place: "a,b,c"}, {Place: ", TX"}, {Place: "york"}, {Place: "Tokyo", International: true}}
 	var matches [][]bool
