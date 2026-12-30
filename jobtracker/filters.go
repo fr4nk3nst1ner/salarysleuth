@@ -87,7 +87,7 @@ func postedWithin(day string, days int) bool {
 		return false
 	}
 	today, _ := time.Parse(time.DateOnly, time.Now().Format(time.DateOnly))
-	return today.Sub(posted) <= time.Duration(days)*24*time.Hour
+	return int(today.Sub(posted).Hours()/24) <= days
 }
 
 // matchesDetails mirrors the page.
