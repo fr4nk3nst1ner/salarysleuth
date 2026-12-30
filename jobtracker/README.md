@@ -199,6 +199,13 @@ with under 5 open roles have a page but ask search engines to skip it, and a pay
 page needs 20 roles from 8 employers. Set `WEB_SITE_URL` for `/sitemap.xml` and
 canonical links.
 
+### What earlier scans saw
+
+A job on a company board says when it was posted again after being taken down
+(within 60 days, with a newer date and no other opening for the same role and
+place), and when its posted pay went up or down. This comes from the job history,
+so it only covers the time since that began.
+
 ### Email alerts
 
 With `SMTP_HOST`, `SMTP_FROM` and `WEB_SITE_URL` set (see `.env.example`), every

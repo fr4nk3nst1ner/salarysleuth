@@ -101,6 +101,14 @@
 					</select>
 				</div>
 				<div>
+					<select id="filter-posted" class="field" aria-label="Posted" title="By the date on the job ad. Jobs without one are left out." onchange="userApplyFilters()">
+						<option value="">Posted any time</option>
+						<option value="7">Posted in the last 7 days</option>
+						<option value="30">Posted in the last 30 days</option>
+						<option value="90">Posted in the last 90 days</option>
+					</select>
+				</div>
+				<div>
 					<select id="filter-years" class="field" aria-label="Experience asked for" title="Jobs whose description asks for this much experience or less. Jobs that don't say are left out." onchange="userApplyFilters()">
 						<option value="">Any experience</option>
 						<option value="1">1 year or less</option>

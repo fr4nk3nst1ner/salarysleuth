@@ -103,7 +103,7 @@ function applyFilters() {
 }
 
 function updateFilterCount() {
-	var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-min-pay', 'filter-place', 'filter-years', 'filter-clearance', 'filter-visa', 'filter-skills', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
+	var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-min-pay', 'filter-place', 'filter-posted', 'filter-years', 'filter-clearance', 'filter-visa', 'filter-skills', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
 		+ ['filter-remote', 'filter-new', 'filter-salary-only', 'filter-show-excluded', 'filter-exact-match'].filter(function(id) { return document.getElementById(id).checked; }).length;
 	document.getElementById('filters-toggle').textContent = on ? 'Filters (' + on + ')' : 'Filters';
 }
@@ -195,7 +195,7 @@ function readFilters() {
 	var filter = {
 		q: value('search-input'), category: value('filter-category'), level: value('filter-level'), cert: value('filter-cert'),
 		source: value('filter-source'), pay: Number(value('filter-min-pay')) || 0, place: value('filter-place'), hide: value('filter-exclude-words'),
-		years: Number(value('filter-years')) || 0, clearance: value('filter-clearance'), visa: value('filter-visa'), skills: value('filter-skills'),
+		posted: Number(value('filter-posted')) || 0, years: Number(value('filter-years')) || 0, clearance: value('filter-clearance'), visa: value('filter-visa'), skills: value('filter-skills'),
 		remote: checked('filter-remote'), salary: checked('filter-salary-only'), excluded: checked('filter-show-excluded'), international: checked('include-international')
 	};
 	// Category, certification and exclude rules only describe the security list.
@@ -216,6 +216,7 @@ function matchesFilters(j, f) {
 	if (f.salary && !postedPay(j.job)) return false;
 	if (f.pay && !((j.tags.pay_high || 0) >= f.pay)) return false;
 	if (f.place && !inPlace(j, f.place)) return false;
+	if (f.posted && !((dayOf(Date.now()) - Date.parse(j.job.posted)) / 86400000 <= f.posted)) return false;
 	var details = j.job.details || {}, needsClearance = details.clearance === 'active' || details.clearance === 'obtain';
 	var skills = (details.skills || []).map(function(skill) { return skill.toLowerCase(); });
 	if ((f.skills || '').toLowerCase().split(',').some(function(skill) { return skill.trim() && skills.indexOf(skill.trim()) === -1; })) return false;
@@ -354,7 +355,7 @@ function showNewCount() {
 var linkFields = {
 	q: 'search-input', category: 'filter-category', level: 'filter-level', cert: 'filter-cert', source: 'filter-source',
 	pay: 'filter-min-pay', place: 'filter-place', hide: 'filter-exclude-words', sort: 'filter-sort',
-	years: 'filter-years', clearance: 'filter-clearance', visa: 'filter-visa', skills: 'filter-skills',
+	posted: 'filter-posted', years: 'filter-years', clearance: 'filter-clearance', visa: 'filter-visa', skills: 'filter-skills',
 	remote: 'filter-remote', salary: 'filter-salary-only', excluded: 'filter-show-excluded', international: 'include-international'
 };
 var readyList = ''; // The ready-made list being shown, such as software.
@@ -473,6 +474,17 @@ function timeAgo(day) {
 	return some(Math.floor(days / 365), 'year');
 }
 
+// What earlier scans saw of the job (job_past.go).
+function renderPast(past) {
+	past = past || {};
+	var times = function(count) { return count > 1 ? ' ' + Number(count) + ' times' : ''; };
+	var badge = function(text, title) { return '<span class="badge badge-past" title="' + escapeHtml(title) + '">' + escapeHtml(text) + '</span>'; };
+	var was = past.pay_was ? 'It was ' + past.pay_was + ' before the last change.' : '';
+	return (past.again ? badge('Posted again' + times(past.again), 'The company took this role down and posted it anew. It was first posted on ' + past.since + '.') : '') +
+		(past.raised ? badge('Pay raised' + times(past.raised), was) : '') +
+		(past.lowered ? badge('Pay lowered' + times(past.lowered), was) : '');
+}
+
 // How the pay compares with US jobs of the same level (pay_rank.go).
 function payContext(tags) {
 	var rank = Number(tags.pay_rank);
@@ -527,6 +539,7 @@ function renderJobCard(group) {
 		tagsHTML += '<span class="badge badge-excluded">' + escapeHtml(tags.exclude_reason) + '</span>';
 	}
 
+	tagsHTML += renderPast(tags.past);
 	var asks = renderDetails(group.jobs, taggedJob);
 	tagsHTML += asks.badges;
 

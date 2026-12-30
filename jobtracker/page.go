@@ -64,7 +64,7 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 	})
 
 	// Tag all jobs
-	taggedJobs := linkCompanies(rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), true))
+	taggedJobs := addPageFacts(rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), true))
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 

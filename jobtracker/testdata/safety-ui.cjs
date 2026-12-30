@@ -20,7 +20,7 @@ vm.createContext(context);
 vm.runInContext(shipped('escapeHtml'),context);
 const hostile = `"'><img src=x onerror=globalThis.compromised=true>&`;
 assert.equal(context.escapeHtml(hostile),'&quot;&#39;&gt;&lt;img src=x onerror=globalThis.compromised=true&gt;&amp;','quotes must be escaped in attributes as well as text');
-for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','payContext','dayOf','timeAgo','isNewGroup','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
+for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','renderPast','payContext','dayOf','timeAgo','isNewGroup','renderJobCard','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
  vm.runInContext(shipped(name),context);
 }
 for(const bad of ['javascript:alert(1)','data:text/html,bad','//evil.test','/relative','java\nscript:alert(1)',' https://user:password@example.test']) {
@@ -42,9 +42,11 @@ assert(!/Not Available/.test(card({job:{...job,salary_range:'Not Available'},tag
 const ranked=rank=>card({job:{...job,salary_range:'$1'},tags:{...tags,pay_rank:rank,pay_group:hostile,pay_employers:hostile}});
 assert(ranked(92).includes('Top 10% pay')&&ranked(80).includes('Top 25% pay')&&ranked(50).includes('Typical pay')&&ranked(5).includes('Lower pay than most'));
 assert(!paid.includes('pay-context'),'no comparison without enough similar jobs');outputs.push(ranked(92));
+const past=card({job,tags:{...tags,company_page:hostile,past:{again:2,since:hostile,raised:1,lowered:hostile,pay_was:hostile}}});
+assert(past.includes('Posted again 2 times')&&past.includes('Pay raised<')&&!past.includes('href="&quot;')&&!paid.includes('badge-past'),'what earlier scans saw');outputs.push(past);
 context.renderSavedJobsList([{...job,job_id:hostile,saved_at:'2026-12-28',note:hostile,stage:hostile,stage_at:'2026-12-28'}]);outputs.push(elements.get('saved-jobs-list').innerHTML);
 outputs.push(context.renderHistoryEntry({type:'custom_search',id:hostile,query:hostile,result_count:1,results_file:'one.json'},false));
-outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile,place:hostile,min_pay:hostile,max_years:hostile,clearance:hostile,visa:hostile,skills:hostile,source:hostile,exclude_words:hostile},result_count:1},false));
+outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile,place:hostile,min_pay:hostile,max_years:hostile,posted_days:hostile,clearance:hostile,visa:hostile,skills:hostile,source:hostile,exclude_words:hostile},result_count:1},false));
 vm.runInContext(source.match(/^var usageColumns = .*$/m)[0],context);
 context.renderUsage({'2026-12-28':{counts:{visits:1200,opened:3},from:{google:2,[hostile]:1}},'2026-11-30':{counts:{visits:5}},'2026-11-29':{counts:{visits:7000}},'2026-01-01':{counts:{visits:9000}}},'2026-12-29');
 assert.match(elements.get('usage-list').innerHTML,/Last 30 days<\/td><td>1,205<\/td>[^]*2026-12-28<\/td><td>1,200<\/td>[^]*Google 2/);

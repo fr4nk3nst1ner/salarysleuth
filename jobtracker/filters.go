@@ -22,6 +22,7 @@ type ListFilter struct {
 	Place         string `json:"place,omitempty"`
 	Hide          string `json:"hide,omitempty"`
 	MaxYears      int    `json:"years,omitempty"`     // Of experience asked for. Jobs that don't say are left out.
+	Days          int    `json:"posted,omitempty"`    // Since it was posted, at most. Jobs without a date are left out.
 	Clearance     string `json:"clearance,omitempty"` // "hide" or "only" jobs that need one
 	Visa          string `json:"visa,omitempty"`      // "yes" for sponsors, "hide" for jobs closed to visa holders
 	Skills        string `json:"skills,omitempty"`    // Separated by commas; a job must name them all.
@@ -62,6 +63,7 @@ func (f ListFilter) matches(job TaggedJob) bool {
 		f.Level != "" && tags.Level != f.Level,
 		f.Source != "" && job.Job.Source != f.Source,
 		f.Remote && !tags.IsRemote,
+		f.Days > 0 && !postedWithin(job.Job.Posted, f.Days),
 		f.HasPay && (job.Job.SalaryRange == "" || job.Job.SalaryRange == noPay),
 		f.MinPay > 0 && tags.PayHigh < float64(f.MinPay),
 		!inPlace(job, f.Place),
@@ -76,6 +78,16 @@ func (f ListFilter) matches(job TaggedJob) bool {
 	text := strings.ToLower(strings.TrimSpace(f.Text))
 	return text == "" || strings.Contains(title, text) || strings.Contains(strings.ToLower(job.Job.Company), text) ||
 		strings.Contains(strings.ToLower(job.Job.Location), text)
+}
+
+// postedWithin mirrors the page: both count calendar days.
+func postedWithin(day string, days int) bool {
+	posted, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return false
+	}
+	today, _ := time.Parse(time.DateOnly, time.Now().Format(time.DateOnly))
+	return today.Sub(posted) <= time.Duration(days)*24*time.Hour
 }
 
 // matchesDetails mirrors the page.
@@ -174,6 +186,9 @@ func (f ListFilter) name(cfg *AppConfig) string {
 	if f.MaxYears > 0 {
 		add(fmt.Sprintf("%d years or less", f.MaxYears))
 	}
+	if f.Days > 0 {
+		add(fmt.Sprintf("posted in the last %d days", f.Days))
+	}
 	add(map[string]string{"hide": "no clearance needed", "only": "needs a clearance"}[f.Clearance])
 	add(map[string]string{"yes": "sponsors visas", "hide": "open to visa holders"}[f.Visa])
 	add(strings.Join(strings.FieldsFunc(f.Skills, func(r rune) bool { return r == ',' }), " and "))
@@ -206,6 +221,9 @@ func (f ListFilter) link() string {
 	}
 	if f.MaxYears > 0 {
 		values.Set("years", strconv.Itoa(f.MaxYears))
+	}
+	if f.Days > 0 {
+		values.Set("posted", strconv.Itoa(f.Days))
 	}
 	for name, on := range map[string]bool{"remote": f.Remote, "salary": f.HasPay, "excluded": f.Excluded, "international": f.International} {
 		if on {

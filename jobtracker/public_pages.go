@@ -71,6 +71,7 @@ type publicPage struct {
 type publicSite struct {
 	pages     map[string]publicPage // By path.
 	companies map[string]string     // Company name to its page.
+	past      map[string]jobPast    // By job ID.
 }
 
 var publicPages atomic.Pointer[publicSite]
@@ -386,6 +387,9 @@ func buildPublicSite(now time.Time) (*publicSite, error) {
 		companies[slug].Roles = append(companies[slug].Roles, role)
 		site.companies[role.Job.Company] = "/company/" + slug
 	}
+	if site.past, err = recordedPast(); err != nil {
+		log.Printf("Past of jobs not shown: %v", err)
+	}
 	address := siteURL()
 	var failed error
 	add := func(page pageData) {
@@ -657,20 +661,6 @@ func companyTrends(now time.Time) map[string]*companyTrend {
 		}
 	}
 	return trends
-}
-
-// linkCompanies tells the page which companies have a page of their own.
-func linkCompanies(jobs []TaggedJob) []TaggedJob {
-	site := publicPages.Load()
-	if site == nil {
-		return jobs
-	}
-	for i := range jobs {
-		if slices.Contains(boardSources, jobs[i].Job.Source) {
-			jobs[i].Tags.CompanyPage = site.companies[jobs[i].Job.Company]
-		}
-	}
-	return jobs
 }
 
 func handlePublicPage(w http.ResponseWriter, r *http.Request) {
