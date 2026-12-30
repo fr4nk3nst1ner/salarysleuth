@@ -116,7 +116,7 @@ function toggleAccountPanel() {
 }
 
 function changeAccount(action) {
-	if (action === 'delete' && !confirm('Delete your account, with its saved jobs, notes, history and alerts? This can\'t be undone.')) return;
+	if (action === 'delete' && !confirm('Delete your account, with its saved jobs, notes, profile, history and alerts? This can\'t be undone.')) return;
 	fetch('/api/account', {
 		method: 'POST',
 		credentials: 'same-origin',

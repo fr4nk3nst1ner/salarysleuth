@@ -15,10 +15,11 @@ function resetFilters() {
 	document.getElementById('filter-exclude-words').value = '';
 	var searchInput = document.getElementById('search-input');
 	if (searchInput) searchInput.value = '';
+	keepSort();
 	applyFilters();
 }
 
 initFilters();
 openLink();
 applyFilters();
-window.addEventListener('hashchange', function() { openLink(); applyFilters(); });
+window.addEventListener('hashchange', function() { openLink(); checkFitSort(); applyFilters(); });
