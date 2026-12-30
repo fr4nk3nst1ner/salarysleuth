@@ -18,6 +18,7 @@ function saveFilterHistory(resultCount) {
 		source: document.getElementById('filter-source').value,
 		min_pay: document.getElementById('filter-min-pay').value,
 		place: document.getElementById('filter-place').value.trim(),
+		posted_days: document.getElementById('filter-posted').value,
 		max_years: document.getElementById('filter-years').value,
 		clearance: document.getElementById('filter-clearance').value,
 		visa: document.getElementById('filter-visa').value,
@@ -166,6 +167,7 @@ function renderHistoryEntry(entry, showUsername) {
 		}
 		if (f.place) parts.push(escapeHtml(f.place));
 		if (f.min_pay) parts.push('$' + Math.round(Number(f.min_pay) / 1000) + 'k or more');
+		if (f.posted_days) parts.push('posted in the last ' + escapeHtml(f.posted_days) + ' days');
 		if (f.max_years) parts.push(escapeHtml(f.max_years) + ' years or less');
 		if (f.clearance) parts.push(f.clearance === 'only' ? 'Needs a clearance' : 'No clearance needed');
 		if (f.skills) parts.push(escapeHtml(f.skills.split(',').join(' and ')));
@@ -224,6 +226,7 @@ function replayFilter(filtersJson) {
 	document.getElementById('filter-source').value = f.source || '';
 	document.getElementById('filter-min-pay').value = f.min_pay || '';
 	document.getElementById('filter-place').value = f.place || '';
+	document.getElementById('filter-posted').value = f.posted_days || '';
 	document.getElementById('filter-years').value = f.max_years || '';
 	document.getElementById('filter-clearance').value = f.clearance || '';
 	document.getElementById('filter-visa').value = f.visa || '';

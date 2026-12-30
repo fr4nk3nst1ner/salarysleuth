@@ -11,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -71,6 +70,7 @@ type publicPage struct {
 type publicSite struct {
 	pages     map[string]publicPage // By path.
 	companies map[string]string     // Company name to its page.
+	past      map[string]jobPast    // By job ID.
 }
 
 var publicPages atomic.Pointer[publicSite]
@@ -90,7 +90,7 @@ func startPublicPages() {
 	go func() {
 		var made string
 		for {
-			if state := publicSourcesState(time.Now()); state != made {
+			if state := listsState(); state != made {
 				if site, err := buildPublicSite(time.Now()); err != nil {
 					log.Printf("Public pages not updated: %v", err)
 				} else {
@@ -101,21 +101,6 @@ func startPublicPages() {
 			time.Sleep(publicPagesCheck)
 		}
 	}()
-}
-
-// publicSourcesState changes when the pages need to be made again.
-func publicSourcesState(now time.Time) string {
-	files := []string{filepath.Join(config.DataDir, "jobs.json")}
-	for _, list := range readyLists {
-		files = append(files, list.file())
-	}
-	state := now.Format(time.DateOnly) // Ages are in days.
-	for _, file := range files {
-		if info, err := os.Stat(file); err == nil {
-			state += info.ModTime().String()
-		}
-	}
-	return state
 }
 
 // openRole is one role of a company, however many places list it. The same title
@@ -402,6 +387,9 @@ func buildPublicSite(now time.Time) (*publicSite, error) {
 		companies[slug].Roles = append(companies[slug].Roles, role)
 		site.companies[role.Job.Company] = "/company/" + slug
 	}
+	if site.past, err = recordedPast(); err != nil {
+		log.Printf("Past of jobs not shown: %v", err)
+	}
 	address := siteURL()
 	var failed error
 	add := func(page pageData) {
@@ -682,20 +670,6 @@ func companyTrends(now time.Time) map[string]*companyTrend {
 		delete(trends, slug)
 	}
 	return trends
-}
-
-// linkCompanies tells the page which companies have a page of their own.
-func linkCompanies(jobs []TaggedJob) []TaggedJob {
-	site := publicPages.Load()
-	if site == nil {
-		return jobs
-	}
-	for i := range jobs {
-		if slices.Contains(boardSources, jobs[i].Job.Source) {
-			jobs[i].Tags.CompanyPage = site.companies[jobs[i].Job.Company]
-		}
-	}
-	return jobs
 }
 
 func handlePublicPage(w http.ResponseWriter, r *http.Request) {

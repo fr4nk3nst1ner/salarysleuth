@@ -199,6 +199,19 @@ with under 5 open roles have a page but ask search engines to skip it, and a pay
 page needs 20 roles from 8 employers. Set `WEB_SITE_URL` for `/sitemap.xml` and
 canonical links.
 
+### What earlier scans saw
+
+A job on a company board says when it was posted again after being taken down
+(within 60 days, with a newer date and no other opening for the same role and
+place), and when its posted pay went up or down. This comes from the job history,
+so it only covers the time since that began.
+
+### RSS feeds
+
+*RSS feed* copies an address such as `/feed.xml?list=devops&remote=1` that gives
+the roles first seen in the last 30 days, with the list's filters in the address.
+It needs no account. LinkedIn jobs are left out, as on the other public pages.
+
 ### Email alerts
 
 With `SMTP_HOST`, `SMTP_FROM` and `WEB_SITE_URL` set (see `.env.example`), every

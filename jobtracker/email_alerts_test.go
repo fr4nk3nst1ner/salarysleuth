@@ -261,10 +261,11 @@ func TestFiltersAgree(t *testing.T) {
 		t.Skip("node not installed")
 	}
 	cfg := getDefaultConfig()
+	ago := func(days int) string { return time.Now().AddDate(0, 0, -days).Format(time.DateOnly) }
 	jobs := TagJobs([]Job{
-		{Title: "Senior Penetration Tester (OSCP)", Company: "Acme", Location: "Remote - US", SalaryRange: "$180,000 - $220,000", Source: "linkedin", Details: &JobDetails{Years: 5, Clearance: "active", Citizen: "citizen", Skills: []string{"Python", "Burp Suite", "C++"}}},
-		{Title: "Red Team Operator", Company: "Globex", Location: "New York, NY", SalaryRange: "$90/hr", Source: "greenhouse", Details: &JobDetails{Years: 3, Clearance: "helpful", Visa: "yes"}},
-		{Title: "Security Engineer", Company: "Initech", Location: "Austin, Texas, United States", SalaryRange: noPay, Source: "lever", Details: &JobDetails{Clearance: "obtain", Visa: "no"}},
+		{Posted: ago(7), Title: "Senior Penetration Tester (OSCP)", Company: "Acme", Location: "Remote - US", SalaryRange: "$180,000 - $220,000", Source: "linkedin", Details: &JobDetails{Years: 5, Clearance: "active", Citizen: "citizen", Skills: []string{"Python", "Burp Suite", "C++"}}},
+		{Posted: ago(8), Title: "Red Team Operator", Company: "Globex", Location: "New York, NY", SalaryRange: "$90/hr", Source: "greenhouse", Details: &JobDetails{Years: 3, Clearance: "helpful", Visa: "yes"}},
+		{Posted: ago(31), Title: "Security Engineer", Company: "Initech", Location: "Austin, Texas, United States", SalaryRange: noPay, Source: "lever", Details: &JobDetails{Clearance: "obtain", Visa: "no"}},
 		{Title: "Security Guard", Company: "Umbrella", Location: "Washington, D.C.", Source: "linkedin"},
 		{Title: "Junior SOC Analyst", Company: "Hooli", Location: "Spokane, Washington", SalaryRange: "$60K", Source: "ashby"},
 		{Title: "Red Team Lead", Company: "東京", Location: "Tokyo, Japan", International: true, Source: "ashby"},
@@ -272,7 +273,7 @@ func TestFiltersAgree(t *testing.T) {
 	filters := []ListFilter{{}, {International: true, Excluded: true}, {Text: " ACME "}, {Text: "austin"}, {Text: "東京", International: true},
 		{Category: "penetration_testing"}, {Category: "none"}, {Level: "senior"}, {Level: "junior"}, {Certification: "oscp"}, {Source: "lever"},
 		{MinPay: 180000}, {MinPay: 200000}, {HasPay: true}, {Remote: true}, {Hide: "senior, ,Red team"}, {Hide: " , "},
-		{MaxYears: 3}, {MaxYears: 5}, {Clearance: "hide"}, {Clearance: "only"}, {Visa: "yes"}, {Visa: "hide"},
+		{Days: 7}, {Days: 30}, {Days: 90}, {Days: 10000000}, {MaxYears: 3}, {MaxYears: 5}, {Clearance: "hide"}, {Clearance: "only"}, {Visa: "yes"}, {Visa: "hide"},
 		{Skills: "python"}, {Skills: " C++ ,, Burp Suite"}, {Skills: "Python,Go"}, {Skills: "Java"}, {Skills: " , "},
 		{Place: "Texas"}, {Place: "tx"}, {Place: "Austin,  TX"}, {Place: "Austin, OR"}, {Place: "Washington"}, {Place: "Washington, DC", Excluded: true},
 		{Place: "new york"}, {Place: "D.C.", Excluded: true}, {Place: "Washington DC", Excluded: true}, {Place: "Washington, D.C.", Excluded: true}, {Place: "a,b,c"}, {Place: ", TX"}, {Place: "york"}, {Place: "Tokyo", International: true}}

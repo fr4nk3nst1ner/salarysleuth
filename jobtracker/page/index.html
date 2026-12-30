@@ -101,6 +101,14 @@
 					</select>
 				</div>
 				<div>
+					<select id="filter-posted" class="field" aria-label="Posted" title="By the date on the job ad. Jobs without one are left out." onchange="userApplyFilters()">
+						<option value="">Posted any time</option>
+						<option value="7">Posted in the last 7 days</option>
+						<option value="30">Posted in the last 30 days</option>
+						<option value="90">Posted in the last 90 days</option>
+					</select>
+				</div>
+				<div>
 					<select id="filter-years" class="field" aria-label="Experience asked for" title="Jobs whose description asks for this much experience or less. Jobs that don't say are left out." onchange="userApplyFilters()">
 						<option value="">Any experience</option>
 						<option value="1">1 year or less</option>
@@ -165,6 +173,7 @@
 				<button id="close-search-results" class="btn-reset hidden" onclick="closeSearchResults()">Back to security jobs</button>
 				<button id="pay-btn" class="btn-reset" aria-expanded="false" aria-controls="pay-panel" onclick="togglePay()">Typical pay</button>
 				<button id="copy-link-btn" class="btn-reset" title="Copy a link to this list with its filters" onclick="copyLink()">Copy link</button>
+				<button id="copy-feed-btn" class="btn-reset" title="Copy an address a feed reader can follow for new jobs that match" onclick="copyFeed()">RSS feed</button>
 				<button id="email-alert-btn" class="btn-reset hidden" title="Get an email when new jobs match these filters" onclick="addEmailAlert()">Email me new ones</button>
 				<button id="clear-results-btn" class="btn-reset hidden" onclick="clearResultsForUser()">Clear list</button>
 				<button id="restore-results-btn" class="btn-reset hidden" onclick="restoreResults()">Restore list</button>

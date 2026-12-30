@@ -5,7 +5,7 @@ const { shipped } = require('./page.cjs');
 const { jobs, filters, matches, states } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const context = { stateNames: states };
 vm.createContext(context);
-for (const name of ['postedPay', 'inPlace', 'matchesFilters']) {
+for (const name of ['postedPay', 'dayOf', 'inPlace', 'matchesFilters']) {
   vm.runInContext(shipped(name), context);
 }
 let wrong = 0;

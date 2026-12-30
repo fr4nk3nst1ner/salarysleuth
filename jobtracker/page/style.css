@@ -389,6 +389,7 @@ footer a { text-decoration: none; }
 .badge-status-used { background: rgba(168, 153, 132, 0.15); color: var(--text-muted); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
 .badge-status-expired { background: rgba(251, 73, 52, 0.15); color: var(--danger); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
 .badge-status-active { background: rgba(131, 165, 152, 0.15); color: var(--accent-primary); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.7rem; }
+.badge-past { background: rgba(216, 166, 87, 0.12); color: var(--salary); }
 
 .btn-login {
 	display: inline-flex;
