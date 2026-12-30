@@ -109,6 +109,7 @@ function renderSavedJobs() {
 		return '<button class="preset' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-action="saved-stage" data-id="' + stage + '">' +
 			(stage === 'all' ? 'All ' + savedJobs.length : stageNames[stage] + ' ' + counts[stage]) + '</button>';
 	}).join('');
+	renderOffers();
 	var typing = document.activeElement, draft = typing && typing.dataset && typing.dataset.field === 'note' ? { id: typing.dataset.id, text: typing.value, at: typing.selectionStart } : null;
 	renderSavedJobsList(savedStage === 'all' ? savedJobs : savedJobs.filter(function(job) { return (job.stage || '') === savedStage; }));
 	// Redrawing must not drop a note someone is still typing.
@@ -179,6 +180,7 @@ function renderSavedJobsList(jobs) {
 			'</div>' +
 			(salaryHtml ? '<div style="margin-bottom:0.5rem">' + salaryHtml + '</div>' : '') +
 			'<textarea class="field saved-job-note" maxlength="2000" rows="1" placeholder="Notes, e.g. who you spoke to" aria-label="Notes for ' + escapeHtml(job.title) + '" data-field="note" data-id="' + escapeHtml(job.job_id) + '">' + escapeHtml(job.note) + '</textarea>' +
+			(job.stage === 'offer' || job.offer ? offerForm(job) : '') +
 			'<div class="saved-job-actions">' +
 				'<select class="field" aria-label="Stage of ' + escapeHtml(job.title) + '" data-field="stage" data-id="' + escapeHtml(job.job_id) + '">' +
 					Object.keys(stageNames).map(function(stage) { return '<option value="' + stage + '"' + (stage === (job.stage || '') ? ' selected' : '') + '>' + stageNames[stage] + '</option>'; }).join('') +
@@ -193,7 +195,7 @@ function renderSavedJobsList(jobs) {
 
 function unsaveJob(jobId) {
 	var job = savedJobs.find(function(j) { return j.job_id === jobId; });
-	if (job && (job.note || job.stage) && !confirm('Remove this job, with its stage and note?')) return;
+	if (job && (job.note || job.stage || job.offer) && !confirm('Remove this job, with its ' + (job.offer ? 'stage, note and offer?' : 'stage and note?'))) return;
 	fetch('/api/saved', {
 		method: 'DELETE',
 		credentials: 'same-origin',

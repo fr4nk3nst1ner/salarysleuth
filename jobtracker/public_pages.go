@@ -71,6 +71,7 @@ type publicSite struct {
 	pages     map[string]publicPage // By path.
 	companies map[string]string     // Company name to its page.
 	past      map[string]jobPast    // By job ID.
+	roles     []*openRole
 }
 
 var publicPages atomic.Pointer[publicSite]
@@ -377,7 +378,7 @@ func buildPublicSite(now time.Time) (*publicSite, error) {
 	if err != nil {
 		return nil, err
 	}
-	site := &publicSite{pages: make(map[string]publicPage), companies: make(map[string]string)}
+	site := &publicSite{pages: make(map[string]publicPage), companies: make(map[string]string), roles: roles}
 	companies := make(map[string]*companyRoles)
 	for _, role := range roles {
 		slug := companySlug(role.Job.Company)

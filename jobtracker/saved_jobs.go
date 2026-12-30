@@ -22,6 +22,7 @@ type SavedJob struct {
 	// Stage is how far an application is; empty means only saved.
 	Stage   string     `json:"stage,omitempty"`
 	StageAt *time.Time `json:"stage_at,omitempty"`
+	Offer   *JobOffer  `json:"offer,omitempty"`
 }
 
 // applicationStages are the steps a saved job can be in, besides only saved.
@@ -36,7 +37,7 @@ var savedJobsMu sync.RWMutex
 
 const (
 	maxSavedJobs  = 1000
-	maxSavedBytes = 2 << 20 // The whole file, which is read for every request.
+	maxSavedBytes = 3 << 20 // The whole file, which is read for every request.
 	maxSavedText  = 300
 	maxSavedNote  = 2000
 	maxSavedID    = 200
@@ -115,8 +116,9 @@ func addSavedJob(username string, job SavedJob) (bool, error) {
 	return true, nil
 }
 
-// updateSavedJob changes the stage, the note, or both; nil leaves one as it is.
-func updateSavedJob(username, jobID string, stage, note *string) (SavedJob, bool, error) {
+// updateSavedJob changes the stage, the note or the offer; nil leaves one as
+// it is, and an empty offer removes it.
+func updateSavedJob(username, jobID string, stage, note *string, offer *JobOffer) (SavedJob, bool, error) {
 	savedJobsMu.Lock()
 	defer savedJobsMu.Unlock()
 
@@ -138,6 +140,11 @@ func updateSavedJob(username, jobID string, stage, note *string) (SavedJob, bool
 		}
 		if note != nil {
 			job.Note = shorten(*note, maxSavedNote)
+		}
+		if offer != nil {
+			if job.Offer = offer; offer.empty() {
+				job.Offer = nil
+			}
 		}
 		if out, err := json.MarshalIndent(store, "", "  "); err != nil || len(out) > maxSavedBytes {
 			return SavedJob{}, true, errTooManySavedJobs
@@ -222,7 +229,7 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req = req.shortened()
-		req.SavedAt, req.Stage, req.StageAt = time.Now(), "", nil
+		req.SavedAt, req.Stage, req.StageAt, req.Offer = time.Now(), "", nil, nil
 		if !lockRequestAccount(w, r) {
 			return
 		}
@@ -253,9 +260,10 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPatch:
 		var req struct {
-			JobID string  `json:"job_id"`
-			Stage *string `json:"stage"`
-			Note  *string `json:"note"`
+			JobID string    `json:"job_id"`
+			Stage *string   `json:"stage"`
+			Note  *string   `json:"note"`
+			Offer *JobOffer `json:"offer"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			jsonError(w, "Invalid request", http.StatusBadRequest)
@@ -265,11 +273,17 @@ func handleSavedJobs(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "Unknown stage", http.StatusBadRequest)
 			return
 		}
+		if req.Offer != nil {
+			if problem := req.Offer.problem(); problem != "" {
+				jsonError(w, problem, http.StatusBadRequest)
+				return
+			}
+		}
 		if !lockRequestAccount(w, r) {
 			return
 		}
 		defer userStoreMu.RUnlock()
-		job, found, err := updateSavedJob(username, req.JobID, req.Stage, req.Note)
+		job, found, err := updateSavedJob(username, req.JobID, req.Stage, req.Note, req.Offer)
 		if err == errTooManySavedJobs {
 			jsonError(w, "Your saved list is full. Shorten some notes or remove some jobs first.", http.StatusConflict)
 			return

@@ -793,3 +793,20 @@ footer a { text-decoration: none; }
 .account-form label { font-size: 0.85rem; color: var(--text-secondary); }
 .account-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.4rem; }
 .recovery-code { padding: 0.7rem; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-primary); font-family: monospace; font-size: 1rem; text-align: center; user-select: all; overflow-wrap: anywhere; }
+
+.offer { margin-bottom: 0.75rem; padding: 0.6rem 0.75rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.85rem; }
+.offer summary { cursor: pointer; font-weight: 600; }
+.offer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.6rem; margin: 0.75rem 0; }
+.offer-fields label { display: grid; gap: 0.25rem; color: var(--text-muted); font-size: 0.75rem; }
+.offer .saved-job-actions { flex-wrap: wrap; margin-top: 0.75rem; }
+.offer-position p { margin: 0.75rem 0 0.5rem; line-height: 1.5; }
+.offer-example { padding: 0.3rem 0; }
+.offers { margin-bottom: 1rem; }
+.offers h3 { margin-bottom: 0.5rem; font-size: 0.95rem; }
+.offer-scroll { overflow-x: auto; }
+.offers table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.offers th, .offers td { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--border-color); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.offers thead th { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+.offers thead span { display: block; overflow: hidden; color: var(--text-muted); font-size: 0.75rem; font-weight: 400; text-overflow: ellipsis; }
+.offers tbody th { color: var(--text-muted); font-weight: 400; text-align: left; white-space: normal; }
+.offers .offer-total th, .offers .offer-total td { color: var(--text-primary); font-weight: 600; }

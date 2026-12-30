@@ -206,6 +206,16 @@ A job on a company board says when it was posted again after being taken down
 place), and when its posted pay went up or down. This comes from the job history,
 so it only covers the time since that began.
 
+### Offers
+
+A saved job in the *Offer* stage takes the offer's base pay, bonus, sign-on, equity
+with its vesting, and benefits. Two or more are shown side by side, by first year
+and by four-year average, before tax; for shares that can't be sold yet also as if
+they end up worth nothing. *Compare with other companies* sets the base against what
+other companies' own job boards post for the same kind of role and level, in the same
+state when at least eight companies there post pay, and names the nearest higher
+ranges. Offers are stored in `saved_jobs/` and only their owner sees them.
+
 ### RSS feeds
 
 *RSS feed* copies an address such as `/feed.xml?list=devops&remote=1` that gives
