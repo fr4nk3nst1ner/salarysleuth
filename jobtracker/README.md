@@ -229,12 +229,14 @@ ranges. Offers are stored in `saved_jobs/` and only their owner sees them.
 *Draft a message* asks for more pay in the visitor's name. Claude writes it from the
 company, job title, offered base, the amount to ask for and up to five of those
 postings; nothing else is sent, and only when someone presses the button. A draft with
-a number it wasn't given is thrown away. It needs an `ANTHROPIC_API_KEY` in `.env`
+a figure it wasn't given is thrown away. It needs an `ANTHROPIC_API_KEY` in `.env`
 from the [Claude Console](https://platform.claude.com/), and without one it is hidden.
 `CLAUDE_MONTHLY_LIMIT_USD` (50 unless set) stops all requests for the month: each one
 is counted in `claude_spend.json` at the most it can cost before it is sent, then
 corrected. The admin page shows the total. Prices are set in `claude.go`; a limit in
-the Console as well is a good idea. An account gets 5 drafts a day, the site 60.
+the Console as well is a good idea. An account gets 5 drafts a day, the site 60;
+those counts start again when the site restarts, the month's total doesn't. A restored
+backup keeps the higher total.
 
 ### RSS feeds
 

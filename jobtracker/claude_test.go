@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -108,19 +110,91 @@ func TestClaudeCostsAreCounted(t *testing.T) {
 	if billed, err := claude.ask(t.Context(), question, &answer); !billed || err == nil || spent(t).Spent < 5*cost+1000*claudeOutputPrice {
 		t.Errorf("cut off: %v %v %+v", billed, err, spent(t))
 	}
-	// A new month starts at nothing; the clock going back doesn't.
+	// A server error or a lost connection may have been billed.
+	before := spent(t).Spent
+	answers(504, "", "")
+	if billed, err := claude.ask(t.Context(), question, &answer); !billed || err == nil || spent(t).Spent <= before {
+		t.Errorf("504: %v %v %+v", billed, err, spent(t))
+	}
+	// Someone leaving the page still gets the real cost counted.
+	answers(0, "end_turn", `{"message":"ok"}`)
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	before = spent(t).Spent
+	if _, err := claude.ask(left, question, &answer); err != nil || spent(t).Spent != before+cost {
+		t.Errorf("left: %v %+v", err, spent(t))
+	}
+	// A new month starts at nothing.
 	now := time.Now()
 	claude.now = func() time.Time { return now.AddDate(0, 0, 40) }
 	if spent(t).Spent != 0 {
 		t.Errorf("new month %+v", spent(t))
 	}
 	// A damaged file pauses Claude and stays as it is.
-	answers(0, "end_turn", "{}")
-	if err := os.WriteFile(claudeSpendFile(), []byte("{"), 0600); err != nil {
+	for _, damaged := range []string{"{", "{}", `{"month":null,"spent":49,"calls":1}`, `{"month":"0","spent":49,"calls":1}`, `{"month":"2026-12","calls":1}`, `{"month":"2026-12","spent":-1,"calls":1}`} {
+		if err := os.WriteFile(claudeSpendFile(), []byte(damaged), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := claude.ask(t.Context(), question, &answer); !errors.Is(err, errStoreDamaged) || claudeStatus()["problem"] == nil {
+			t.Errorf("%s: %v %v", damaged, err, claudeStatus())
+		}
+		if err := checkData(map[string][]byte{"claude_spend.json": []byte(damaged)}); err == nil {
+			t.Errorf("%s passes as a backup", damaged)
+		}
+	}
+}
+
+func TestClaudeCostsOverMonths(t *testing.T) {
+	config.DataDir = t.TempDir()
+	claude = newClaude(1)
+	t.Cleanup(func() { claude = nil })
+	december := time.Date(2026, 12, 31, 23, 59, 0, 0, time.UTC)
+	claude.now = func() time.Time { return december }
+	if err := errors.Join(claude.reserve(600_000), claude.reserve(100_000)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := claude.ask(t.Context(), question, &answer); !errors.Is(err, errStoreDamaged) || claudeStatus()["problem"] == nil {
-		t.Errorf("damaged: %v %v", err, claudeStatus())
+	claude.settle(100_000, 50_000)
+	claude.now = func() time.Time { return december.Add(time.Hour) }
+	// The call under way counts in January too.
+	if err := claude.reserve(500_000); !errors.Is(err, errClaudeLimit) || spent(t).Spent != 600_000 {
+		t.Errorf("%v %+v", err, spent(t))
+	}
+	claude.settle(600_000, 200_000)
+	if got := spent(t); got.Month != "2027-01" || got.Spent != 200_000 {
+		t.Errorf("%+v", got)
+	}
+	// With the clock back in December, January's limit still holds.
+	claude.now = func() time.Time { return december }
+	if err := errors.Join(claude.reserve(800_000)); err != nil {
+		t.Error(err)
+	}
+	if err := claude.reserve(1); !errors.Is(err, errClaudeLimit) {
+		t.Error(err)
+	}
+}
+
+func TestRestoreKeepsClaudeCosts(t *testing.T) {
+	const small, large, later = `{"month":"2026-12","spent":1,"calls":1}`, `{"month":"2026-12","spent":49,"calls":9}`, `{"month":"2027-01","spent":2,"calls":1}`
+	for _, test := range []struct{ backup, live, moved, want string }{
+		{small, large, "", large}, {large, later, "", later}, {"", large, "", large}, {small, "", "", small}, {small, "{", "", "{"}, {small, "", large, large}, {"", "", "", ""},
+	} {
+		root, staging := t.TempDir(), t.TempDir()
+		for folder, text := range map[string]string{staging: test.backup, root: test.live, filepath.Join(root, replacedPrefix+"1"): test.moved} {
+			if text != "" {
+				if err := writeStore(filepath.Join(folder, "claude_spend.json"), []byte(text)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if test.moved != "" {
+			writeStore(filepath.Join(root, restoreMarker), []byte("x"))
+		}
+		if err := keepClaudeSpend(root, staging); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(staging, "claude_spend.json")); string(got) != test.want {
+			t.Errorf("%+v gave %s", test, got)
+		}
 	}
 }
 
@@ -160,7 +234,7 @@ func TestOfferMessage(t *testing.T) {
 		t.Fatalf("without a key: %d %s", code, body)
 	}
 	var message, lastSent atomic.Value
-	message.Store("Hi, thank you. Could the base be $190k?")
+	message.Store(goodMessage)
 	fakeClaude(t, 50, func(w http.ResponseWriter, body string) {
 		lastSent.Store(body)
 		text, _ := json.Marshal(map[string]string{"message": message.Load().(string)})
@@ -196,11 +270,11 @@ func TestOfferMessage(t *testing.T) {
 	if code, _ := ask(ben, `{"job_id":"one"}`); code != 404 {
 		t.Errorf("another account: %d", code)
 	}
-	message.Store("Hi, I have another offer of $250,000.") // Made up, so never shown.
+	message.Store(strings.Replace(goodMessage, "glad", "glad, with an offer of $250,000 elsewhere,", 1)) // Made up, so never shown.
 	if code, body := ask(anna, `{"job_id":"one","ask":190000}`); code != 502 || strings.Contains(body, "250") {
 		t.Errorf("made up: %d %s", code, body)
 	}
-	message.Store("Hi, thank you.")
+	message.Store(strings.Replace(goodMessage, "be $190k", "go up", 1))
 	code := 0
 	for range 4 {
 		code, _ = ask(anna, `{"job_id":"one"}`)
@@ -210,14 +284,29 @@ func TestOfferMessage(t *testing.T) {
 	}
 }
 
-func TestNewNumber(t *testing.T) {
-	data := `{"offered_base":"$190,000","ask":"$210,000","postings":[{"pay":"$180,000 - $220,500"}]}`
-	for text, want := range map[string]string{
-		"$210k and $180,000 to $220.5K": "", "no figures": "", "$210,000.": "", "0.21m": "",
-		"$215,000": "$215,000", "a 10% raise": "10", "$20,000 more": "$20,000",
+const goodMessage = `Hi,
+
+Thank you for the offer. I am glad about the role and the team I would be joining. Could the base be $190k? I would be happy to talk it through this week.
+
+Thank you,`
+
+func TestMessageHasOnlyGivenFacts(t *testing.T) {
+	given := messageFacts{Company: "AT&T", Title: "Software Engineer 3", Base: "$170,000", Ask: "$190,000", Postings: []messagePosting{{"Maker 7", "Engineer", "$180,000 - $220,500"}}}
+	with := func(text string) string {
+		return strings.Replace(goodMessage, "I would be happy", text+" I would be happy", 1)
+	}
+	for _, good := range []string{goodMessage, with("Maker 7 posts $180,000 to $220.5K."), with("The Software Engineer 3 role is $170,000."), with("One or two others post more.")} {
+		if problem := given.problem(good); problem != "" {
+			t.Errorf("%s\n%s", problem, good)
+		}
+	}
+	for _, bad := range []string{
+		"", "Hi, thank you.", "Here is a poem.", with("I have $215,000 elsewhere."), with("That is a 3% raise."), with("That is a 26% raise."), with("Add $3 or $7."), with("Add 3k."),
+		with("I have an offer of two hundred fifty thousand dollars."), with("It is a twenty percent raise."), with("I have 26 years."), with("See https://example.com."), with("```python```"),
+		strings.Replace(goodMessage, "$190k", "more", 1), with(strings.Repeat("word ", 250)),
 	} {
-		if got := newNumber(text, data); strings.Trim(got, " ") != strings.TrimPrefix(want, "$") {
-			t.Errorf("%q: %q, want %q", text, got, want)
+		if given.problem(bad) == "" {
+			t.Errorf("passed: %s", bad)
 		}
 	}
 }

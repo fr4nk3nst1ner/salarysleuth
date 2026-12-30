@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,17 +63,16 @@ func handleOfferMessage(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, fmt.Sprintf("That's all the drafts for now. Try again in %s.", waitText(wait)), http.StatusTooManyRequests)
 		return
 	}
-	question := offerMessageQuestion(job, position, asked.Ask)
+	given := offerMessageFacts(job, position, asked.Ask)
+	question := given.question()
 	var draft struct {
 		Message string `json:"message"`
 	}
 	billed, err := claude.ask(r.Context(), question, &draft)
 	if err == nil {
 		draft.Message = strings.TrimSpace(draft.Message)
-		if draft.Message == "" || len(draft.Message) > 4000 {
-			err = errClaudeAnswer
-		} else if strange := newNumber(draft.Message, question.Data); strange != "" {
-			err = fmt.Errorf("%w: a number it wasn't given", errClaudeAnswer)
+		if problem := given.problem(draft.Message); problem != "" {
+			err = fmt.Errorf("%w: %s", errClaudeAnswer, problem)
 		}
 	}
 	if err != nil {
@@ -88,61 +88,107 @@ func handleOfferMessage(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(draft)
 }
 
-// offerMessageQuestion leaves out everything the message doesn't need: who asks,
-// their notes, and the rest of the offer.
-func offerMessageQuestion(job SavedJob, position offerPosition, ask float64) claudeQuestion {
-	type posting struct {
-		Company string `json:"company"`
-		Title   string `json:"title"`
-		Pay     string `json:"pay"`
-	}
-	given := struct {
-		Company  string    `json:"company"`
-		Title    string    `json:"title"`
-		Base     string    `json:"offered_base"`
-		Ask      string    `json:"ask,omitempty"`
-		Postings []posting `json:"postings,omitempty"`
-	}{Company: firstLetters(job.Company, 200), Title: firstLetters(job.Title, 200), Base: wholeDollars(job.Offer.Base)}
+// messageFacts is all Claude is told. It leaves out everything the message
+// doesn't need: who asks, their notes, and the rest of the offer.
+type messageFacts struct {
+	Company  string           `json:"company"`
+	Title    string           `json:"title"`
+	Base     string           `json:"offered_base"`
+	Ask      string           `json:"ask,omitempty"`
+	Postings []messagePosting `json:"postings,omitempty"`
+}
+
+type messagePosting struct {
+	Company string `json:"company"`
+	Title   string `json:"title"`
+	Pay     string `json:"pay"`
+}
+
+func offerMessageFacts(job SavedJob, position offerPosition, ask float64) messageFacts {
+	given := messageFacts{Company: firstLetters(job.Company, 200), Title: firstLetters(job.Title, 200), Base: wholeDollars(job.Offer.Base)}
 	if ask > 0 {
 		given.Ask = wholeDollars(ask)
 	}
 	for _, example := range position.Examples {
-		given.Postings = append(given.Postings, posting{firstLetters(example.Company, 200), firstLetters(example.Title, 200), firstLetters(example.Pay, 100)})
+		given.Postings = append(given.Postings, messagePosting{firstLetters(example.Company, 200), firstLetters(example.Title, 200), firstLetters(example.Pay, 100)})
 	}
+	return given
+}
+
+func (given messageFacts) question() claudeQuestion {
 	data, _ := json.Marshal(given)
 	return claudeQuestion{Feature: "offer message", Instructions: offerMessageInstructions, Data: string(data), Schema: offerMessageSchema, MaxTokens: 6000}
 }
 
-var writtenNumber = regexp.MustCompile(`(?i)(\d[\d,]*(?:\.\d+)?)\s?([km]\b)?`)
+var (
+	writtenNumber = regexp.MustCompile(`(?i)(\$\s?)?(\d[\d,]*(?:\.\d+)?)(\s?[km]\b)?(\s?%)?`)
+	spokenNumber  = regexp.MustCompile(`(?i)\b(?:ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|percent|per cent|double|triple|twice|half)s?\b`)
+	notAMessage   = regexp.MustCompile("(?i)```|https?:|www\\.|[{}<>]")
+)
 
-// newNumber finds a number in text that isn't in source, so a made-up figure
-// never reaches someone's employer. "$150k" and "$150,000" are the same.
-func newNumber(text, source string) string {
-	read := func(text string) map[float64]string {
-		found := make(map[float64]string)
-		for _, match := range writtenNumber.FindAllStringSubmatch(text, -1) {
-			value, err := strconv.ParseFloat(strings.ReplaceAll(match[1], ",", ""), 64)
-			if err != nil {
-				found[-1] = match[0]
-				continue
-			}
-			switch strings.ToLower(match[2]) {
-			case "k":
-				value *= 1e3
-			case "m":
-				value *= 1e6
-			}
-			found[math.Round(value*100)/100] = match[0]
-		}
-		return found
+// problem says why a draft can't be shown: it isn't the message asked for, or
+// it has a figure nobody gave, which must never reach someone's employer.
+func (given messageFacts) problem(message string) string {
+	if !strings.HasPrefix(message, "Hi") || !strings.HasSuffix(strings.TrimRight(message, ",.! "), "Thank you") {
+		return "not a message"
 	}
-	known := read(source)
-	for value, written := range read(text) {
-		if _, ok := known[value]; !ok {
-			return written
+	if words := len(strings.Fields(message)); words < 20 || words > 220 || notAMessage.MatchString(message) {
+		return "not a short message"
+	}
+	pay, names := given.Base+" "+given.Ask, given.Company+" "+given.Title
+	for _, posting := range given.Postings {
+		pay, names = pay+" "+posting.Pay, names+" "+posting.Company+" "+posting.Title
+	}
+	amounts, others := numbersIn(pay), numbersIn(names)
+	found := numbersIn(message)
+	if want := numbersIn(given.Ask); len(want) == 1 && !hasNumber(found, want[0].value) {
+		return "not the amount asked for"
+	}
+	for _, number := range found {
+		switch {
+		case number.percent:
+			return "a percentage it wasn't given"
+		case hasNumber(amounts, number.value):
+		case !number.money && hasNumber(others, number.value):
+		default:
+			return "a number it wasn't given"
+		}
+	}
+	names = strings.ToLower(names)
+	for _, word := range spokenNumber.FindAllString(message, -1) {
+		if !strings.Contains(names, strings.ToLower(word)) {
+			return "a number in words"
 		}
 	}
 	return ""
+}
+
+type foundNumber struct {
+	value          float64
+	money, percent bool
+}
+
+// numbersIn reads the figures in a text. "$150k" and "$150,000" are the same.
+func numbersIn(text string) (found []foundNumber) {
+	for _, match := range writtenNumber.FindAllStringSubmatch(text, -1) {
+		value, err := strconv.ParseFloat(strings.ReplaceAll(match[2], ",", ""), 64)
+		if err != nil {
+			value = -1
+		}
+		unit := strings.ToLower(strings.TrimSpace(match[3]))
+		switch unit {
+		case "k":
+			value *= 1e3
+		case "m":
+			value *= 1e6
+		}
+		found = append(found, foundNumber{math.Round(value*100) / 100, match[1] != "" || unit != "" || value >= 10000, match[4] != ""})
+	}
+	return found
+}
+
+func hasNumber(numbers []foundNumber, value float64) bool {
+	return slices.ContainsFunc(numbers, func(n foundNumber) bool { return n.value == value })
 }
 
 func wholeDollars(amount float64) string {

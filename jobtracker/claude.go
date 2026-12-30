@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"math"
 	"net/http"
@@ -40,6 +41,7 @@ type claudeClient struct {
 	api   anthropic.Client
 	limit int64 // Millionths of a dollar a month.
 	mu    sync.Mutex
+	open  int64 // Reserved for calls under way.
 	now   func() time.Time
 }
 
@@ -79,22 +81,46 @@ func newClaude(limit float64, options ...option.RequestOption) *claudeClient {
 	return &claudeClient{api: anthropic.NewClient(options...), limit: int64(math.Round(limit * 1e6)), now: time.Now}
 }
 
-// change adds to this month's costs. A cost that would pass the limit is
-// refused, and so is every call while the file can't be read.
-func (c *claudeClient) change(month string, cost int64, calls int) error {
+// reserve counts a call at the most it can cost. It refuses one that would pass
+// the limit, and every call while the file can't be read or written.
+func (c *claudeClient) reserve(most int64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	spend, err := c.spendLocked()
 	if err != nil {
 		return err
 	}
-	if month != spend.Month {
-		return nil // A correction to a month that has ended.
-	}
-	if cost > 0 && calls > 0 && spend.Spent+cost > c.limit {
+	if spend.Spent+most > c.limit {
 		return errClaudeLimit
 	}
-	spend.Spent, spend.Calls = max(0, spend.Spent+cost), max(0, spend.Calls+calls)
+	spend.Spent, spend.Calls = spend.Spent+most, spend.Calls+1
+	if err := saveClaudeSpend(spend); err != nil {
+		return err
+	}
+	c.open += most
+	return nil
+}
+
+// settle replaces a reservation with the real cost. If that fails, the higher
+// amount stays counted.
+func (c *claudeClient) settle(most, cost int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	spend, err := c.spendLocked() // A new month starts with this reservation in it.
+	if err == nil {
+		spend.Spent = max(0, spend.Spent+cost-most)
+		if cost == 0 {
+			spend.Calls = max(0, spend.Calls-1)
+		}
+		err = saveClaudeSpend(spend)
+	}
+	c.open -= most
+	if err != nil {
+		log.Printf("Claude's cost not corrected: %v", err)
+	}
+}
+
+func saveClaudeSpend(spend claudeSpend) error {
 	data, err := json.Marshal(spend)
 	if err != nil {
 		return err
@@ -102,20 +128,73 @@ func (c *claudeClient) change(month string, cost int64, calls int) error {
 	return writeStore(claudeSpendFile(), data)
 }
 
-func (c *claudeClient) month() string { return c.now().UTC().Format("2006-01") }
-
+// spendLocked reads the current costs. In a new month they start again from the
+// calls still under way; a clock that went back doesn't start a month.
 func (c *claudeClient) spendLocked() (claudeSpend, error) {
-	spend := claudeSpend{}
-	if _, err := readStore(claudeSpendFile(), "month", &spend); err != nil {
-		return spend, err
+	month := c.now().UTC().Format("2006-01")
+	data, err := os.ReadFile(claudeSpendFile())
+	if errors.Is(err, fs.ErrNotExist) && !brokenLink(claudeSpendFile()) {
+		return claudeSpend{Month: month, Spent: c.open}, nil
 	}
-	if spend.Spent < 0 || spend.Calls < 0 {
-		return spend, errStoreDamaged
+	if err != nil {
+		return claudeSpend{}, err
 	}
-	if month := c.month(); spend.Month < month { // Never back to an earlier month.
-		spend = claudeSpend{Month: month}
+	spend, err := decodeClaudeSpend(data)
+	if err == nil && spend.Month < month {
+		spend = claudeSpend{Month: month, Spent: c.open}
 	}
-	return spend, nil
+	return spend, err
+}
+
+func decodeClaudeSpend(data []byte) (claudeSpend, error) {
+	var stored struct {
+		Month        string
+		Spent, Calls *int64
+	}
+	if json.Unmarshal(data, &stored) != nil || stored.Spent == nil || stored.Calls == nil || *stored.Spent < 0 || *stored.Calls < 0 {
+		return claudeSpend{}, errStoreDamaged
+	}
+	if _, err := time.Parse("2006-01", stored.Month); err != nil {
+		return claudeSpend{}, errStoreDamaged
+	}
+	return claudeSpend{Month: stored.Month, Spent: *stored.Spent, Calls: int(*stored.Calls)}, nil
+}
+
+// keepClaudeSpend carries the costs over a restore, so an old backup doesn't
+// allow the same month's money twice. A damaged file stays, and pauses Claude.
+func keepClaudeSpend(root, staging string) error {
+	names := []string{filepath.Join(staging, "claude_spend.json"), filepath.Join(root, "claude_spend.json")}
+	if _, err := os.Lstat(filepath.Join(root, restoreMarker)); err == nil {
+		// An interrupted restore may have moved it already.
+		moved, err := filepath.Glob(filepath.Join(root, replacedPrefix+"*", "claude_spend.json"))
+		if err != nil {
+			return err
+		}
+		names = append(names, moved...)
+	}
+	var kept []byte
+	var most claudeSpend
+	for _, name := range names {
+		data, err := os.ReadFile(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		spend, err := decodeClaudeSpend(data)
+		if err != nil {
+			kept = data
+			break
+		}
+		if kept == nil || spend.Month > most.Month || spend.Month == most.Month && spend.Spent > most.Spent {
+			kept, most = data, spend
+		}
+	}
+	if kept == nil {
+		return nil
+	}
+	return writeStore(names[0], kept)
 }
 
 // claudeQuestion is one request. Data is text from visitors or postings; the
@@ -134,11 +213,11 @@ func (c *claudeClient) ask(ctx context.Context, question claudeQuestion, answer 
 	}
 	// A token is at least one byte, so this is more than the text can cost.
 	most := int64(len(question.Instructions)+len(question.Data)+2*len(schema)+claudeExtraTokens)*claudeInputPrice + question.MaxTokens*claudeOutputPrice
-	month := c.month()
-	if err := c.change(month, most, 1); err != nil {
+	if err := c.reserve(most); err != nil {
 		return false, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, claudeWait)
+	// Someone closing the page doesn't undo the cost, so read what it was.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), claudeWait)
 	defer cancel()
 	_, span := trace.Start(ctx, trace.Client, "claude "+question.Feature)
 	problem := ""
@@ -158,21 +237,24 @@ func (c *claudeClient) ask(ctx context.Context, question claudeQuestion, answer 
 		var refused *anthropic.Error
 		if errors.As(err, &refused) {
 			problem = fmt.Sprintf("status %d", refused.StatusCode)
-			if refused.StatusCode >= 400 { // An error reply isn't billed.
-				return false, errors.Join(fmt.Errorf("Claude answered with status %d", refused.StatusCode), c.change(month, -most, -1))
+			switch refused.StatusCode {
+			case 400, 401, 403, 404, 413, 422, 429, 529: // Turned away before any work.
+				c.settle(most, 0)
+				return false, fmt.Errorf("Claude answered with status %d", refused.StatusCode)
 			}
+			c.settle(most, most) // It may have been billed.
+			return true, fmt.Errorf("Claude answered with status %d", refused.StatusCode)
 		}
 		// It may have been answered and billed, so the most it can cost stays.
 		problem = "no reply"
+		c.settle(most, most)
 		return true, errors.New("no reply from Claude")
 	}
 	usage := reply.Usage
 	cost := usage.InputTokens*claudeInputPrice + (usage.CacheCreationInputTokens+usage.CacheReadInputTokens)*claudeCachePrice + usage.OutputTokens*claudeOutputPrice
 	span.Set("gen_ai.usage.input_tokens", int(usage.InputTokens))
 	span.Set("gen_ai.usage.output_tokens", int(usage.OutputTokens))
-	if err := c.change(month, cost-most, 0); err != nil {
-		log.Printf("Claude's cost not corrected: %v", err) // The higher estimate stays.
-	}
+	c.settle(most, cost)
 	if reply.StopReason != anthropic.StopReasonEndTurn {
 		problem = "stopped: " + string(reply.StopReason)
 		return true, fmt.Errorf("%w (%s)", errClaudeAnswer, reply.StopReason)
