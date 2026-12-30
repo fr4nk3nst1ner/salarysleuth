@@ -2,7 +2,9 @@
 
 var offerDrafts = {}; // What is typed but not saved, by job.
 var offerAssumptions = 'Before tax, with bonuses paid in full and share prices unchanged. This is arithmetic, not financial or tax advice.';
-var offerPositions = {}; // What other companies post, by job.
+var offerPositions = {};
+var claudeOn = false; // Whether this site can ask Claude for a draft.
+var offerMessages = {}; // What to ask for and the draft message, by job. // What other companies post, by job.
 
 // "150k", "$150,000" and "150000" are the same. NaN when it isn't clearly an
 // amount, such as "1,5m" or "150.000".
@@ -76,7 +78,7 @@ function offerForm(job) {
 		+ '</div><label class="chip"><input type="checkbox" data-offer="startup" data-id="' + id + '"' + (text.startup ? ' checked' : '') + '>The shares can\'t be sold yet (startup)</label>'
 		+ '<div class="saved-job-actions"><button class="btn-sm" data-action="save-offer" data-id="' + id + '">Save offer</button>'
 		+ (job.offer && job.offer.base ? '<button class="btn-sm" data-action="offer-position" data-id="' + id + '">Compare with other companies</button>' : '') + '</div>'
-		+ '<div class="offer-position" aria-live="polite">' + positionText(job) + '</div></details>';
+		+ '<div class="offer-position" aria-live="polite">' + positionText(job) + '</div>' + messageForm(job) + '</details>';
 }
 
 // The totals with what they assume, for one offer.
@@ -85,6 +87,44 @@ function offerNote(offer) {
 	return '<p class="pay-note">First year ' + dollars(total.first) + ', average over 4 years ' + dollars(total.average) + '. '
 		+ (offer.startup && offer.equity ? '<strong>If the shares end up worth nothing: ' + dollars(total.firstWithout) + ' and ' + dollars(total.averageWithout) + '.</strong> ' : '')
 		+ offerAssumptions + '</p>';
+}
+
+// Asking for more, once there is an offer to improve.
+function messageForm(job) {
+	if (!claudeOn || !job.offer || !job.offer.base) return '';
+	var id = escapeHtml(job.job_id), draft = offerMessages[job.job_id] || {};
+	return '<div class="offer-message"><h4>Ask for more</h4><div class="offer-fields"><label>Base pay to ask for<input class="field" data-offer="ask" data-id="' + id + '" maxlength="20" autocomplete="off" placeholder="optional" value="' + escapeHtml(draft.ask || '') + '"></label></div>'
+		+ '<p class="auth-hint">Claude, an AI made by Anthropic, writes a draft from the company, the job title, the offered base, what you ask for and up to five postings from other companies. Only these are sent, without your name. Anthropic normally deletes them after 30 days.</p>'
+		+ '<div class="saved-job-actions"><button class="btn-sm" data-action="draft-message" data-id="' + id + '"' + (draft.busy ? ' disabled' : '') + '>' + (draft.busy ? 'Writing, up to a minute' : draft.message ? 'Write another draft' : 'Draft a message') + '</button></div>'
+		+ (draft.message ? '<label>Draft, check it before you send it<textarea class="field" rows="10" data-offer="message" data-id="' + id + '" maxlength="4000">' + escapeHtml(draft.message) + '</textarea></label>'
+			+ '<div class="saved-job-actions"><button class="btn-sm" data-action="copy-message" data-id="' + id + '">Copy</button></div>' : '') + '</div>';
+}
+
+function draftMessage(jobId) {
+	var job = savedJobs.find(function(j) { return j.job_id === jobId; });
+	if (!job || !job.offer) return;
+	var draft = offerMessages[jobId] = offerMessages[jobId] || {}, ask = readAmount(draft.ask);
+	if (draft.busy) return;
+	if (isNaN(ask) || ask && ask <= job.offer.base) { showToast('error', 'No draft yet', 'Ask for a yearly amount above the offered ' + dollars(job.offer.base) + ', e.g. ' + dollars(Math.ceil(job.offer.base * 1.1 / 1000) * 1000) + ', or leave it empty.'); return; }
+	var user = currentUser;
+	draft.busy = true;
+	renderSavedJobs();
+	fetch('/api/saved/message', {
+		method: 'POST',
+		credentials: 'same-origin',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ job_id: jobId, ask: ask })
+	})
+	.then(alertReply)
+	.then(function(reply) { if (currentUser === user) draft.message = reply.message; })
+	.catch(function(err) { alertFailed('No draft', err); })
+	.then(function() { draft.busy = false; renderSavedJobs(); });
+}
+
+function copyMessage(jobId) {
+	navigator.clipboard.writeText((offerMessages[jobId] || {}).message || '')
+		.then(function() { showToast('success', 'Copied', 'Check the message before you send it.', 3000); })
+		.catch(function() { showToast('error', 'Not copied', 'Select the text and copy it yourself.'); });
 }
 
 function positionText(job) {
@@ -124,6 +164,11 @@ function noteOffer(event) {
 	if (!data.offer) return;
 	var job = savedJobs.find(function(j) { return j.job_id === data.id; });
 	if (!job) return;
+	if (data.offer === 'ask' || data.offer === 'message') {
+		offerMessages[data.id] = offerMessages[data.id] || {};
+		offerMessages[data.id][data.offer] = event.target.value;
+		return;
+	}
 	var draft = offerDrafts[data.id] = offerDrafts[data.id] || offerText(job.offer);
 	draft[data.offer] = data.offer === 'startup' ? event.target.checked : event.target.value;
 }
