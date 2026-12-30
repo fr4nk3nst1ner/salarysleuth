@@ -6,7 +6,8 @@ function resetFilters() {
 	document.getElementById('filter-min-pay').value = '';
 	['filter-place', 'filter-posted', 'filter-years', 'filter-clearance', 'filter-visa', 'filter-skills', 'skill-input'].forEach(function(id) { document.getElementById(id).value = ''; });
 	document.getElementById('filter-new').checked = false;
-	document.getElementById('filter-sort').value = 'salary_high';
+	document.getElementById('filter-fit').checked = false;
+	document.getElementById('filter-sort').value = profile ? 'fit' : 'salary_high';
 	document.getElementById('filter-remote').checked = false;
 	document.getElementById('filter-show-excluded').checked = false;
 	document.getElementById('filter-salary-only').checked = false;

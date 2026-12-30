@@ -88,6 +88,12 @@ function applyFilters() {
 
 	var groups = groupJobs(filtered);
 	if (newOnly) groups = groups.filter(isNewGroup);
+	if (profile) {
+		groups.forEach(function(group) { group.fit = fitOfRole(group.jobs, profile); });
+		if (document.getElementById('filter-fit').checked) groups = groups.filter(function(group) { return group.fit.good; });
+		var top = function(group) { return Math.max.apply(null, group.jobs.map(function(j) { return j.tags.pay_high || 0; })); };
+		if (sortBy === 'fit') groups.sort(function(a, b) { return b.fit.score - a.fit.score || top(b) - top(a); });
+	}
 	if (sortBy === 'newest') {
 		// A role is as old as its oldest listing, so a new city doesn't make it new.
 		groups.sort(function(a, b) { return (b.posted || dayOf(b.firstSeen)) - (a.posted || dayOf(a.firstSeen)) || b.firstSeen - a.firstSeen; });
@@ -104,7 +110,7 @@ function applyFilters() {
 
 function updateFilterCount() {
 	var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-min-pay', 'filter-place', 'filter-posted', 'filter-years', 'filter-clearance', 'filter-visa', 'filter-skills', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
-		+ ['filter-remote', 'filter-new', 'filter-salary-only', 'filter-show-excluded', 'filter-exact-match'].filter(function(id) { return document.getElementById(id).checked; }).length;
+		+ ['filter-remote', 'filter-new', 'filter-salary-only', 'filter-show-excluded', 'filter-exact-match', 'filter-fit'].filter(function(id) { return document.getElementById(id).checked; }).length;
 	document.getElementById('filters-toggle').textContent = on ? 'Filters (' + on + ')' : 'Filters';
 }
 
@@ -369,7 +375,8 @@ function filterLink() {
 	Object.keys(linkFields).forEach(function(name) {
 		var field = document.getElementById(linkFields[name]);
 		var value = field.type === 'checkbox' ? (field.checked ? '1' : '') : field.value.trim();
-		if (value && !(name === 'sort' && value === 'salary_high')) parts.set(name, value);
+		if (value && !(name === 'sort' && (value === 'salary_high' || value === 'fit'))) // Fit means nothing to someone else.
+			 parts.set(name, value);
 	});
 	return parts.toString();
 }
@@ -595,6 +602,7 @@ function renderJobCard(group) {
 		'</div>' +
 		renderPlaces(group.jobs) +
 		salaryHTML +
+		renderFit(group.fit) +
 		'<div class="job-tags">' + tagsHTML + '</div>' +
 		asks.needs +
 		'<div class="job-actions">' +

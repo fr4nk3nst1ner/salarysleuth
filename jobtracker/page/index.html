@@ -144,7 +144,8 @@
 					<input type="hidden" id="filter-skills">
 				</div>
 				<div>
-					<select id="filter-sort" class="field" aria-label="Sort by" onchange="userApplyFilters()">
+					<select id="filter-sort" class="field" aria-label="Sort by" onchange="keepSort(); userApplyFilters()">
+						<option value="fit" hidden disabled>Best fit for me</option>
 						<option value="newest">Newest first</option>
 						<option value="salary_high">Highest salary</option>
 						<option value="salary_low">Lowest salary</option>
@@ -156,6 +157,7 @@
 				<div class="filters-row">
 					<label class="chip"><input type="checkbox" id="filter-remote" onchange="userApplyFilters()">Remote</label>
 					<label class="chip" id="filter-new-group" style="display:none"><input type="checkbox" id="filter-new" onchange="userApplyFilters()">New since your last visit</label>
+					<label class="chip" id="filter-fit-group" style="display:none" title="You match at least half of what the description names, and nothing rules you out"><input type="checkbox" id="filter-fit" onchange="userApplyFilters()">Good fits only</label>
 					<label class="chip"><input type="checkbox" id="filter-salary-only" onchange="userApplyFilters()">Has salary</label>
 					<label class="chip" id="filter-show-excluded-group"><input type="checkbox" id="filter-show-excluded" onchange="userApplyFilters()">Show excluded</label>
 					<label class="chip" id="filter-exact-match-group" style="display:none"><input type="checkbox" id="filter-exact-match" onchange="userApplyFilters()">Exact title match</label>
@@ -172,6 +174,7 @@
 			</div>
 			<div class="results-actions">
 				<button id="close-search-results" class="btn-reset hidden" onclick="closeSearchResults()">Back to security jobs</button>
+				<button id="profile-btn" class="btn-reset" onclick="toggleProfile()">Find what fits me</button>
 				<button id="pay-btn" class="btn-reset" aria-expanded="false" aria-controls="pay-panel" onclick="togglePay()">Typical pay</button>
 				<button id="copy-link-btn" class="btn-reset" title="Copy a link to this list with its filters" onclick="copyLink()">Copy link</button>
 				<button id="copy-feed-btn" class="btn-reset" title="Copy an address a feed reader can follow for new jobs that match" onclick="copyFeed()">RSS feed</button>
@@ -203,6 +206,25 @@
 			<div id="saved-jobs-list" class="history-list">
 				<div class="history-empty">Loading...</div>
 			</div>
+		</div>
+
+		<div id="profile-panel" class="history-panel hidden">
+			<div class="history-header">
+				<h2>What fits you</h2>
+				<button onclick="toggleProfile()" class="btn-reset">Close</button>
+			</div>
+			<p class="auth-hint">Fill in what you like. Each job is compared with it, using only what its description says, and the best fits come first.</p>
+			<form class="offer-fields profile-form" onsubmit="saveProfile(); return false">
+				<label class="wide">Skills, separated by commas<textarea id="profile-skills" class="field" rows="2" maxlength="4000" placeholder="Python, AWS, Kubernetes, Burp Suite"></textarea></label>
+				<label>Years of experience<input id="profile-years" class="field" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="7"></label>
+				<label>Pay you want a year, at least<input id="profile-pay" class="field" maxlength="20" autocomplete="off" placeholder="150k"></label>
+				<label>Security clearance<select id="profile-clearance" class="field"><option value="">Rather not say</option><option value="active">I have an active one</option><option value="none">I don't have one</option></select></label>
+				<label>Work in the US as<select id="profile-permission" class="field"><option value="">Rather not say</option><option value="citizen">US citizen</option><option value="resident">Green card holder</option><option value="visa">I need visa sponsorship</option></select></label>
+				<label class="wide">Places, separated by semicolons<input id="profile-places" class="field" maxlength="600" autocomplete="off" placeholder="Austin, TX; Colorado"></label>
+				<label class="chip"><input type="checkbox" id="profile-remote">Remote works for me</label>
+				<div class="wide saved-job-actions"><button type="submit" class="refresh-btn quiet">Save and show what fits</button><button type="button" id="profile-delete" class="btn-sm btn-danger hidden" onclick="deleteProfile()">Delete profile</button></div>
+			</form>
+			<p id="profile-where" class="auth-hint"></p>
 		</div>
 
 		<div id="account-panel" class="history-panel hidden">

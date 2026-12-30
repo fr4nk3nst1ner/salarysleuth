@@ -344,6 +344,7 @@ func deleteOwnAccount(checked User) (refused string, err error) {
 	}
 	remove(savedJobsMu.Lock, savedJobsMu.Unlock, userSavedJobsFile(name))
 	remove(alertsMu.Lock, alertsMu.Unlock, userAlertFile(name))
+	remove(profilesMu.Lock, profilesMu.Unlock, userProfileFile(name))
 	remove(emailAlertsMu.Lock, emailAlertsMu.Unlock, userEmailAlertsFile(name))
 	return "", nil
 }

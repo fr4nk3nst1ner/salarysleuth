@@ -721,7 +721,7 @@ func signupRefusal(us *UserStoreData, username string) (string, int) {
 			return "Username already taken", http.StatusConflict
 		}
 	}
-	for _, file := range []string{userSavedJobsFile(username), userHistoryFile(username), userAlertFile(username), userEmailAlertsFile(username)} {
+	for _, file := range []string{userSavedJobsFile(username), userHistoryFile(username), userAlertFile(username), userEmailAlertsFile(username), userProfileFile(username)} {
 		if _, err := os.Lstat(file); !os.IsNotExist(err) {
 			return "Username already taken", http.StatusConflict
 		}
@@ -996,8 +996,13 @@ func handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 			err = emailErr
 		}
 		emailAlertsMu.Unlock()
+		profilesMu.Lock()
+		if profileErr := os.Remove(userProfileFile(req.Username)); profileErr != nil && !os.IsNotExist(profileErr) {
+			err = profileErr
+		}
+		profilesMu.Unlock()
 		if err != nil && !os.IsNotExist(err) {
-			jsonError(w, "User deleted; alert file cleanup failed", http.StatusInternalServerError)
+			jsonError(w, "User deleted; cleaning up their alerts or profile failed", http.StatusInternalServerError)
 			return
 		}
 

@@ -20,7 +20,7 @@ vm.createContext(context);
 vm.runInContext(shipped('escapeHtml'),context);
 const hostile = `"'><img src=x onerror=globalThis.compromised=true>&`;
 assert.equal(context.escapeHtml(hostile),'&quot;&#39;&gt;&lt;img src=x onerror=globalThis.compromised=true&gt;&amp;','quotes must be escaped in attributes as well as text');
-for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','renderPast','payContext','dayOf','timeAgo','isNewGroup','renderJobCard','shortPay','readAmount','offerTotals','dollars','offerText','offerForm','positionText','renderOffers','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
+for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','renderPast','renderFit','payContext','dayOf','timeAgo','isNewGroup','renderJobCard','shortPay','readAmount','offerTotals','dollars','offerText','offerForm','positionText','renderOffers','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
  vm.runInContext(shipped(name),context);
 }
 for(const bad of ['javascript:alert(1)','data:text/html,bad','//evil.test','/relative','java\nscript:alert(1)',' https://user:password@example.test']) {
@@ -49,6 +49,7 @@ const offered={...job,job_id:hostile,saved_at:'2026-12-28',offer:{base:hostile,b
 context.offerPositions[hostile]={role:hostile,level:hostile,state:hostile,companies:9,higher:9,low:1,high:2,examples:[{company:hostile,title:hostile,place:hostile,pay:hostile,url:'javascript:alert(1)'}]};
 context.renderSavedJobsList([offered]);outputs.push(elements.get('saved-jobs-list').innerHTML);
 context.savedJobs=[offered,offered];context.renderOffers();outputs.push(elements.get('offers').innerHTML);
+outputs.push(context.renderFit({named:hostile,met:1,missing:[hostile],gaps:[hostile],stops:[hostile],good:true}));
 context.offerPositions[hostile]={reason:hostile};outputs.push(context.positionText(offered));
 outputs.push(context.renderHistoryEntry({type:'custom_search',id:hostile,query:hostile,result_count:1,results_file:'one.json'},false));
 outputs.push(context.renderHistoryEntry({type:'filter',filters:{category:hostile,level:hostile,certification:hostile,search_text:hostile,place:hostile,min_pay:hostile,max_years:hostile,posted_days:hostile,clearance:hostile,visa:hostile,skills:hostile,source:hostile,exclude_words:hostile},result_count:1},false));

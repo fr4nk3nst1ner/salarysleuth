@@ -811,3 +811,9 @@ footer a { text-decoration: none; }
 .offers tbody th { color: var(--text-muted); font-weight: 400; text-align: left; white-space: normal; }
 .offers .offer-total th, .offers .offer-total td { color: var(--text-primary); font-weight: 600; }
 .offer .field { border: 1px solid var(--border-color); background: var(--bg-secondary); }
+.profile-form .wide { grid-column: 1 / -1; }
+.profile-form .chip { display: inline-flex; align-self: end; font-size: 0.85rem; }
+.profile-form .field { border: 1px solid var(--border-color); background: var(--bg-card); }
+.job-fit { margin: 0.5rem 0; padding-left: 0.6rem; border-left: 3px solid var(--border-color); font-size: 0.82rem; color: var(--text-secondary); }
+.job-fit.good { border-left-color: var(--accent-primary); }
+.job-fit strong { color: var(--text-primary); font-weight: 600; }

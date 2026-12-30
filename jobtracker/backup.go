@@ -169,6 +169,8 @@ func checkData(files map[string][]byte) error {
 			err = decodeStore(data, "entries", &UserHistory{})
 		case folder == "alerts/":
 			err = decodeAlerts(data, &UserAlertConfig{})
+		case folder == "profiles/":
+			err = decodeStore(data, "profile", &storedProfile{})
 		case folder == "email_alerts/":
 			err = decodeStore(data, "alerts", &UserEmailAlerts{})
 		case folder == "search_results/":

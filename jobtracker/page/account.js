@@ -25,12 +25,14 @@ function checkAuth() {
 			currentUser = data.username || null;
 			currentRole = data.role || null;
 			updateAuthUI();
+			loadProfile();
 		})
 		.catch(function() {
 			isAuthenticated = false;
 			currentUser = null;
 			currentRole = null;
 			updateAuthUI();
+			loadProfile();
 		});
 }
 
