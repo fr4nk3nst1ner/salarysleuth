@@ -19,11 +19,20 @@ func startWebServer() {
 	startScanWatch()
 	startPayHistory()
 	startUsageCounts()
+	startPublicPages()
 	go readPayInBackground(payPause())
 
 	// Public endpoints
 	http.HandleFunc("/health", handleHealth)
 	http.HandleFunc("/", handleIndex)
+	http.HandleFunc("/company/", handlePublicPage)
+	http.HandleFunc("/companies", handlePublicPage)
+	http.HandleFunc("/companies/", handlePublicPage)
+	http.HandleFunc("/pay", handlePublicPage)
+	http.HandleFunc("/pay/", handlePublicPage)
+	http.HandleFunc(publicStylePath, handlePublicStyle)
+	http.HandleFunc("/robots.txt", handleRobots)
+	http.HandleFunc("/sitemap.xml", handleSitemap)
 	http.HandleFunc("/api/lists/", handleReadyList)
 	http.HandleFunc("/api/count", handleCount)
 	http.HandleFunc("/api/refresh/status", handleRefreshStatus)
@@ -144,7 +153,7 @@ func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Tag all jobs
-	taggedJobs := rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), true)
+	taggedJobs := linkCompanies(rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), true))
 
 	// Sanitize config to only include display information
 	sanitizedConfig := sanitizeConfigForPublic(cfg)

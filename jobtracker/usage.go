@@ -26,6 +26,7 @@ const (
 	countSearches = "searches"
 	countSaved    = "saved"
 	countSignups  = "signups"
+	countPages    = "pages" // Company and pay pages, counted by the server.
 
 	usageDaysKept  = 730
 	usageSaveEvery = 10 * time.Minute

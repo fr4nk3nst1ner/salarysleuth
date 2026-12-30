@@ -53,6 +53,10 @@ func buildIndexPage() string {
 }
 
 func handleIndex(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/style-") {
+		handlePublicStyle(w, r) // A page made before an update asks for the old one.
+		return
+	}
 	stored := storageSpan(r.Context(), "read saved jobs list")
 	store := loadJobStore()
 	stored()
@@ -64,7 +68,7 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 	})
 
 	// Tag all jobs
-	taggedJobs := rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), true)
+	taggedJobs := linkCompanies(rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), true))
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 

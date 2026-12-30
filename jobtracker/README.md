@@ -190,6 +190,15 @@ Saved jobs can be marked as applied, interviewing, offer or rejected, with a not
 Every account keeps at most 1,000 saved jobs, 500 history entries and the
 results of its last 50 searches.
 
+### Company and pay pages
+
+`/companies`, `/company/<name>`, `/pay`, `/pay/<role>` and `/pay/<role>/<state>` are
+plain pages for search engines and link previews. They are made again after each
+scan, held in memory, and use company job boards only, never LinkedIn. Companies
+with under 5 open roles have a page but ask search engines to skip it, and a pay
+page needs 20 roles from 8 employers. Set `WEB_SITE_URL` for `/sitemap.xml` and
+canonical links.
+
 ### Email alerts
 
 With `SMTP_HOST`, `SMTP_FROM` and `WEB_SITE_URL` set (see `.env.example`), every

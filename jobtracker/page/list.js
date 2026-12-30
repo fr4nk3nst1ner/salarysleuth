@@ -559,7 +559,7 @@ function renderJobCard(group) {
 
 	return '<article class="' + cardClass + '">' +
 		'<div class="job-header">' +
-			'<h2 class="company-name">' + escapeHtml(job.company) + '</h2>' +
+			'<h2 class="company-name">' + (/^\/company\/[a-z0-9-]+$/.test(tags.company_page || '') ? '<a href="' + tags.company_page + '">' + escapeHtml(job.company) + '</a>' : escapeHtml(job.company)) + '</h2>' +
 			ageHTML +
 		'</div>' +
 		'<h3 class="job-title">' + escapeHtml(job.title) + '</h3>' +

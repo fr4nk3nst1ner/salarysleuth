@@ -80,6 +80,8 @@ type JobTags struct {
 	PayRank      int    `json:"pay_rank,omitempty"`  // 1 to 99.
 	PayGroup     string `json:"pay_group,omitempty"` // The specialty compared with, or empty for the whole level.
 	PayEmployers int    `json:"pay_employers,omitempty"`
+
+	CompanyPage string `json:"company_page,omitempty"` // Its public page, if it has one.
 }
 
 // TaggedJob represents a job with its tags
@@ -285,8 +287,10 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 
 	// Check remote
 	for _, kw := range cfg.Filters.Remote.Keywords {
-		if strings.Contains(titleLower, strings.ToLower(kw)) ||
-			strings.Contains(locationLower, strings.ToLower(kw)) {
+		kw = strings.ToLower(kw)
+		// In a title it is the kind of system, not where the work is.
+		inTitle := kw != "distributed" && strings.Contains(titleLower, kw)
+		if inTitle || strings.Contains(locationLower, kw) {
 			tags.IsRemote = true
 			break
 		}
