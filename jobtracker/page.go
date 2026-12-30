@@ -24,7 +24,7 @@ var pageScripts = []string{
 	"refresh.js",
 	"account.js",
 	"search.js",
-	"saved.js",
+	"saved.js", "offers.js",
 	"admin.js",
 	"history.js",
 	"alerts.js",

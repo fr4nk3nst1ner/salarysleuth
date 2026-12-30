@@ -43,7 +43,8 @@ function toggleSaveJob(btn) {
 		location: btn.getAttribute('data-location'),
 		url: btn.getAttribute('data-url'),
 		source: btn.getAttribute('data-source'),
-		salary: btn.getAttribute('data-salary')
+		salary: btn.getAttribute('data-salary'),
+		international: btn.getAttribute('data-international') === '1'
 	};
 	fetch('/api/saved', {
 		method: 'POST',
@@ -109,11 +110,30 @@ function renderSavedJobs() {
 		return '<button class="preset' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-action="saved-stage" data-id="' + stage + '">' +
 			(stage === 'all' ? 'All ' + savedJobs.length : stageNames[stage] + ' ' + counts[stage]) + '</button>';
 	}).join('');
-	var typing = document.activeElement, draft = typing && typing.dataset && typing.dataset.field === 'note' ? { id: typing.dataset.id, text: typing.value, at: typing.selectionStart } : null;
+	renderOffers();
+	var restore = keepPlace(document.getElementById('saved-jobs-list'));
 	renderSavedJobsList(savedStage === 'all' ? savedJobs : savedJobs.filter(function(job) { return (job.stage || '') === savedStage; }));
-	// Redrawing must not drop a note someone is still typing.
-	var note = draft && Array.from(document.querySelectorAll('#saved-jobs-list [data-field=note]')).find(function(field) { return field.dataset.id === draft.id; });
-	if (note) { note.value = draft.text; note.focus({ preventScroll: true }); note.setSelectionRange(draft.at, draft.at); }
+	restore();
+}
+
+// Redrawing must not drop a note someone is typing, move them elsewhere, or
+// close a box they opened.
+function keepPlace(list) {
+	var at = document.activeElement, data = at && list.contains(at) ? at.dataset : {};
+	var same = function(field) {
+		return field.dataset.id === data.id && ['field', 'offer', 'action'].every(function(kind) { return field.dataset[kind] === data[kind]; });
+	};
+	var text = data.field === 'note' ? at.value : null, from = data.field === 'note' || data.offer && at.type !== 'checkbox' ? at.selectionStart : null;
+	var boxes = {};
+	list.querySelectorAll('details.offer').forEach(function(box) { boxes['=' + box.dataset.id] = box.open; });
+	return function() {
+		list.querySelectorAll('details.offer').forEach(function(box) { if ('=' + box.dataset.id in boxes) box.open = boxes['=' + box.dataset.id]; });
+		var field = data.id && Array.from(list.querySelectorAll('[data-id]')).find(same);
+		if (!field) return;
+		if (text !== null) field.value = text;
+		field.focus({ preventScroll: true });
+		if (from !== null) field.setSelectionRange(from, from);
+	};
 }
 
 function updateSavedJob(field) {
@@ -179,6 +199,7 @@ function renderSavedJobsList(jobs) {
 			'</div>' +
 			(salaryHtml ? '<div style="margin-bottom:0.5rem">' + salaryHtml + '</div>' : '') +
 			'<textarea class="field saved-job-note" maxlength="2000" rows="1" placeholder="Notes, e.g. who you spoke to" aria-label="Notes for ' + escapeHtml(job.title) + '" data-field="note" data-id="' + escapeHtml(job.job_id) + '">' + escapeHtml(job.note) + '</textarea>' +
+			(job.stage === 'offer' || job.offer ? offerForm(job) : '') +
 			'<div class="saved-job-actions">' +
 				'<select class="field" aria-label="Stage of ' + escapeHtml(job.title) + '" data-field="stage" data-id="' + escapeHtml(job.job_id) + '">' +
 					Object.keys(stageNames).map(function(stage) { return '<option value="' + stage + '"' + (stage === (job.stage || '') ? ' selected' : '') + '>' + stageNames[stage] + '</option>'; }).join('') +
@@ -193,7 +214,7 @@ function renderSavedJobsList(jobs) {
 
 function unsaveJob(jobId) {
 	var job = savedJobs.find(function(j) { return j.job_id === jobId; });
-	if (job && (job.note || job.stage) && !confirm('Remove this job, with its stage and note?')) return;
+	if (job && (job.note || job.stage || job.offer) && !confirm('Remove this job, with its ' + (job.offer ? 'stage, note and offer?' : 'stage and note?'))) return;
 	fetch('/api/saved', {
 		method: 'DELETE',
 		credentials: 'same-origin',
@@ -203,6 +224,8 @@ function unsaveJob(jobId) {
 	.then(alertReply)
 	.then(function(data) {
 		if (!data.success) throw new Error(data.message);
+		delete offerDrafts[jobId];
+		delete offerPositions[jobId];
 		savedChanged(jobId, savedJobs.filter(function(j) { return j.job_id !== jobId; }));
 		showToast('info', 'Removed', 'Job removed from saved list');
 	})
