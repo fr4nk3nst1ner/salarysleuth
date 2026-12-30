@@ -18,7 +18,7 @@ const context = {
 vm.createContext(context);
 const fields = source.slice(source.indexOf('var linkFields = {'));
 vm.runInContext(fields.slice(0, fields.indexOf('};') + 2), context);
-for (const name of ['escapeHtml', 'safeJobURL', 'jobLinkAttributes', 'postedPay', 'groupJobs', 'dayOf', 'timeAgo', 'mainListing', 'renderPlaces', 'inPlace', 'startVisit', 'isNewGroup', 'filterLink', 'rememberFilters', 'openLink']) vm.runInContext(shipped(name), context);
+for (const name of ['escapeHtml', 'safeJobURL', 'jobLinkAttributes', 'postedPay', 'groupJobs', 'dayOf', 'timeAgo', 'mainListing', 'renderPlaces', 'stateCode', 'inPlace', 'startVisit', 'isNewGroup', 'filterLink', 'rememberFilters', 'openLink']) vm.runInContext(shipped(name), context);
 
 const job = (id, title, location, extra = {}, tags = {}) => ({ job: { id, company: 'Acme, Inc.', title, location, source: 'linkedin', url: 'https://example.com/' + id, first_seen: '2026-12-01T00:00:00Z', ...extra }, tags });
 

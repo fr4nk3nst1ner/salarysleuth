@@ -1,10 +1,11 @@
 // How jobs compare with a profile. Expected answers were written before the code.
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
+const fs = require('node:fs');
 const { source, shipped } = require('./page.cjs');
-const context = vm.createContext({ Object, Math, String, Number, stateNames: { texas: 'TX', colorado: 'CO' } });
-vm.runInContext(source.match(/^var skillNicknames = .*$/m)[0], context);
-for (const name of ['escapeHtml', 'inPlace', 'plainSkill', 'readyProfile', 'fitOf', 'fitOfRole', 'renderFit']) vm.runInContext(shipped(name), context);
+const context = vm.createContext({ Object, Math, String, Number, stateNames: { texas: 'TX', colorado: 'CO', 'new york': 'NY', washington: 'WA', 'district of columbia': 'DC', california: 'CA', nevada: 'NV', oregon: 'OR' } });
+vm.runInContext(source.match(/^var skillAliases = .*$/m)[0], context);
+for (const name of ['escapeHtml', 'postedPay', 'mainListing', 'stateCode', 'placeFits', 'splitPlaces', 'plainSkill', 'readyProfile', 'fitOf', 'fitOfRole', 'renderFit']) vm.runInContext(shipped(name), context);
 const job = (details = {}, tags = {}, extra = {}) => ({ job: { id: '1', location: 'Austin, TX', details, ...extra }, tags: { states: ['TX'], ...tags } });
 const fit = (j, p) => context.fitOfRole([j], context.readyProfile(p));
 const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);
@@ -12,7 +13,7 @@ const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), w
 // Skills, by any usual name.
 let got = fit(job({ skills: ['Kubernetes', 'Apache Spark', 'Python', 'Go'], years: 5 }), { skills: ['k8s', 'spark', 'PYTHON'], years: 5 });
 same([got.met, got.named, got.missing, got.gaps, got.good], [4, 5, ['Go'], [], true]);
-assert.match(context.renderFit(got), /You match 4 of 5<\/strong> things it names. Missing: Go\.</);
+assert.match(context.renderFit(got), /You match 4 of 5<\/strong> things we could compare. Missing: Go\.</);
 same(fit(job({ skills: ['constructor'] }), { skills: ['python'] }).met, 0, 'no match by accident');
 
 // Things that rule someone out, and things that don't.
@@ -36,7 +37,7 @@ same(fit(job({ years: 1 }), { years: 0 }).gaps, ['Asks for 1+ years'], 'no exper
 same(fit(job(), { places: ['Colorado'] }).gaps, ['Not in your places']);
 same(fit(job(), { places: ['Colorado', 'austin, tx'] }).gaps, []);
 same(fit(job({}, { is_remote: true }), { places: ['Colorado'], remote: true }).gaps, []);
-same(fit(job(), { remote: true }).gaps, ['Not in your places']);
+same(fit(job(), { remote: true }).gaps, ['Not remote']);
 same(fit(job({}, { pay_high: 140000 }), { pay: 150000 }).gaps, ['Pays less than you want']);
 same(fit(job({}, { pay_high: 150000 }), { pay: 150000 }).gaps, []);
 same(fit(job(), { pay: 150000 }).gaps, [], 'unposted pay is unknown');
@@ -55,7 +56,49 @@ same(new Set(order).size, order.length);
 const two = context.fitOfRole([job({ years: 3 }, { states: ['CO'] }, { location: 'Denver, CO' }), { job: { id: '2', location: 'Austin, TX' }, tags: { states: ['TX'] } }], context.readyProfile(p));
 same([two.gaps, two.named], [[], 1], 'the better place, with the description of the other listing');
 
+// Every name the scraper knows for a skill works here too.
+const skills = fs.readFileSync('../internal/utils/skills.go', 'utf8');
+let aliases = 0;
+const known = skills.slice(skills.indexOf('var skillNames'), skills.indexOf('// wordSkills')).replace(/^\s*\/\/.*$/gm, '');
+for (const [, names] of known.matchAll(/"([^"]+)"/g)) {
+  const all = names.split('|'), shown = all[0].split('>').pop();
+  for (const name of all.concat(all[0].split('>'))) if (name && !name.includes('>')) { aliases++; assert.equal(context.plainSkill(name), context.plainSkill(shown), name); }
+}
+const words = skills.slice(skills.indexOf('var wordSkills'), skills.indexOf('skillsByWords'));
+for (const [, name, shown] of words.matchAll(/"([^"]+)": "([^"]+)"/g)) { aliases++; assert.equal(context.plainSkill(name), context.plainSkill(shown), name); }
+assert(aliases > 400, String(aliases));
+same(fit(job({ skills: ['C', 'C++', 'AWS'] }), { skills: ['C/C++', 'Amazon Web Services'] }).missing, []);
+same(fit(job({ skills: ['JavaScript', 'C#'] }), { skills: ['Java', 'C'] }).met, 0);
+
+// Places as people write them, and jobs that don't say where.
+const places = { 'Austin, TX; Denver': ['Austin, TX', 'Denver'], 'Austin, Denver': ['Austin', 'Denver'], 'Austin, TX, Denver, CO': ['Austin, TX', 'Denver, CO'], 'Texas, Nevada': ['Texas', 'Nevada'], 'TX, CO': ['TX', 'CO'],
+  'New York, NY, Boston': ['New York, NY', 'Boston'], 'Washington, DC': ['Washington, DC'], 'San Francisco, CA, USA': ['San Francisco, CA, USA'], 'Portland, Oregon': ['Portland, Oregon'], 'New York, Texas': ['New York', 'Texas'] };
+for (const text in places) same(context.splitPlaces(text), places[text], text);
+const at = (location, states, place, international) => context.placeFits({ job: { location, international }, tags: { states } }, place);
+for (const place of ['New York City', 'NYC', 'New York, NY']) for (const location of ['New York, NY', 'NYC', 'New York City', 'New York', 'Boston; New York', 'New York, New York']) assert.equal(at(location, ['NY'], place), true, place + ' in ' + location);
+assert.equal(at('Buffalo, New York', ['NY'], 'NYC'), false);
+assert.equal(at('San Francisco', ['CA'], 'San Francisco, CA, USA'), true);
+assert.equal(at('Milwaukee, WI', ['WI'], 'UK'), false);
+assert.equal(at('London, UK', [], 'UK', true), true);
+assert.equal(at('London, UK', [], 'USA', true), false);
+for (const open of ['United States', 'Hybrid', 'In-Office', 'N/A', 'Remote - US', '', 'Multiple Locations']) {
+  assert.equal(at(open, [], 'Austin, TX'), null, open);
+  same(fit(job({}, { states: [] }, { location: open }), { places: ['Austin, TX'] }).gaps, [], open);
+}
+
+// Empty details are none: the other listing of the role speaks for it.
+const copies = [job({ years: 12, clearance: 'active' }), job({})];
+same([context.fitOfRole(copies, context.readyProfile({ years: 3, clearance: 'none' }))].map(f => [f.gaps, f.stops]), [[['Asks for 12+ years'], ['Needs a clearance now']]]);
+// A fit in another city than the card's says so.
+const cities = [job({ skills: ['Python'] }, { states: ['CO'] }, { location: 'Denver, CO' }), job({ skills: ['Python'] })];
+assert.match(context.renderFit(context.fitOfRole(cities, context.readyProfile({ skills: ['python'], places: ['Texas'] }))), />In Austin, TX: <strong>/);
+assert.doesNotMatch(context.renderFit(context.fitOfRole(cities, context.readyProfile({ skills: ['python'] }))), />In /);
+// Good needs the skills or years someone gave to be compared, or else what they did give.
+same(fit(job({ citizen: 'citizen' }), { permission: 'citizen', skills: ['python'] }).good, false);
+same(fit(job({}, { pay_high: 200000 }), { places: ['Texas'], pay: 150000 }).good, true);
+same(fit(job(), { pay: 150000 }).good, false);
+
 const hostile = `"'><img src=x>`;
-const drawn = context.renderFit(fit(job({ skills: [hostile], years: hostile }), { skills: ['x'], years: 1 }));
+const drawn = context.renderFit(fit(job({ skills: [hostile], years: hostile }, {}, { location: hostile }), { skills: ['x'], years: 1 }));
 assert(!drawn.includes('<img'), drawn);
 assert.equal(context.renderFit(fit(job(), { years: 3 })), '', 'nothing to say');

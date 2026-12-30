@@ -232,6 +232,8 @@ function replayFilter(filtersJson) {
 	document.getElementById('filter-visa').value = f.visa || '';
 	document.getElementById('filter-skills').value = f.skills || '';
 	document.getElementById('filter-new').checked = false;
+	document.getElementById('filter-fit').checked = false;
+	checkFitSort();
 	var searchInput = document.getElementById('search-input');
 	if (searchInput) searchInput.value = f.search_text || '';
 	if (viewingSearchResults) closeSearchResults();
