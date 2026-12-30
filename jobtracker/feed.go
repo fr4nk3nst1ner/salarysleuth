@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/xml"
+	"html"
 	"log"
 	"net/http"
 	"net/url"
@@ -29,9 +30,40 @@ type feedCache struct {
 	mu    sync.Mutex
 	state string // Of the lists the feeds were made from.
 	feeds map[string][]byte
+	make  sync.Mutex // One at a time: each reads a whole list.
 }
 
 var feeds feedCache
+
+func (c *feedCache) cached(key, state string) []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state != state || len(c.feeds) >= maxFeeds {
+		c.state, c.feeds = state, make(map[string][]byte)
+	}
+	return c.feeds[key]
+}
+
+func (c *feedCache) get(key, state string, build func() ([]byte, error)) ([]byte, error) {
+	if body := c.cached(key, state); body != nil {
+		return body, nil
+	}
+	c.make.Lock()
+	defer c.make.Unlock()
+	if body := c.cached(key, state); body != nil { // Made while waiting.
+		return body, nil
+	}
+	body, err := build()
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state == state {
+		c.feeds[key] = body
+	}
+	return body, nil
+}
 
 // filterFrom reads a filter from an address, as link writes it.
 func filterFrom(values url.Values) ListFilter {
@@ -73,24 +105,11 @@ func handleFeed(w http.ResponseWriter, r *http.Request) {
 		filter.Category, filter.Certification, filter.Excluded = "", "", true // As on the page.
 	}
 	key, state := id+"?"+filter.link(), listsState()
-	feeds.mu.Lock()
-	if feeds.state != state || len(feeds.feeds) >= maxFeeds {
-		feeds.state, feeds.feeds = state, make(map[string][]byte)
-	}
-	body := feeds.feeds[key]
-	feeds.mu.Unlock()
-	if body == nil {
-		var err error
-		if body, err = makeFeed(list, filter, time.Now()); err != nil {
-			log.Printf("Feed: %v", err)
-			http.Error(w, "The feed is unavailable right now", http.StatusServiceUnavailable)
-			return
-		}
-		feeds.mu.Lock()
-		if feeds.state == state {
-			feeds.feeds[key] = body
-		}
-		feeds.mu.Unlock()
+	body, err := feeds.get(key, state, func() ([]byte, error) { return makeFeed(list, filter, time.Now()) })
+	if err != nil {
+		log.Printf("Feed: %v", err)
+		http.Error(w, "The feed is unavailable right now", http.StatusServiceUnavailable)
+		return
 	}
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=1800")
@@ -168,8 +187,9 @@ func makeFeed(list int, filter ListFilter, now time.Time) ([]byte, error) {
 		if pay := plainPay(job.SalaryRange); pay != "" {
 			text = append(text, pay)
 		}
-		item := feedItem{Title: job.Title + " at " + job.Company, Link: job.URL, Text: strings.Join(text, " · "), Date: first(role).UTC().Format(time.RFC1123Z)}
-		item.ID.Value = job.ID
+		item := feedItem{Title: job.Title + " at " + job.Company, Link: job.URL, Text: html.EscapeString(strings.Join(text, " · ")), Date: first(role).UTC().Format(time.RFC1123Z)}
+		// Of the role, so another listing of it is not new again.
+		item.ID.Value = companySlug(job.Company) + "|" + strings.TrimSpace(notWords.ReplaceAllString(strings.ToLower(job.Title), " "))
 		items = append(items, item)
 	}
 	home := siteURL() + "/"

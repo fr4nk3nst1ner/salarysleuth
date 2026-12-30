@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -64,13 +65,13 @@ func pastOf(events []jobEvent) map[string]jobPast {
 		return order(a) - order(b)
 	})
 	type roleRecord struct {
-		open   map[string]bool
-		closed jobEvent // The last listing, once none is open.
-		past   jobPast
+		open   map[string]jobPast // Each open listing, with how often it was posted again.
+		closed jobEvent           // The last listing, once none is open.
+		past   jobPast            // Of that listing.
 	}
 	roles := make(map[string]*roleRecord)
 	past := make(map[string]jobPast)
-	changed := make(map[string]bool)
+	pay := make(map[string]string) // Now, by job, however many lists report it.
 	words := func(text string) string {
 		return strings.TrimSpace(notWords.ReplaceAllString(strings.ToLower(text), " "))
 	}
@@ -78,47 +79,50 @@ func pastOf(events []jobEvent) map[string]jobPast {
 		key := companySlug(event.Company) + "|" + words(event.Title) + "|" + words(event.Location)
 		role := roles[key]
 		if role == nil {
-			role = &roleRecord{open: make(map[string]bool)}
+			role = &roleRecord{open: make(map[string]jobPast)}
 			roles[key] = role
 		}
 		switch event.Event {
 		case jobOpen, jobOpened:
-			if role.open[event.ID] {
+			if pay[event.ID] == "" {
+				pay[event.ID] = event.Pay
+			}
+			if _, open := role.open[event.ID]; open {
 				continue // In another list, or at the start of a month.
 			}
-			if last := role.closed; event.Event == jobOpened && len(role.open) == 0 && last.ID != "" && last.ID != event.ID {
-				// A new address or a new list isn't a new posting: its date must be newer.
-				if again := event.Posted != "" && last.Posted != "" && event.Posted > last.Posted; again && event.Time.Sub(last.Time) <= postedAgainWithin {
-					role.past.Again++
-					if role.past.Since == "" {
-						role.past.Since = last.Posted
-					}
-				} else if event.Time.Sub(last.Time) > postedAgainWithin {
-					role.past = jobPast{}
+			var now jobPast
+			last := role.closed
+			if event.Event == jobOpened && len(role.open) == 0 && last.ID != "" && last.ID != event.ID && last.Source == event.Source &&
+				event.Time.Sub(last.Time) <= postedAgainWithin && last.Posted != "" && event.Posted >= lastDay(last) {
+				now = jobPast{Again: role.past.Again + 1, Since: role.past.Since}
+				if now.Since == "" {
+					now.Since = last.Posted
 				}
-			}
-			role.open[event.ID] = true
-			if role.past.Again > 0 {
 				job := past[event.ID]
-				job.Again, job.Since = role.past.Again, role.past.Since
+				job.Again, job.Since = now.Again, now.Since
 				past[event.ID] = job
 			}
+			role.open[event.ID] = now
 		case jobClosed:
-			if role.open[event.ID] {
+			if was, open := role.open[event.ID]; open {
 				delete(role.open, event.ID)
-				role.closed = event
+				role.closed, role.past = event, was
 			}
 		case jobPayChanged:
-			change := event.ID + "\n" + event.PayBefore + "\n" + event.Pay + "\n" + event.Time.Format(time.DateOnly)
-			if changed[change] || otherCurrency.FindString(event.PayBefore) != otherCurrency.FindString(event.Pay) {
+			// Lists are scanned at different times, so each can report the same change.
+			if known := pay[event.ID]; known != "" && !samePay(known, event.PayBefore) {
 				continue
 			}
-			changed[change] = true
+			pay[event.ID] = event.Pay
 			lowBefore, highBefore := yearlyPay(event.PayBefore)
 			low, high := yearlyPay(event.Pay)
+			if highBefore == 0 || high == 0 || payPeriod(event.PayBefore) != payPeriod(event.Pay) ||
+				otherCurrency.FindString(event.PayBefore) != otherCurrency.FindString(event.Pay) {
+				continue // An hourly rate only becomes yearly pay by a guess.
+			}
 			job := past[event.ID]
 			switch {
-			case highBefore == 0 || high == 0 || low == lowBefore && high == highBefore:
+			case low == lowBefore && high == highBefore:
 				continue
 			case low >= lowBefore && high >= highBefore:
 				job.Raised++
@@ -132,6 +136,31 @@ func pastOf(events []jobEvent) map[string]jobPast {
 		}
 	}
 	return past
+}
+
+// lastDay is when a closed listing was last there. A newer one posted before
+// that isn't the same role coming back.
+func lastDay(closed jobEvent) string {
+	if closed.LastSeen != "" {
+		return closed.LastSeen
+	}
+	return closed.Time.UTC().Format(time.DateOnly)
+}
+
+var hourlyPay = regexp.MustCompile(`(?i)\bhour|\bhr\b`)
+
+// payPeriod tells hourly from yearly pay and so on. A small plain number is an
+// hourly rate even if the ad doesn't say so.
+func payPeriod(text string) int {
+	if low, high := yearlyPay(text); hourlyPay.MatchString(text) || high > 0 && low < 1000 {
+		return 0
+	}
+	for i, period := range payPeriods {
+		if period.pattern.MatchString(text) {
+			return i
+		}
+	}
+	return -1
 }
 
 // addPageFacts gives the page what is known beyond the scan itself: each

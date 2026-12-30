@@ -45,7 +45,7 @@ func TestFeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, feed := getFeed(t, "")
-	if code != 200 || len(feed.Items) != 2 || feed.Items[0].Title != "Penetration Tester at Acme & <Sons>" || !strings.Contains(feed.Items[0].Text, "$150,000") {
+	if code != 200 || len(feed.Items) != 2 || feed.Items[0].Title != "Penetration Tester at Acme & <Sons>" || !strings.HasPrefix(feed.Items[0].Text, "Acme &amp; &lt;Sons&gt; · Remote · $150,000") {
 		t.Fatalf("main feed: %d %+v", code, feed)
 	}
 	if _, feed = getFeed(t, "?q=engineer&remote=1&unknown=x&pay=abc"); len(feed.Items) != 1 || feed.Link != "https://jobs.example.com/#q=engineer&remote=1" {

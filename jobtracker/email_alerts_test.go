@@ -273,7 +273,7 @@ func TestFiltersAgree(t *testing.T) {
 	filters := []ListFilter{{}, {International: true, Excluded: true}, {Text: " ACME "}, {Text: "austin"}, {Text: "東京", International: true},
 		{Category: "penetration_testing"}, {Category: "none"}, {Level: "senior"}, {Level: "junior"}, {Certification: "oscp"}, {Source: "lever"},
 		{MinPay: 180000}, {MinPay: 200000}, {HasPay: true}, {Remote: true}, {Hide: "senior, ,Red team"}, {Hide: " , "},
-		{Days: 7}, {Days: 30}, {Days: 90}, {MaxYears: 3}, {MaxYears: 5}, {Clearance: "hide"}, {Clearance: "only"}, {Visa: "yes"}, {Visa: "hide"},
+		{Days: 7}, {Days: 30}, {Days: 90}, {Days: 10000000}, {MaxYears: 3}, {MaxYears: 5}, {Clearance: "hide"}, {Clearance: "only"}, {Visa: "yes"}, {Visa: "hide"},
 		{Skills: "python"}, {Skills: " C++ ,, Burp Suite"}, {Skills: "Python,Go"}, {Skills: "Java"}, {Skills: " , "},
 		{Place: "Texas"}, {Place: "tx"}, {Place: "Austin,  TX"}, {Place: "Austin, OR"}, {Place: "Washington"}, {Place: "Washington, DC", Excluded: true},
 		{Place: "new york"}, {Place: "D.C.", Excluded: true}, {Place: "Washington DC", Excluded: true}, {Place: "Washington, D.C.", Excluded: true}, {Place: "a,b,c"}, {Place: ", TX"}, {Place: "york"}, {Place: "Tokyo", International: true}}
