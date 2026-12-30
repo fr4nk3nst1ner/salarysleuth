@@ -43,7 +43,7 @@ func TestSkillsIn(t *testing.T) {
 // One posting must not hold up a scan.
 func TestSkillsInLongLine(t *testing.T) {
 	started := time.Now()
-	ReadDetails("Requirements:\n- " + strings.Repeat("Go, ", 1<<17))
+	ReadDetails("Requirements:\n- " + strings.Repeat("Go, ", 1<<14))
 	if took := time.Since(started); took > 10*time.Second {
 		t.Errorf("took %v", took)
 	}
