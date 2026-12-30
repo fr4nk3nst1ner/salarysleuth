@@ -54,7 +54,6 @@ type UserEmailAlerts struct {
 	Refusals         int            `json:"refusals,omitempty"` // In a row, of this address.
 	alertProgress                   // Of the email.
 	Channels         []alertChannel `json:"channels,omitempty"`
-	Latest           *recentAlert   `json:"latest,omitempty"`
 }
 
 // Lock order: userStoreMu, then emailAlertsMu. Never hold either while sending.
@@ -173,6 +172,7 @@ func handleEmailAlerts(w http.ResponseWriter, r *http.Request) {
 		Channel string      `json:"channel"`
 		Discord string      `json:"discord"`
 		Push    string      `json:"push"`
+		Old     string      `json:"replaces"` // This browser's address before.
 	}
 	if r.Method != http.MethodGet {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -219,7 +219,7 @@ func handleEmailAlerts(w http.ResponseWriter, r *http.Request) {
 			emailReply(w, UserEmailAlerts{}, err)
 			return
 		}
-		addAlertChannel(w, r, username, channel)
+		addAlertChannel(w, r, username, channel, req.Old)
 	case r.Method == http.MethodPost && !emailEnabled():
 		jsonError(w, "Email is not set up on this site", http.StatusNotFound)
 	case r.Method == http.MethodPost && req.Code != "":
@@ -393,9 +393,6 @@ func confirmEmailCode(username, code string) (UserEmailAlerts, error) {
 			if saved.StopToken == "" || saved.Address != saved.Pending {
 				saved.StopToken = stopToken // Otherwise links in earlier emails keep working.
 			}
-			if saved.Address == "" && len(saved.Channels) > 0 {
-				saved.SeenThrough = time.Now() // Its alerts went elsewhere until now.
-			}
 			saved.Address, saved.Pending, saved.Code, saved.CodeTries = saved.Pending, "", "", 0
 			saved.Failures, saved.Refusals = 0, 0
 		}
@@ -447,7 +444,7 @@ func handleStopEmail(w http.ResponseWriter, r *http.Request) {
 		}
 		stopped := UserEmailAlerts{AccountCreatedAt: saved.AccountCreatedAt, Alerts: []EmailAlert{}}
 		if len(saved.Channels) > 0 {
-			stopped.Alerts, stopped.Channels, stopped.Latest = saved.Alerts, saved.Channels, saved.Latest
+			stopped.Alerts, stopped.Channels, stopped.SeenThrough = saved.Alerts, saved.Channels, saved.SeenThrough
 		}
 		*saved = stopped
 		return nil
@@ -488,7 +485,20 @@ func sendEmailAlerts(now time.Time) {
 		log.Printf("Email alerts not sent: %v", err)
 		return
 	}
-	newest := newestAnywhere(store)
+	// What was sent is recorded up to the newest job, so both must come from the
+	// same copy of each list.
+	jobs, newest := map[string][]Job{"": store.Jobs}, newestFirstSeen(store.Jobs)
+	for _, list := range readyLists {
+		ready, _, err := list.read()
+		if err != nil {
+			log.Printf("Alerts not sent: %s list: %v", list.Name, err)
+			return // Going on would skip its new jobs for good.
+		}
+		jobs[list.ID] = ready.Jobs
+		if seen := newestFirstSeen(ready.Jobs); seen.After(newest) {
+			newest = seen
+		}
+	}
 	if now.Sub(newest) < emailSettleTime {
 		return
 	}
@@ -504,14 +514,9 @@ func sendEmailAlerts(now time.Time) {
 			continue
 		}
 		if lists.jobs == nil {
-			lists.jobs = map[string][]TaggedJob{"": dropRepeats(TagJobs(store.Jobs, cfg))}
-			for _, list := range readyLists {
-				ready, _, err := list.read()
-				if err != nil {
-					log.Printf("Alerts not sent: %s list: %v", list.Name, err)
-					return // Going on would skip its new jobs for good.
-				}
-				lists.jobs[list.ID] = dropRepeats(TagJobs(ready.Jobs, cfg))
+			lists.jobs = make(map[string][]TaggedJob)
+			for id := range jobs {
+				lists.jobs[id] = dropRepeats(TagJobs(jobs[id], cfg))
 			}
 		}
 		if emailEnabled() {
