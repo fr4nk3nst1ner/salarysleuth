@@ -310,10 +310,21 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 	return tagged
 }
 
+// hideDescription takes out which kept description a job has, before visitors
+// see it. The saved details stay as they are.
+func hideDescription(job *Job) {
+	if job.Details != nil && job.Details.Text != "" {
+		details := *job.Details
+		details.Text = ""
+		job.Details = &details
+	}
+}
+
 // TagJobs applies tags to all jobs
 func TagJobs(jobs []Job, cfg *AppConfig) []TaggedJob {
 	tagged := make([]TaggedJob, 0, len(jobs))
 	for _, job := range jobs {
+		hideDescription(&job)
 		tagged = append(tagged, TagJob(job, cfg))
 	}
 	return tagged

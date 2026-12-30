@@ -88,6 +88,9 @@ select.field { cursor: pointer; appearance: none; padding-right: 2rem; text-over
 .chip:has(input:checked) { background: rgba(131, 165, 152, 0.15); border-color: var(--accent-primary); color: var(--accent-primary); }
 .chip:has(input:focus-visible) { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 
+.chip.on { background: rgba(131, 165, 152, 0.15); border-color: var(--accent-primary); color: var(--accent-primary); cursor: pointer; }
+.skill-chips:empty { display: none; }
+
 .btn-reset { background: transparent; border: 0; color: var(--text-secondary); height: 34px; padding: 0 0.7rem; border-radius: 8px; font-size: 0.82rem; font-weight: 500; cursor: pointer; white-space: nowrap; transition: all 0.15s; }
 .btn-reset:hover { background: var(--bg-card); color: var(--text-primary); }
 
@@ -144,6 +147,9 @@ select.field { cursor: pointer; appearance: none; padding-right: 2rem; text-over
 .job-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.9rem; }
 .job-tags:empty { display: none; }
 .badge { font-size: 0.72rem; font-weight: 500; padding: 0.15rem 0.55rem; border-radius: 6px; background: var(--bg-card-hover); color: var(--text-secondary); }
+.badge-skill { border: 1px solid var(--border-color); background: transparent; font-family: inherit; cursor: pointer; }
+.badge-skill:hover { color: var(--accent-primary); border-color: var(--accent-primary); }
+#pay-skills h3 { font-size: 0.95rem; margin: 1.25rem 0 0.6rem; }
 .badge-category { background: rgba(131, 165, 152, 0.15); color: var(--accent-primary); }
 .badge-cert { background: rgba(211, 134, 155, 0.15); color: #d3869b; }
 .badge-excluded { background: rgba(251, 73, 52, 0.15); color: var(--danger); }

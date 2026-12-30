@@ -90,6 +90,9 @@ func runBackupCommand(backupTo, checkFile, restoreFile string) error {
 // user files, whatever their owner is called, never are.
 func skipInBackup(name string) bool {
 	folder, base := path.Split(name)
+	if folder == "" && base == descriptionsName {
+		return true // Large, and the scans read them again. A restore leaves them in place.
+	}
 	if folder == "" && (strings.HasPrefix(base, replacedPrefix) || strings.HasPrefix(base, ".restore-")) {
 		return true
 	}

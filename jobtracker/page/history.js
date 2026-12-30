@@ -21,6 +21,7 @@ function saveFilterHistory(resultCount) {
 		max_years: document.getElementById('filter-years').value,
 		clearance: document.getElementById('filter-clearance').value,
 		visa: document.getElementById('filter-visa').value,
+		skills: document.getElementById('filter-skills').value,
 		search_text: document.getElementById('search-input') ? document.getElementById('search-input').value.trim() : ''
 	};
 
@@ -167,6 +168,7 @@ function renderHistoryEntry(entry, showUsername) {
 		if (f.min_pay) parts.push('$' + Math.round(Number(f.min_pay) / 1000) + 'k or more');
 		if (f.max_years) parts.push(escapeHtml(f.max_years) + ' years or less');
 		if (f.clearance) parts.push(f.clearance === 'only' ? 'Needs a clearance' : 'No clearance needed');
+		if (f.skills) parts.push(escapeHtml(f.skills.split(',').join(' and ')));
 		if (f.visa) parts.push(f.visa === 'yes' ? 'Sponsors visas' : 'Open to visa holders');
 		if (f.source) parts.push(escapeHtml(f.source));
 		if (f.exclude_words) parts.push('without ' + escapeHtml(f.exclude_words));
@@ -225,6 +227,7 @@ function replayFilter(filtersJson) {
 	document.getElementById('filter-years').value = f.max_years || '';
 	document.getElementById('filter-clearance').value = f.clearance || '';
 	document.getElementById('filter-visa').value = f.visa || '';
+	document.getElementById('filter-skills').value = f.skills || '';
 	document.getElementById('filter-new').checked = false;
 	var searchInput = document.getElementById('search-input');
 	if (searchInput) searchInput.value = f.search_text || '';

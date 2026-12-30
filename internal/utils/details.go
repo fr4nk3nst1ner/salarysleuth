@@ -100,23 +100,33 @@ func ReadDetails(description string) *models.JobDetails {
 	asked, extra := false, false // The part of the description being read.
 	sponsors, refuses := false, false
 	yearsBefore, yearsLast := 0, 0 // Without the last sentence, and in it.
-	for _, item := range descriptionLines(description) {
+	lines := descriptionLines(description)
+	details.Text = keepDescription(lines)
+	skills, about := newSkillReader(), false // about is a part on something else, such as benefits.
+	for _, item := range lines {
 		line, colon := item.text, strings.HasSuffix(item.text, ":")
 		if len(line) < 90 && (!item.bullet || colon) && !yearsAsked.MatchString(line) && !strings.HasSuffix(line, ".") {
 			short := len(strings.Fields(line))
+			if !item.bullet && (colon || short < 9) {
+				about = otherHeading.MatchString(line)
+			}
 			if extraHeading.MatchString(line) && !moreRequired.MatchString(line) && (colon || short < 6) {
 				asked, extra = false, true
+				skills.heading()
 				continue
 			}
 			if !item.bullet && needsHeading.MatchString(line) && !strings.Contains(strings.ToLower(line), "impact") && (colon || short < 9) {
 				asked, extra = true, false
+				skills.heading()
 				continue
 			}
 			if !item.bullet && colon {
 				asked, extra = false, false
+				skills.heading()
 				continue
 			}
 		}
+		skills.read(item, asked && !about, extra && !about)
 		if asked && len(details.Needs) < maxNeeds && len(line) >= 25 && len(line) < 600 && !strings.HasPrefix(line, "We ") && !strings.HasPrefix(line, "We're ") {
 			details.Needs = append(details.Needs, shorten(line))
 		}
@@ -143,6 +153,7 @@ func ReadDetails(description string) *models.JobDetails {
 			}
 		}
 	}
+	details.Skills = skills.skills()
 	details.Years = max(yearsBefore, yearsLast)
 	// "We do sponsor visas, but can't for every role" is still a yes.
 	if sponsors {

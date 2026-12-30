@@ -75,6 +75,7 @@ function renderPay(jobs, filter) {
 		button.classList.toggle('hidden', viewingSearchResults && button.dataset.id === 'category');
 		button.setAttribute('aria-pressed', button.dataset.id === by);
 	});
+	renderSkillDemand(groups);
 	var total = payRows(groups, function() { return ['all']; })[0];
 	var summary = document.getElementById('pay-summary'), table = document.getElementById('pay-table');
 	if (!total || total.roles < minPayRoles) {
@@ -106,6 +107,15 @@ function renderPay(jobs, filter) {
 				+ '<td class="pay-bar" title="' + name + ': ' + range + ', ' + row.roles + ' jobs"><div>' + lines + '<b style="left:' + at(row.low) + '%;width:' + Math.max(at(row.high) - at(row.low), 1) + '%"></b></div></td>'
 				+ '<td>' + range + '</td><td>' + row.roles + '</td>' + (by === 'company' ? '' : '<td class="pay-employers">' + row.employers + '</td>') + '</tr>';
 		}).join('') + '</tbody></table>';
+}
+
+// The skills these jobs ask for most, of those that name any.
+function renderSkillDemand(groups) {
+	var naming = groups.map(function(group) { return group.jobs.find(function(j) { return ((j.job.details || {}).skills || []).length; }); }).filter(Boolean);
+	var top = naming.length < 20 ? [] : skillCounts(naming).slice(0, 12);
+	document.getElementById('pay-skills').innerHTML = !top.length ? '' : '<h3>Most asked-for skills</h3><div class="job-tags">' + top.map(function(skill) {
+		return '<button class="badge badge-skill" data-action="skill" data-id="' + escapeHtml(skill.name) + '" title="Show only these jobs">' + escapeHtml(skill.name) + ' ' + Math.round(skill.count / naming.length * 100) + '%</button>';
+	}).join('') + '</div><p class="pay-note">Share of the ' + naming.length + ' jobs here whose description names skills.</p>';
 }
 
 function filterByPayRow(key) {

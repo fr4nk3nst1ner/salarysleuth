@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ type ListFilter struct {
 	MaxYears      int    `json:"years,omitempty"`     // Of experience asked for. Jobs that don't say are left out.
 	Clearance     string `json:"clearance,omitempty"` // "hide" or "only" jobs that need one
 	Visa          string `json:"visa,omitempty"`      // "yes" for sponsors, "hide" for jobs closed to visa holders
+	Skills        string `json:"skills,omitempty"`    // Separated by commas; a job must name them all.
 	Remote        bool   `json:"remote,omitempty"`
 	HasPay        bool   `json:"salary,omitempty"`
 	Excluded      bool   `json:"excluded,omitempty"`
@@ -33,7 +35,21 @@ func (f ListFilter) shortened() ListFilter {
 	for _, text := range []*string{&f.Text, &f.Category, &f.Level, &f.Certification, &f.Source, &f.Place, &f.Hide, &f.Clearance, &f.Visa} {
 		*text = shorten(strings.TrimSpace(*text), maxHistoryText)
 	}
+	f.Skills = shortenSkills(f.Skills)
 	return f
+}
+
+const maxFilterSkills = 8 // As in page/list.js.
+
+// shortenSkills never leaves part of a name, which no job would match.
+func shortenSkills(text string) string {
+	var skills []string
+	for _, skill := range strings.Split(text, ",") {
+		if skill = strings.TrimSpace(skill); skill != "" && len(skills) < maxFilterSkills {
+			skills = append(skills, shorten(skill, maxHistoryText))
+		}
+	}
+	return strings.Join(skills, ",")
 }
 
 func (f ListFilter) matches(job TaggedJob) bool {
@@ -67,6 +83,12 @@ func (f ListFilter) matchesDetails(details *JobDetails) bool {
 	var d JobDetails
 	if details != nil {
 		d = *details
+	}
+	for _, skill := range strings.Split(f.Skills, ",") {
+		skill = strings.TrimSpace(skill)
+		if skill != "" && !slices.ContainsFunc(d.Skills, func(has string) bool { return strings.EqualFold(has, skill) }) {
+			return false
+		}
 	}
 	needsClearance := d.Clearance == "active" || d.Clearance == "obtain"
 	return !(f.MaxYears > 0 && (d.Years == 0 || d.Years > f.MaxYears) ||
@@ -154,6 +176,7 @@ func (f ListFilter) name(cfg *AppConfig) string {
 	}
 	add(map[string]string{"hide": "no clearance needed", "only": "needs a clearance"}[f.Clearance])
 	add(map[string]string{"yes": "sponsors visas", "hide": "open to visa holders"}[f.Visa])
+	add(strings.Join(strings.FieldsFunc(f.Skills, func(r rune) bool { return r == ',' }), " and "))
 	add(f.Source)
 	if f.Hide != "" {
 		add("without " + f.Hide)
@@ -172,7 +195,7 @@ func (f ListFilter) link() string {
 	values := url.Values{}
 	for name, value := range map[string]string{
 		"q": f.Text, "category": f.Category, "level": f.Level, "cert": f.Certification,
-		"source": f.Source, "place": f.Place, "hide": f.Hide, "clearance": f.Clearance, "visa": f.Visa,
+		"source": f.Source, "place": f.Place, "hide": f.Hide, "clearance": f.Clearance, "visa": f.Visa, "skills": f.Skills,
 	} {
 		if value != "" {
 			values.Set(name, value)

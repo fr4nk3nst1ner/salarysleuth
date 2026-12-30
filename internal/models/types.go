@@ -23,10 +23,12 @@ type JobDetails struct {
 	Citizen   string   `json:"citizen,omitempty"`   // "citizen", or "person" if permanent residents qualify too
 	Visa      string   `json:"visa,omitempty"`      // "yes" if it sponsors, "no" if it doesn't
 	Needs     []string `json:"needs,omitempty"`     // The first few requirements, shortened.
+	Skills    []string `json:"skills,omitempty"`    // Named in the description, required ones first.
+	Text      string   `json:"text,omitempty"`      // Which kept description it is, if they are kept.
 }
 
 func (d JobDetails) Empty() bool {
-	return d.Years == 0 && d.Clearance == "" && d.Citizen == "" && d.Visa == "" && len(d.Needs) == 0
+	return d.Years == 0 && d.Clearance == "" && d.Citizen == "" && d.Visa == "" && len(d.Needs) == 0 && len(d.Skills) == 0 && d.Text == ""
 }
 
 // Salary represents the salary structure from job postings

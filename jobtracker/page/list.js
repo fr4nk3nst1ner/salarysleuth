@@ -93,6 +93,7 @@ function applyFilters() {
 		groups.sort(function(a, b) { return (b.posted || dayOf(b.firstSeen)) - (a.posted || dayOf(a.firstSeen)) || b.firstSeen - a.firstSeen; });
 	}
 
+	listSkills(baseJobs);
 	updateFilterCount();
 	showNewCount();
 	rememberFilters();
@@ -102,7 +103,7 @@ function applyFilters() {
 }
 
 function updateFilterCount() {
-	var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-min-pay', 'filter-place', 'filter-years', 'filter-clearance', 'filter-visa', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
+	var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-min-pay', 'filter-place', 'filter-years', 'filter-clearance', 'filter-visa', 'filter-skills', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
 		+ ['filter-remote', 'filter-new', 'filter-salary-only', 'filter-show-excluded', 'filter-exact-match'].filter(function(id) { return document.getElementById(id).checked; }).length;
 	document.getElementById('filters-toggle').textContent = on ? 'Filters (' + on + ')' : 'Filters';
 }
@@ -137,6 +138,56 @@ function internationalChanged() {
 	}
 }
 
+// Every skill the jobs name, most common first.
+function skillCounts(jobs) {
+	var counts = {};
+	jobs.forEach(function(j) { ((j.job.details || {}).skills || []).forEach(function(skill) { counts[skill] = (counts[skill] || 0) + 1; }); });
+	return Object.keys(counts).map(function(name) { return { name: name, count: counts[name] }; }).sort(function(a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
+}
+
+var knownSkills = [];
+
+function chosenSkills() {
+	return document.getElementById('filter-skills').value.split(',').map(function(skill) { return skill.trim(); }).filter(Boolean);
+}
+
+function listSkills(jobs) {
+	knownSkills = skillCounts(jobs).map(function(skill) { return skill.name; });
+	document.getElementById('skills').innerHTML = knownSkills.map(function(name) { return '<option value="' + escapeHtml(name) + '"></option>'; }).join('');
+	var chosen = chosenSkills();
+	document.getElementById('skill-chips').innerHTML = chosen.map(function(name) {
+		return '<button class="chip on" data-action="drop-skill" data-id="' + escapeHtml(name) + '" aria-label="Stop filtering by ' + escapeHtml(name) + '">' + escapeHtml(name) + ' &times;</button>';
+	}).join('');
+	document.getElementById('skill-input').parentElement.classList.toggle('hidden', !knownSkills.length && !chosen.length);
+}
+
+var maxFilterSkills = 8; // As in filters.go.
+var skillNicknames = { postgres: 'postgresql', k8s: 'kubernetes', golang: 'go', node: 'node.js', js: 'javascript', ts: 'typescript', cpp: 'c++' };
+
+// "spark" also finds Apache Spark.
+function findSkill(text) {
+	text = text.trim().toLowerCase();
+	if (Object.prototype.hasOwnProperty.call(skillNicknames, text)) text = skillNicknames[text];
+	var like = function(test) { return knownSkills.find(function(name) { return test(name.toLowerCase()); }); };
+	return text && (like(function(name) { return name === text; }) || like(function(name) { return name.endsWith(' ' + text); })) || '';
+}
+
+function addSkill(text) {
+	if (!text.trim()) return;
+	var name = findSkill(text), chosen = chosenSkills();
+	if (!name) { showToast('info', 'Skill not found', 'No job in this list names "' + text.trim() + '".'); return; }
+	document.getElementById('skill-input').value = '';
+	if (chosen.some(function(skill) { return skill.toLowerCase() === name.toLowerCase(); })) return;
+	if (chosen.length >= maxFilterSkills) { showToast('info', 'Enough skills', 'Remove one to add another.'); return; }
+	document.getElementById('filter-skills').value = chosen.concat(name).join(',');
+	userApplyFilters();
+}
+
+function dropSkill(name) {
+	document.getElementById('filter-skills').value = chosenSkills().filter(function(skill) { return skill !== name; }).join(',');
+	userApplyFilters();
+}
+
 // The filters as a link or an email alert keeps them.
 function readFilters() {
 	var value = function(id) { return document.getElementById(id).value.trim(); };
@@ -144,7 +195,7 @@ function readFilters() {
 	var filter = {
 		q: value('search-input'), category: value('filter-category'), level: value('filter-level'), cert: value('filter-cert'),
 		source: value('filter-source'), pay: Number(value('filter-min-pay')) || 0, place: value('filter-place'), hide: value('filter-exclude-words'),
-		years: Number(value('filter-years')) || 0, clearance: value('filter-clearance'), visa: value('filter-visa'),
+		years: Number(value('filter-years')) || 0, clearance: value('filter-clearance'), visa: value('filter-visa'), skills: value('filter-skills'),
 		remote: checked('filter-remote'), salary: checked('filter-salary-only'), excluded: checked('filter-show-excluded'), international: checked('include-international')
 	};
 	// Category, certification and exclude rules only describe the security list.
@@ -166,6 +217,8 @@ function matchesFilters(j, f) {
 	if (f.pay && !((j.tags.pay_high || 0) >= f.pay)) return false;
 	if (f.place && !inPlace(j, f.place)) return false;
 	var details = j.job.details || {}, needsClearance = details.clearance === 'active' || details.clearance === 'obtain';
+	var skills = (details.skills || []).map(function(skill) { return skill.toLowerCase(); });
+	if ((f.skills || '').toLowerCase().split(',').some(function(skill) { return skill.trim() && skills.indexOf(skill.trim()) === -1; })) return false;
 	if (f.years && !(details.years > 0 && details.years <= f.years)) return false;
 	if (f.clearance === 'hide' && needsClearance) return false;
 	if (f.clearance === 'only' && !needsClearance) return false;
@@ -301,7 +354,7 @@ function showNewCount() {
 var linkFields = {
 	q: 'search-input', category: 'filter-category', level: 'filter-level', cert: 'filter-cert', source: 'filter-source',
 	pay: 'filter-min-pay', place: 'filter-place', hide: 'filter-exclude-words', sort: 'filter-sort',
-	years: 'filter-years', clearance: 'filter-clearance', visa: 'filter-visa',
+	years: 'filter-years', clearance: 'filter-clearance', visa: 'filter-visa', skills: 'filter-skills',
 	remote: 'filter-remote', salary: 'filter-salary-only', excluded: 'filter-show-excluded', international: 'include-international'
 };
 var readyList = ''; // The ready-made list being shown, such as software.
@@ -331,7 +384,7 @@ function openLink() {
 	var parts = new URLSearchParams(location.hash.slice(1));
 	Object.keys(linkFields).forEach(function(name) {
 		var field = document.getElementById(linkFields[name]);
-		var value = (parts.get(name) || '').slice(0, 200);
+		var value = (parts.get(name) || '').slice(0, name === 'skills' ? 1000 : 200);
 		if (field.type === 'checkbox') { field.checked = value === '1'; return; }
 		field.value = value || (name === 'sort' ? 'salary_high' : '');
 		if (field.tagName === 'SELECT' && field.selectedIndex < 0) field.value = name === 'sort' ? 'salary_high' : ''; // No such choice.
@@ -394,6 +447,11 @@ function renderDetails(jobs, main) {
 		{ citizen: 'US citizens only', person: 'US citizens and green card holders' }[details.citizen] || '',
 		{ yes: 'Sponsors visas', no: 'No visa sponsorship' }[details.visa] || ''
 	].filter(Boolean).map(function(text) { return '<span class="badge badge-ask">' + escapeHtml(text) + '</span>'; }).join('');
+	var skills = details.skills || [], shown = 6;
+	badges += skills.slice(0, shown).map(function(name) {
+		return '<button class="badge badge-skill" data-action="skill" data-id="' + escapeHtml(name) + '" title="Show only jobs that name ' + escapeHtml(name) + '">' + escapeHtml(name) + '</button>';
+	}).join('');
+	if (skills.length > shown) badges += '<span class="badge" title="' + escapeHtml(skills.slice(shown).join(', ')) + '">+' + (skills.length - shown) + '</span>';
 	var needs = (details.needs || []).map(function(need) { return '<li>' + escapeHtml(need) + '</li>'; }).join('');
 	return { badges: badges, needs: needs ? '<details class="job-places job-needs"><summary>What they ask for</summary><ul>' + needs + '</ul></details>' : '' };
 }

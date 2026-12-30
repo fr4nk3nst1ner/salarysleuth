@@ -159,6 +159,7 @@ func (s *searchRegistry) setPay(id, link string, read posting) {
 	for i := range run.results {
 		if job := &run.results[i].Job; job.URL == link && needsReading(*job) {
 			read.add(job)
+			hideDescription(job)
 			run.results[i].readFacts()
 		}
 	}

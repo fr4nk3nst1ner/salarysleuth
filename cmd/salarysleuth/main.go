@@ -62,6 +62,7 @@ func main() {
 	maxJobs := flag.Int("max-jobs", defaultMaxJobs, "Most jobs to take from one source; more makes the search incomplete")
 	days := flag.Int("days", 0, "Only LinkedIn jobs posted in the last days (0 for any time)")
 	postedPay := flag.Bool("posted-pay", false, "Read LinkedIn job links from stdin and stream the pay each one posts as JSON")
+	flag.StringVar(&utils.DescriptionFolder, "descriptions", "", "Folder to keep the text of each job description in")
 	internshipsOnly := flag.Bool("internships", false, "Only show internship positions")
 	topPayOnly := flag.Bool("top-pay", false, "Only show jobs from top paying companies")
 	debug := flag.Bool("debug", false, "Enable debug mode")
