@@ -11,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -91,7 +90,7 @@ func startPublicPages() {
 	go func() {
 		var made string
 		for {
-			if state := publicSourcesState(time.Now()); state != made {
+			if state := listsState(); state != made {
 				if site, err := buildPublicSite(time.Now()); err != nil {
 					log.Printf("Public pages not updated: %v", err)
 				} else {
@@ -102,21 +101,6 @@ func startPublicPages() {
 			time.Sleep(publicPagesCheck)
 		}
 	}()
-}
-
-// publicSourcesState changes when the pages need to be made again.
-func publicSourcesState(now time.Time) string {
-	files := []string{filepath.Join(config.DataDir, "jobs.json")}
-	for _, list := range readyLists {
-		files = append(files, list.file())
-	}
-	state := now.Format(time.DateOnly) // Ages are in days.
-	for _, file := range files {
-		if info, err := os.Stat(file); err == nil {
-			state += info.ModTime().String()
-		}
-	}
-	return state
 }
 
 // openRole is one role of a company, however many places list it.

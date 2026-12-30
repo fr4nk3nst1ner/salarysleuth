@@ -412,6 +412,18 @@ function copyLink() {
 	}, failed);
 }
 
+// An address a feed reader can follow for new jobs that match the filters.
+function copyFeed() {
+	var parts = new URLSearchParams(filterLink());
+	parts.delete('sort');
+	var link = location.origin + '/feed.xml' + (parts.toString() ? '?' + parts.toString() : '');
+	var show = function() { showToast('info', 'Your feed address', link); };
+	if (!navigator.clipboard) { show(); return; }
+	navigator.clipboard.writeText(link).then(function() {
+		showToast('success', 'Feed address copied', 'Add it to a feed reader to get new jobs that match these filters. It covers company job boards, not LinkedIn.');
+	}, show);
+}
+
 function renderJobs(groups) {
 	var container = document.getElementById('jobs-container');
 
