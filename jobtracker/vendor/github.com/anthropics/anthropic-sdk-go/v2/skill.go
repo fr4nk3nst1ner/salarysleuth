@@ -1,0 +1,321 @@
+package anthropic
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/anthropics/anthropic-sdk-go/v2/internal/requestconfig"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
+	"github.com/anthropics/anthropic-sdk-go/v2/packages/pagination"
+	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
+	"github.com/anthropics/anthropic-sdk-go/v2/packages/respjson"
+	"github.com/anthropics/anthropic-sdk-go/v2/shared/constant"
+)
+
+// SkillService contains methods and other services that help with interacting with
+// the anthropic API.
+//
+// Note, unlike clients, this service does not read variables from the environment
+// automatically. You should not instantiate this service directly, and instead use
+// the [NewSkillService] method instead.
+type SkillService struct {
+	Options  []option.RequestOption
+	Versions SkillVersionService
+}
+
+// NewSkillService generates a new service that applies the given options to each
+// request. These options are applied after the parent client's options (if there
+// is one), and before any request-specific options.
+func NewSkillService(opts ...option.RequestOption) (r SkillService) {
+	r = SkillService{}
+	r.Options = opts
+	r.Versions = NewSkillVersionService(opts...)
+	return
+}
+
+// Create Skill
+//
+// When the returned error is an [*apierror.Error], compare the
+// [apierror.Error.ErrorCode] against these values.
+//
+//   - [ErrorCodeClaudeCodeKeyCreatorNotMember] (HTTP 400)
+//   - [ErrorCodeCMEKKeyDisabled] (HTTP 400)
+//   - [ErrorCodeCMEKKeyNetworkBlocked] (HTTP 400)
+//   - [ErrorCodeOrganizationOnHold] (HTTP 400)
+//   - [ErrorCodeStorageQuotaExceeded] (HTTP 400)
+//   - [ErrorCodeCMEKContextUnavailable] (HTTP 503)
+func (r *SkillService) New(ctx context.Context, params SkillNewParams, opts ...option.RequestOption) (res *Skill, err error) {
+	opts = slices.Clip(opts)
+	if !param.IsOmitted(params.WorkspaceID) {
+		opts = append(opts, option.WithHeader("anthropic-workspace-id", fmt.Sprintf("%v", params.WorkspaceID.Value)))
+	}
+	opts = slices.Concat(r.Options, opts)
+	path := "v1/skills"
+	opts = append(opts, requestconfig.WithConservativeRetries())
+	opts = append(opts, requestconfig.WithSpan("anthropic.skills.create", "/v1/skills"), requestconfig.WithSpanCreatedID("anthropic.skill.id", &res, func(created *Skill) string { return created.ID }))
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
+	return res, err
+}
+
+// Get Skill
+//
+// When the returned error is an [*apierror.Error], compare the
+// [apierror.Error.ErrorCode] against these values.
+//
+//   - [ErrorCodeClaudeCodeKeyCreatorNotMember] (HTTP 400)
+//   - [ErrorCodeOrganizationOnHold] (HTTP 400)
+func (r *SkillService) Get(ctx context.Context, skillID string, query SkillGetParams, opts ...option.RequestOption) (res *Skill, err error) {
+	opts = slices.Clip(opts)
+	if !param.IsOmitted(query.WorkspaceID) {
+		opts = append(opts, option.WithHeader("anthropic-workspace-id", fmt.Sprintf("%v", query.WorkspaceID.Value)))
+	}
+	opts = slices.Concat(r.Options, opts)
+	if skillID == "" {
+		err = errors.New("missing required skill_id parameter")
+		return nil, err
+	}
+	path := fmt.Sprintf("v1/skills/%s", requestconfig.EscapePathSegment(skillID))
+	opts = append(opts, requestconfig.WithSpan("anthropic.skills.retrieve", "/v1/skills/{skill_id}"), requestconfig.WithSpanAttribute("anthropic.skill.id", skillID))
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, path, nil, &res, opts...)
+	return res, err
+}
+
+// List Skills
+//
+// When the returned error is an [*apierror.Error], compare the
+// [apierror.Error.ErrorCode] against these values.
+//
+//   - [ErrorCodeClaudeCodeKeyCreatorNotMember] (HTTP 400)
+//   - [ErrorCodeOrganizationOnHold] (HTTP 400)
+func (r *SkillService) List(ctx context.Context, params SkillListParams, opts ...option.RequestOption) (res *pagination.PageCursor[Skill], err error) {
+	var raw *http.Response
+	opts = slices.Clip(opts)
+	if !param.IsOmitted(params.WorkspaceID) {
+		opts = append(opts, option.WithHeader("anthropic-workspace-id", fmt.Sprintf("%v", params.WorkspaceID.Value)))
+	}
+	opts = slices.Concat(r.Options, opts)
+	opts = append([]option.RequestOption{option.WithResponseInto(&raw)}, opts...)
+	path := "v1/skills"
+	opts = append(opts, requestconfig.WithSpan("anthropic.skills.list", "/v1/skills", "limit", "page", "source"))
+	cfg, err := requestconfig.NewRequestConfig(ctx, http.MethodGet, path, params, &res, opts...)
+	if err != nil {
+		return nil, err
+	}
+	err = cfg.Execute()
+	if err != nil {
+		return nil, err
+	}
+	res.SetPageConfig(cfg, raw)
+	return res, nil
+}
+
+// List Skills
+//
+// When the returned error is an [*apierror.Error], compare the
+// [apierror.Error.ErrorCode] against these values.
+//
+//   - [ErrorCodeClaudeCodeKeyCreatorNotMember] (HTTP 400)
+//   - [ErrorCodeOrganizationOnHold] (HTTP 400)
+func (r *SkillService) ListAutoPaging(ctx context.Context, params SkillListParams, opts ...option.RequestOption) *pagination.PageCursorAutoPager[Skill] {
+	return pagination.NewPageCursorAutoPager(r.List(ctx, params, opts...))
+}
+
+// Delete Skill
+//
+// When the returned error is an [*apierror.Error], compare the
+// [apierror.Error.ErrorCode] against these values.
+//
+//   - [ErrorCodeClaudeCodeKeyCreatorNotMember] (HTTP 400)
+//   - [ErrorCodeOrganizationOnHold] (HTTP 400)
+func (r *SkillService) Delete(ctx context.Context, skillID string, body SkillDeleteParams, opts ...option.RequestOption) (res *DeletedSkill, err error) {
+	opts = slices.Clip(opts)
+	if !param.IsOmitted(body.WorkspaceID) {
+		opts = append(opts, option.WithHeader("anthropic-workspace-id", fmt.Sprintf("%v", body.WorkspaceID.Value)))
+	}
+	opts = slices.Concat(r.Options, opts)
+	if skillID == "" {
+		err = errors.New("missing required skill_id parameter")
+		return nil, err
+	}
+	path := fmt.Sprintf("v1/skills/%s", requestconfig.EscapePathSegment(skillID))
+	opts = append(opts, requestconfig.WithSpan("anthropic.skills.delete", "/v1/skills/{skill_id}"), requestconfig.WithSpanAttribute("anthropic.skill.id", skillID))
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodDelete, path, nil, &res, opts...)
+	return res, err
+}
+
+type DeletedSkill struct {
+	// Unique identifier for the skill.
+	//
+	// The format and length of IDs may change over time.
+	//
+	// Deprecated: Use `skill_id` instead; `id` always has the same value.
+	ID string `json:"id" api:"required"`
+	// ID of the deleted Skill.
+	SkillID string `json:"skill_id" api:"required"`
+	// Deleted object type.
+	//
+	// For Skills, this is always `"skill_deleted"`.
+	Type constant.SkillDeleted `json:"type" default:"skill_deleted"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		ID          respjson.Field
+		SkillID     respjson.Field
+		Type        respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+type Skill struct {
+	// Unique identifier for the skill.
+	//
+	// The format and length of IDs may change over time.
+	ID string `json:"id" api:"required"`
+	// ISO 8601 timestamp of when the skill was created.
+	CreatedAt time.Time `json:"created_at" api:"required" format:"date-time"`
+	// Human-readable, single-line label for the Skill. Maximum 255 characters. Always
+	// set: derived from the SKILL.md frontmatter `name` when omitted at creation. Not
+	// unique.
+	DisplayName string `json:"display_name" api:"required"`
+	// ID of the newest Skill Version — what `latest` references resolve to. Always
+	// set: a Skill holds at least one version.
+	LatestVersionID string `json:"latest_version_id" api:"required"`
+	// Where the Skill comes from.
+	//
+	// Possible values:
+	//
+	//   - `"custom"`: authored by the platform user; private to their workspace
+	//   - `"anthropic"`: published by Anthropic; shared and read-only
+	//   - `"anthropic_example"`: Anthropic-published sample Skill
+	//   - `"plugin"`: resolved from an installed plugin
+	Source SkillSource `json:"source" api:"required"`
+	// Object type.
+	//
+	// For Skills, this is always `"skill"`.
+	Type constant.Skill `json:"type" default:"skill"`
+	// ISO 8601 timestamp of when the skill was last updated.
+	UpdatedAt time.Time `json:"updated_at" api:"required" format:"date-time"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		ID              respjson.Field
+		CreatedAt       respjson.Field
+		DisplayName     respjson.Field
+		LatestVersionID respjson.Field
+		Source          respjson.Field
+		Type            respjson.Field
+		UpdatedAt       respjson.Field
+		ExtraFields     map[string]respjson.Field
+		raw             string
+	} `json:"-"`
+}
+
+type SkillSource struct {
+	// Where the Skill comes from.
+	//
+	// Possible values:
+	//
+	//   - `"custom"`: authored by the platform user; private to their workspace
+	//   - `"anthropic"`: published by Anthropic; shared and read-only
+	//   - `"anthropic_example"`: Anthropic-published sample Skill
+	//   - `"plugin"`: resolved from an installed plugin
+	//
+	// Any of "custom", "anthropic", "anthropic_example", "plugin".
+	Type SkillSourceType `json:"type" api:"required"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		Type        respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+// Where the Skill comes from.
+//
+// Possible values:
+//
+//   - `"custom"`: authored by the platform user; private to their workspace
+//   - `"anthropic"`: published by Anthropic; shared and read-only
+//   - `"anthropic_example"`: Anthropic-published sample Skill
+//   - `"plugin"`: resolved from an installed plugin
+type SkillSourceType string
+
+const (
+	SkillSourceTypeCustom           SkillSourceType = "custom"
+	SkillSourceTypeAnthropic        SkillSourceType = "anthropic"
+	SkillSourceTypeAnthropicExample SkillSourceType = "anthropic_example"
+	SkillSourceTypePlugin           SkillSourceType = "plugin"
+)
+
+type SkillNewParams struct {
+	// Files to upload for the skill.
+	//
+	// All files must be in the same top-level directory and must include a SKILL.md
+	// file at the root of that directory.
+	Files []io.Reader `json:"files,omitzero" api:"required" format:"binary"`
+	// Human-readable, single-line label for the Skill. Maximum 255 characters. Always
+	// set: derived from the SKILL.md frontmatter `name` when omitted at creation. Not
+	// unique.
+	DisplayName param.Opt[string] `json:"display_name,omitzero"`
+	// Optional header to select the Workspace for this request. The value is a
+	// Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+	//
+	// Only needed for credentials that can act on more than one Workspace. A
+	// credential that belongs to a specific Workspace may omit it; if sent, it must
+	// match that Workspace.
+	WorkspaceID param.Opt[string] `header:"anthropic-workspace-id,omitzero" json:"-"`
+	paramObj
+}
+
+type SkillGetParams struct {
+	// Optional header to select the Workspace for this request. The value is a
+	// Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+	//
+	// Only needed for credentials that can act on more than one Workspace. A
+	// credential that belongs to a specific Workspace may omit it; if sent, it must
+	// match that Workspace.
+	WorkspaceID param.Opt[string] `header:"anthropic-workspace-id,omitzero" json:"-"`
+	paramObj
+}
+
+type SkillListParams struct {
+	// Pagination token for fetching a specific page of results.
+	//
+	// Pass the value from a previous response's `next_page` field to get the next page
+	// of results.
+	Page param.Opt[string] `query:"page,omitzero" json:"-"`
+	// Filter skills by source.
+	//
+	// If provided, only skills from the specified source will be returned:
+	//
+	//   - `"custom"`: only return user-created skills
+	//   - `"anthropic"`: only return Anthropic-created skills
+	Source param.Opt[string] `query:"source,omitzero" json:"-"`
+	// Number of results to return per page.
+	//
+	// Ranges from `1` to `1000`. Defaults to `20`.
+	Limit param.Opt[int64] `query:"limit,omitzero" json:"-"`
+	// Optional header to select the Workspace for this request. The value is a
+	// Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+	//
+	// Only needed for credentials that can act on more than one Workspace. A
+	// credential that belongs to a specific Workspace may omit it; if sent, it must
+	// match that Workspace.
+	WorkspaceID param.Opt[string] `header:"anthropic-workspace-id,omitzero" json:"-"`
+	paramObj
+}
+
+type SkillDeleteParams struct {
+	// Optional header to select the Workspace for this request. The value is a
+	// Workspace ID (for example, `wrkspc_011CZkZaBF1tNoB5wlCeusgy`).
+	//
+	// Only needed for credentials that can act on more than one Workspace. A
+	// credential that belongs to a specific Workspace may omit it; if sent, it must
+	// match that Workspace.
+	WorkspaceID param.Opt[string] `header:"anthropic-workspace-id,omitzero" json:"-"`
+	paramObj
+}

@@ -819,3 +819,7 @@ footer a { text-decoration: none; }
 .job-fit strong { color: var(--text-primary); font-weight: 600; }
 #profile-panel .auth-hint { text-align: left; }
 .profile-form textarea { padding: 0.6rem 0.75rem; font: inherit; font-size: 0.9rem; resize: vertical; }
+.offer-message { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-soft); }
+.offer-message h4 { margin: 0 0 0.5rem; }
+.offer-message textarea { width: 100%; height: auto; min-height: 15rem; margin-top: 0.35rem; padding: 0.75rem; font: inherit; line-height: 1.5; resize: vertical; }
+.offer-message .auth-hint { text-align: left; }

@@ -43,7 +43,7 @@ function loadAdminData() {
 	loadSourceHealth();
 	fetch('/api/admin/usage', { credentials: 'same-origin' })
 		.then(alertReply)
-		.then(function(usage) { renderUsage(usage.days || {}, usage.today); })
+		.then(function(usage) { renderUsage(usage.days || {}, usage.today); renderClaude(usage.claude); })
 		.catch(function(err) { showLoadFailure('usage-list', err); });
 	fetch('/api/admin/tokens', { credentials: 'same-origin' })
 		.then(alertReply)
@@ -58,6 +58,11 @@ function loadAdminData() {
 var usageColumns = [['visits', 'Visits'], ['pages', 'Company and pay pages'], ['searches', 'Searches'], ['lists', 'Lists opened'], ['opened', 'Jobs opened'], ['saved', 'Jobs saved'], ['profiles', 'Profiles saved'], ['signups', 'Sign-ups']];
 
 // The last two weeks a day a row, and the last 30 days together.
+function renderClaude(claude) {
+	document.getElementById('claude-spend').textContent = !claude ? '' : claude.problem ? claude.problem
+		: 'Claude this month: $' + Number(claude.spent).toFixed(2) + ' of $' + Number(claude.limit).toFixed(2) + ', ' + Number(claude.calls) + (claude.calls === 1 ? ' request.' : ' requests.');
+}
+
 function renderUsage(days, today) { // The server's day, as in the totals.
 	var c = document.getElementById('usage-list');
 	var recent = function(count) {

@@ -22,6 +22,7 @@ function checkAuth() {
 			openSignup = !!data.open_signup;
 			alertsAllowed = data.alerts !== false;
 			emailAlertsOn = !!data.email_alerts;
+			claudeOn = !!data.claude;
 			currentUser = data.username || null;
 			currentRole = data.role || null;
 			updateAuthUI();

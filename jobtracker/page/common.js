@@ -27,6 +27,8 @@ function handleDashboardAction(event) {
 		case 'save': toggleSaveJob(button); break;
 		case 'unsave': unsaveJob(data.id); break;
 		case 'save-offer': saveOffer(data.id); break;
+		case 'draft-message': draftMessage(data.id); break;
+		case 'copy-message': copyMessage(data.id); break;
 		case 'offer-position': loadOfferPosition(data.id); break;
 		case 'saved-stage': savedStage = data.id; renderSavedJobs(); break;
 		case 'delete-token': deleteToken(data.id); break;

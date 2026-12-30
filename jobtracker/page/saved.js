@@ -226,6 +226,7 @@ function unsaveJob(jobId) {
 		if (!data.success) throw new Error(data.message);
 		delete offerDrafts[jobId];
 		delete offerPositions[jobId];
+		delete offerMessages[jobId];
 		savedChanged(jobId, savedJobs.filter(function(j) { return j.job_id !== jobId; }));
 		showToast('info', 'Removed', 'Job removed from saved list');
 	})

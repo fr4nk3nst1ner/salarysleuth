@@ -1,3 +1,39 @@
+# github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
+## explicit; go 1.25
+github.com/anthropics/anthropic-sdk-go/v2
+github.com/anthropics/anthropic-sdk-go/v2/config
+github.com/anthropics/anthropic-sdk-go/v2/internal
+github.com/anthropics/anthropic-sdk-go/v2/internal/apierror
+github.com/anthropics/anthropic-sdk-go/v2/internal/apiform
+github.com/anthropics/anthropic-sdk-go/v2/internal/apijson
+github.com/anthropics/anthropic-sdk-go/v2/internal/apiquery
+github.com/anthropics/anthropic-sdk-go/v2/internal/auth
+github.com/anthropics/anthropic-sdk-go/v2/internal/autoresume
+github.com/anthropics/anthropic-sdk-go/v2/internal/encoding/json
+github.com/anthropics/anthropic-sdk-go/v2/internal/encoding/json/sentinel
+github.com/anthropics/anthropic-sdk-go/v2/internal/encoding/json/shims
+github.com/anthropics/anthropic-sdk-go/v2/internal/exitstack
+github.com/anthropics/anthropic-sdk-go/v2/internal/paramutil
+github.com/anthropics/anthropic-sdk-go/v2/internal/requestconfig
+github.com/anthropics/anthropic-sdk-go/v2/internal/securefs
+github.com/anthropics/anthropic-sdk-go/v2/internal/stainlessheader
+github.com/anthropics/anthropic-sdk-go/v2/internal/telemetry
+github.com/anthropics/anthropic-sdk-go/v2/internal/tracing
+github.com/anthropics/anthropic-sdk-go/v2/internal/worklease
+github.com/anthropics/anthropic-sdk-go/v2/option
+github.com/anthropics/anthropic-sdk-go/v2/packages/jsonl
+github.com/anthropics/anthropic-sdk-go/v2/packages/pagination
+github.com/anthropics/anthropic-sdk-go/v2/packages/param
+github.com/anthropics/anthropic-sdk-go/v2/packages/respjson
+github.com/anthropics/anthropic-sdk-go/v2/packages/ssestream
+github.com/anthropics/anthropic-sdk-go/v2/shared
+github.com/anthropics/anthropic-sdk-go/v2/shared/constant
+# github.com/bahlo/generic-list-go v0.2.0
+## explicit; go 1.18
+github.com/bahlo/generic-list-go
+# github.com/buger/jsonparser v1.1.2
+## explicit; go 1.13
+github.com/buger/jsonparser
 # github.com/cenkalti/backoff/v7 v7.0.3
 ## explicit; go 1.23
 github.com/cenkalti/backoff/v7
@@ -19,6 +55,27 @@ github.com/google/uuid
 github.com/grpc-ecosystem/grpc-gateway/v2/internal/httprule
 github.com/grpc-ecosystem/grpc-gateway/v2/runtime
 github.com/grpc-ecosystem/grpc-gateway/v2/utilities
+# github.com/invopop/jsonschema v0.14.0
+## explicit; go 1.24
+github.com/invopop/jsonschema
+# github.com/pb33f/ordered-map/v2 v2.3.1
+## explicit; go 1.24
+github.com/pb33f/ordered-map/v2
+# github.com/standard-webhooks/standard-webhooks/libraries v0.0.1
+## explicit; go 1.21.0
+github.com/standard-webhooks/standard-webhooks/libraries/go
+# github.com/tidwall/gjson v1.18.0
+## explicit; go 1.12
+github.com/tidwall/gjson
+# github.com/tidwall/match v1.1.1
+## explicit; go 1.15
+github.com/tidwall/match
+# github.com/tidwall/pretty v1.2.1
+## explicit; go 1.16
+github.com/tidwall/pretty
+# github.com/tidwall/sjson v1.2.5
+## explicit; go 1.14
+github.com/tidwall/sjson
 # go.opentelemetry.io/auto/sdk v1.2.2
 ## explicit; go 1.25.0
 go.opentelemetry.io/auto/sdk
@@ -86,6 +143,17 @@ go.opentelemetry.io/proto/otlp/collector/trace/v1
 go.opentelemetry.io/proto/otlp/common/v1
 go.opentelemetry.io/proto/otlp/resource/v1
 go.opentelemetry.io/proto/otlp/trace/v1
+# go.yaml.in/yaml/v4 v4.0.0
+## explicit; go 1.18
+go.yaml.in/yaml/v4
+go.yaml.in/yaml/v4/internal/libyaml
+go.yaml.in/yaml/v4/internal/plugin
+go.yaml.in/yaml/v4/internal/plugin/mergekey
+go.yaml.in/yaml/v4/plugin/aliasdata
+go.yaml.in/yaml/v4/plugin/errorformat/v3
+go.yaml.in/yaml/v4/plugin/errorformat/v4
+go.yaml.in/yaml/v4/plugin/loaderlimits
+go.yaml.in/yaml/v4/plugin/mergekey
 # golang.org/x/net v0.65.0
 ## explicit; go 1.26.0
 golang.org/x/net/http/httpguts
@@ -96,6 +164,9 @@ golang.org/x/net/internal/httpcommon
 golang.org/x/net/internal/httpsfv
 golang.org/x/net/internal/timeseries
 golang.org/x/net/trace
+# golang.org/x/sync v0.25.0
+## explicit; go 1.26.0
+golang.org/x/sync/errgroup
 # golang.org/x/sys v0.51.0
 ## explicit; go 1.26.0
 golang.org/x/sys/unix

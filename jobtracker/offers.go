@@ -164,12 +164,22 @@ func handleOfferPosition(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if _, position, ok := savedOfferPosition(w, r, r.URL.Query().Get("job_id")); ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(position)
+	}
+}
+
+// savedOfferPosition finds a visitor's own saved offer and compares it. When it
+// can't, it has answered the request already.
+func savedOfferPosition(w http.ResponseWriter, r *http.Request, jobID string) (job SavedJob, position offerPosition, ok bool) {
 	jobs, err := readSavedJobs(r.Header.Get("X-Auth-User"))
 	if err != nil {
 		storeError(w, "saved jobs", err)
 		return
 	}
-	at := slices.IndexFunc(jobs, func(j SavedJob) bool { return j.JobID == r.URL.Query().Get("job_id") })
+	at := slices.IndexFunc(jobs, func(j SavedJob) bool { return j.JobID == jobID })
 	if at < 0 || jobs[at].Offer == nil || jobs[at].Offer.Base == 0 {
 		jsonError(w, "Save the offer's base pay first", http.StatusNotFound)
 		return
@@ -184,8 +194,5 @@ func handleOfferPosition(w http.ResponseWriter, r *http.Request) {
 		storeError(w, "settings", err)
 		return
 	}
-	position := positionOf(jobs[at], cfg, site.roles)
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	json.NewEncoder(w).Encode(position)
+	return jobs[at], positionOf(jobs[at], cfg, site.roles), true
 }
