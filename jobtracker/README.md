@@ -206,6 +206,16 @@ A job on a company board says when it was posted again after being taken down
 place), and when its posted pay went up or down. This comes from the job history,
 so it only covers the time since that began.
 
+### What fits you
+
+*Find what fits me* takes years of experience, skills, clearance, work permission,
+places and pay wanted. Each job is then compared in the browser with what its
+description names: cards say what matches and what is missing, *Best fit for me* sorts
+by it, and *Good fits only* keeps jobs where at least half matches and nothing rules
+the person out. What a job doesn't say never counts against anyone. Signed out, the
+profile stays in the browser; with an account it is stored in `profiles/`, only its
+owner can read it, and it is deleted with the account.
+
 ### Offers
 
 A saved job in the *Offer* stage takes the offer's base pay, bonus, sign-on, equity
@@ -296,7 +306,7 @@ dashboard's initial controls. Use `SCRAPE_PAGES`, `SCRAPE_DESCRIPTION` or script
 flags for scans, and the dashboard controls for the displayed jobs.
 
 Keep the **whole** data directory together: `jobs.json`, `users.json`,
-`tokens.json`, `saved_jobs/`, `history/`, `search_results/`, `alerts/`, `email_alerts/`,
+`tokens.json`, `saved_jobs/`, `history/`, `search_results/`, `alerts/`, `email_alerts/`, `profiles/`,
 `last_refresh.json` and any per-user UI state. These include private account and
 Telegram settings. Restrict filesystem/backup access. Existing JSON formats load
 without migration. History/results keep their existing 30-day cleanup policy.

@@ -1,0 +1,251 @@
+// --- What the visitor brings, compared with what each job asks for ---
+
+var profile = null; // As in profile.go. Signed out, it stays in this browser.
+
+// Other ways to write a skill, as in internal/utils/skills.go; a test compares them.
+var skillAliases = { '.net core': '.net', '.net framework': '.net', 'ab testing': 'a b testing', 'advanced excel': 'excel', 'amazon web services': 'aws', 'angularjs': 'angular', 'argo': 'argocd', 'argo cd': 'argocd', 'asp.net core': 'asp.net', 'att&ck': 'mitre att&ck', 'azure sentinel': 'sentinel', 'bash scripting': 'bash', 'big query': 'bigquery', 'burp': 'burp suite', 'c plus plus': 'c++', 'c sharp': 'c#', 'ci cd pipelines': 'ci cd', 'cloud formation': 'cloudformation', 'continuous integration': 'ci cd', 'cpp': 'c++', 'css3': 'css', 'customer research': 'user research', 'data modelling': 'data modeling', 'dfir': 'digital forensics', 'dotnet': '.net', 'elastic search': 'elasticsearch', 'electronic health records': 'ehr', 'elt': 'etl', 'embedded software': 'embedded systems', 'es6': 'javascript', 'fast api': 'fastapi', 'financial modelling': 'financial modeling', 'fpgas': 'fpga', 'gitlab ci': 'gitlab', 'golang': 'go', 'google cloud': 'gcp', 'google cloud platform': 'gcp', 'gtm strategy': 'go to market', 'helm charts': 'helm', 'html5': 'html', 'huggingface': 'hugging face', 'iac': 'infrastructure as code', 'identity and access management': 'iam', 'java script': 'javascript', 'js': 'javascript', 'k8s': 'kubernetes', 'large language model': 'llms', 'large language models': 'llms', 'llm': 'llms', 'lookml': 'looker', 'microservice': 'microservices', 'ml ops': 'mlops', 'mongo': 'mongodb', 'ms excel': 'excel', 'mssql': 'sql server', 'natural language processing': 'nlp', 'nextjs': 'next.js', 'nist 800 171': 'nist', 'nist 800 53': 'nist', 'nist csf': 'nist', 'node': 'node.js', 'node js': 'node.js', 'nodejs': 'node.js', 'oauth2': 'oauth', 'openid connect': 'oidc', 'owasp top 10': 'owasp', 'owasp top ten': 'owasp', 'pci': 'pci dss', 'pen testing': 'penetration testing', 'penetration tests': 'penetration testing', 'pentesting': 'penetration testing', 'pl sql': 'sql', 'postgres': 'postgresql', 'power shell': 'powershell', 'powerbi': 'power bi', 'product roadmap': 'roadmapping', 'product roadmaps': 'roadmapping', 'protocol buffers': 'protobuf', 'pyspark': 'spark', 'rails': 'ruby on rails', 'react.js': 'react', 'reactjs': 'react', 'red hat enterprise linux': 'linux', 'red team': 'red teaming', 'red team operations': 'red teaming', 'rest api': 'rest apis', 'restful': 'rest apis', 'restful api': 'rest apis', 'restful apis': 'rest apis', 'restful services': 'rest apis', 'restful web services': 'rest apis', 'retrieval augmented generation': 'rag', 'rhel': 'linux', 'roadmaps': 'roadmapping', 'ros 2': 'ros', 'ros2': 'ros', 'rustlang': 'rust', 'scrum': 'agile', 'sfdc': 'salesforce', 'shell scripting': 'bash', 'shell scripts': 'bash', 'sklearn': 'scikit learn', 'soc2': 'soc 2', 'spark sql': 'spark', 'spark streaming': 'spark', 'spring': 'spring boot', 'statistical analysis': 'statistics', 'statistical modeling': 'statistics', 'systemverilog': 'verilog', 't sql': 'sql', 'tailwind css': 'tailwind', 'tailwindcss': 'tailwind', 'tenable': 'nessus', 'threat modelling': 'threat modeling', 'threat models': 'threat modeling', 'ts': 'typescript', 'ubuntu': 'linux', 'unix': 'linux', 'unix shell': 'bash', 'vsphere': 'vmware', 'vue.js': 'vue', 'vuejs': 'vue', 'wasm': 'webassembly', 'xdr': 'edr' };
+
+function readyProfile(data) {
+	if (!data) return null;
+	var skills = {};
+	(data.skills || []).forEach(function(skill) {
+		(/^\s*c\s*\/\s*c\+\+\s*$/i.test(skill) ? ['C', 'C++'] : [skill]).forEach(function(name) { skills['=' + plainSkill(name)] = true; });
+	});
+	return Object.assign({}, data, { skillSet: skills });
+}
+
+// "k8s" is Kubernetes, and "Spark" is Apache Spark.
+function plainSkill(name) {
+	var plain = function(text) { return text.replace(/^(?:apache|microsoft|hashicorp) /, ''); };
+	name = plain(String(name).trim().toLowerCase().replace(/[\s\/-]+/g, ' '));
+	return Object.prototype.hasOwnProperty.call(skillAliases, name) ? skillAliases[name] : name;
+}
+
+// Whether a job is in a place: true, false, or null when it doesn't say where.
+function placeFits(taggedJob, place) {
+	var clean = function(text) { return String(text || '').toLowerCase().replace(/d\.c\./g, 'dc').replace(/\s+/g, ' ').trim(); };
+	var states = taggedJob.tags.states || [], location = clean(taggedJob.job.location);
+	if (!states.length && !location.replace(/\b(?:united states(?: of america)?|usa?|remote|hybrid|in[- ]office|on-?site|office|n\/a|multiple|various|several|locations?|flexible|anywhere|nationwide|north america|within|in|the|or|and)\b|u\.s\.(?:a\.)?/g, '').replace(/[^\p{L}]/gu, '')) return null;
+	var text = clean(place).replace(/,? (?:usa?|united states)$/, '');
+	if (/^(?:usa?|united states)$/.test(text)) return !taggedJob.job.international;
+	if (/^washington,? dc$/.test(text)) text = 'dc';
+	// New York alone is the state, as in the filter.
+	if (/^(?:nyc|new york city|new york, (?:ny|new york))$/.test(text)) return /\bnyc\b|\bnew york(?: city|,? (?:ny|new york)\b)|\b(?:manhattan|brooklyn)\b|(?:^|[;|\/(•]\s*|\b(?:greater|or|and) )new york(?! state)\b/.test(location);
+	var state = stateCode(text), parts = text.split(/\s*,\s*/);
+	if (state) return states.indexOf(state) !== -1;
+	state = parts.length === 2 ? stateCode(parts[1]) : '';
+	if (state && states.indexOf(state) === -1) return false;
+	return (' ' + location.replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ').indexOf(' ' + (state ? parts[0] : text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ') !== -1;
+}
+
+// How a job compares: only with what it says, and nothing it leaves open counts
+// against anyone. A stop is something the person can't meet at all.
+function fitOf(taggedJob, details, p) {
+	var met = 0, named = 0, missing = [], gaps = [], stops = [], score = 0;
+	var check = function(ok, stop) {
+		named++;
+		if (ok) met++; else stops.push(stop);
+	};
+	var skills = details.skills || [];
+	if ((p.skills || []).length && skills.length) {
+		missing = skills.filter(function(skill) { return !p.skillSet['=' + plainSkill(skill)]; });
+		named += skills.length;
+		met += skills.length - missing.length;
+		score += 60 * (skills.length - missing.length + 0.5) / (skills.length + 1); // 7 of 8 says more than 1 of 1.
+	} else score += 20;
+	if (details.years && p.years !== undefined && p.years !== null) {
+		named++;
+		if (p.years >= details.years) { met++; score += 15; }
+		else { gaps.push('Asks for ' + details.years + '+ years'); score -= Math.min(30, 10 * (details.years - p.years)); }
+	}
+	if (details.clearance === 'active' && p.clearance) check(p.clearance === 'active', 'Needs a clearance now');
+	if (details.clearance === 'helpful' && p.clearance === 'active') score += 5;
+	if (p.permission) {
+		if (details.clearance === 'obtain') check(p.permission === 'citizen' || p.clearance === 'active', 'Needs someone who can get a clearance');
+		if (details.citizen === 'citizen') check(p.permission === 'citizen', 'US citizens only');
+		if (details.citizen === 'person') check(p.permission !== 'visa', 'US citizens and green card holders only');
+		if (p.permission === 'visa' && details.visa) check(details.visa === 'yes', 'No visa sponsorship');
+	}
+	var places = p.places || [], suits = 0;
+	if (places.length || p.remote) {
+		var found = places.map(function(place) { return placeFits(taggedJob, place); });
+		if (p.remote && taggedJob.tags.is_remote || found.indexOf(true) !== -1) { score += 15; suits++; }
+		else if (placeFits(taggedJob, '') !== null) { gaps.push(places.length ? 'Not in your places' : 'Not remote'); score -= 30; }
+	}
+	if (p.pay && taggedJob.tags.pay_high && !taggedJob.job.international) {
+		if (taggedJob.tags.pay_high >= p.pay) { score += 10; suits++; }
+		else { gaps.push('Pays less than you want'); score -= 25; }
+	}
+	// Someone who gives skills or years wants to know about those first.
+	var asked = (p.skills || []).length || p.years !== undefined && p.years !== null;
+	var judged = asked ? (p.skills || []).length && skills.length || details.years && p.years !== undefined && p.years !== null : named + suits;
+	return {
+		met: met, named: named, missing: missing, gaps: gaps, stops: stops, score: score - 1000 * stops.length,
+		good: !!judged && !stops.length && !gaps.length && met * 2 >= named
+	};
+}
+
+// A role fits as well as its best listing. A listing without a description uses
+// another one's, as the card does. The place is named when it isn't the card's.
+function fitOfRole(jobs, p) {
+	var says = function(j) { return j.job.details && Object.keys(j.job.details).length; };
+	var described = jobs.find(says), shown = mainListing(jobs), best = null;
+	[shown].concat(jobs).forEach(function(j) {
+		var fit = fitOf(j, says(j) ? j.job.details : described ? described.job.details : {}, p);
+		if (!best || fit.score > best.score) {
+			best = fit;
+			best.place = j.job.location !== shown.job.location ? j.job.location : '';
+		}
+	});
+	return best;
+}
+
+function renderFit(fit) {
+	if (!fit) return '';
+	var parts = fit.stops.concat(fit.gaps);
+	if (fit.missing.length) parts.push('Missing: ' + fit.missing.slice(0, 4).join(', ') + (fit.missing.length > 4 ? ' and ' + (fit.missing.length - 4) + ' more' : ''));
+	if (!fit.named && !parts.length) return '';
+	return '<p class="job-fit' + (fit.good ? ' good' : '') + '">' + (fit.place ? 'In ' + escapeHtml(fit.place) + ': ' : '') + (fit.named ? '<strong>You match ' + Number(fit.met) + ' of ' + Number(fit.named) + '</strong> ' + (fit.named === 1 ? 'thing' : 'things') + ' we could compare. ' : '') + escapeHtml(parts.join('. ')) + (parts.length ? '.' : '') + '</p>';
+}
+
+function useProfile(data, chosen) {
+	profile = readyProfile(data);
+	var sort = document.getElementById('filter-sort'), option = sort.querySelector('[value=fit]');
+	option.hidden = option.disabled = !profile;
+	document.getElementById('filter-fit-group').style.display = profile ? '' : 'none';
+	if (!profile) document.getElementById('filter-fit').checked = false;
+	if (profile && (chosen || !new URLSearchParams(location.hash.slice(1)).get('sort') && keptSort() === 'fit')) sort.value = 'fit';
+	else if (!profile && (sort.value === 'fit' || sort.selectedIndex < 0)) sort.value = 'salary_high';
+	document.getElementById('profile-btn').textContent = profile ? 'Your profile' : 'Find what fits me';
+	if (profile && !chosen) { try { document.getElementById('filter-fit').checked = sessionStorage.getItem('good-fits') === '1'; } catch (err) {} }
+	if (!resultsCleared && allJobs.length) applyFilters();
+}
+
+function keptSort() { try { return localStorage.getItem('sort'); } catch (err) { return ''; } }
+
+function keepSort() {
+	try { localStorage.setItem('sort', document.getElementById('filter-sort').value); } catch (err) {}
+}
+
+function localProfile(data) {
+	try {
+		if (data === undefined) return JSON.parse(localStorage.getItem('profile') || 'null');
+		if (data) localStorage.setItem('profile', JSON.stringify(data)); else localStorage.removeItem('profile');
+	} catch (err) {}
+	return null;
+}
+
+var foundProfile = null; // Made in this browser before signing in, perhaps by someone else.
+
+function loadProfile() {
+	foundProfile = null;
+	if (!isAuthenticated) { useProfile(localProfile()); return; }
+	fetch('/api/profile', { credentials: 'same-origin' }).then(alertReply).then(function(data) {
+		useProfile(data.profile);
+		foundProfile = data.profile ? null : localProfile();
+		if (foundProfile) document.getElementById('profile-btn').textContent = 'Use the profile from this browser?';
+	}).catch(function(err) { alertFailed('Your profile is unavailable', err); });
+}
+
+function useFoundProfile(use) {
+	if (use) fillProfileForm(foundProfile);
+	else { localProfile(null); document.getElementById('profile-btn').textContent = 'Find what fits me'; }
+	foundProfile = null;
+	document.getElementById('profile-found').classList.add('hidden');
+	document.getElementById('profile-skills').focus();
+}
+
+// Without a profile there is no best fit to sort by.
+function checkFitSort() {
+	var sort = document.getElementById('filter-sort');
+	if (!profile && sort.value === 'fit') sort.value = 'salary_high';
+}
+
+function toggleProfile() {
+	var panel = document.getElementById('profile-panel');
+	if (!panel.classList.contains('hidden')) { closeProfile(); return; }
+	fillProfileForm(profile || {});
+	document.getElementById('profile-found').classList.toggle('hidden', !foundProfile);
+	document.getElementById('profile-where').textContent = !isAuthenticated ? 'Saved in this browser only, and never sent to us. Sign in to keep it with your account.'
+		: 'Saved to your account when you press Save. Only you can see it.';
+	document.getElementById('profile-delete').classList.toggle('hidden', !profile);
+	document.getElementById('profile-btn').setAttribute('aria-expanded', 'true');
+	revealPanel(panel);
+}
+
+function closeProfile() {
+	document.getElementById('profile-panel').classList.add('hidden');
+	document.getElementById('profile-btn').setAttribute('aria-expanded', 'false');
+	document.getElementById('profile-btn').focus({ preventScroll: true });
+}
+
+function fillProfileForm(p) {
+	document.getElementById('profile-years').value = p.years === undefined || p.years === null ? '' : p.years;
+	document.getElementById('profile-skills').value = (p.skills || []).join(', ');
+	document.getElementById('profile-clearance').value = p.clearance || '';
+	document.getElementById('profile-permission').value = p.permission || '';
+	document.getElementById('profile-places').value = (p.places || []).join('; ');
+	document.getElementById('profile-remote').checked = !!p.remote;
+	document.getElementById('profile-pay').value = p.pay ? p.pay.toLocaleString('en-US') : '';
+}
+
+// "Austin, TX; Denver" and "Austin, TX, Denver" are both two places.
+function splitPlaces(text) {
+	var places = [];
+	text.split(/[;\n]/).forEach(function(part) {
+		var last = -1;
+		part.split(',').map(function(name) { return name.trim(); }).filter(Boolean).forEach(function(name) {
+			var before = last < 0 ? '' : places[last].toLowerCase(), code = stateCode(name.toLowerCase().replace(/\./g, ''));
+			var country = /^(?:usa?|united states|canada|uk|united kingdom|england|ireland|germany|france|india|australia)$/i.test(name);
+			// "Texas, Nevada" are two states, and "New York, NY" and "Washington, DC" cities.
+			if (before && (country && before !== 'remote' || code && before.indexOf(',') < 0 && (!stateCode(before) || code === stateCode(before) && name.length < 3 || before === 'washington' && code === 'DC'))) places[last] += ', ' + name;
+			else last = places.push(name) - 1;
+		});
+	});
+	return places;
+}
+
+function readProfileForm() {
+	var value = function(id) { return document.getElementById('profile-' + id).value.trim(); };
+	var list = function(text, breaks) { return text.split(breaks).map(function(part) { return part.trim(); }).filter(Boolean); };
+	var years = value('years'), pay = readAmount(value('pay'));
+	if (years && !(/^\d+$/.test(years) && years <= 60)) return { problem: 'Write years of experience as a whole number.' };
+	if (isNaN(pay) || pay && pay < 1000) return { problem: 'Write the pay as a yearly amount, e.g. 150k.' };
+	var made = {
+		skills: list(value('skills'), /[,;\n]/).slice(0, 60), clearance: value('clearance'), permission: value('permission'),
+		places: splitPlaces(value('places')).slice(0, 10), remote: document.getElementById('profile-remote').checked, pay: pay
+	};
+	if (years) made.years = Number(years);
+	if (!years && !made.skills.length && !made.clearance && !made.permission && !made.places.length && !made.remote && !pay) return { problem: 'Fill in at least one thing.' };
+	return { profile: made };
+}
+
+function saveProfile() {
+	var read = readProfileForm();
+	if (read.problem) { showToast('error', 'Profile not saved', read.problem); return; }
+	var done = function(saved) {
+		closeProfile();
+		useProfile(saved, true);
+		keepSort();
+		showToast('success', 'Profile saved', 'Jobs that fit best now come first.');
+	};
+	if (!isAuthenticated) { localProfile(read.profile); done(read.profile); return; }
+	fetch('/api/profile', {
+		method: 'PUT', credentials: 'same-origin',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(read.profile)
+	}).then(alertReply).then(function(data) { localProfile(null); done(data.profile); })
+		.catch(function(err) { alertFailed('Profile not saved', err); });
+}
+
+function deleteProfile() {
+	var done = function() {
+		localProfile(null);
+		closeProfile();
+		useProfile(null);
+		showToast('info', 'Profile deleted', 'Jobs are in their usual order again.');
+	};
+	if (!isAuthenticated) { done(); return; }
+	fetch('/api/profile', { method: 'DELETE', credentials: 'same-origin' }).then(alertReply).then(done)
+		.catch(function(err) { alertFailed('Profile not deleted', err); });
+}

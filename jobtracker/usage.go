@@ -26,6 +26,7 @@ const (
 	countSearches = "searches"
 	countSaved    = "saved"
 	countSignups  = "signups"
+	countProfiles = "profiles"
 	countPages    = "pages" // Company and pay pages, counted by the server.
 
 	usageDaysKept  = 730

@@ -54,6 +54,7 @@ func startWebServer() {
 	http.HandleFunc("/api/history/clear", requireAuth(handleClearHistory))
 	http.HandleFunc("/api/account", requireAuth(limitWrites(handleAccount)))
 	http.HandleFunc("/api/saved", requireAuth(limitWrites(handleSavedJobs)))
+	http.HandleFunc("/api/profile", requireAuth(limitWrites(handleProfile)))
 	http.HandleFunc("/api/saved/position", requireAuth(handleOfferPosition))
 	http.HandleFunc("/api/alerts/email", requireAuth(limitWrites(handleEmailAlerts)))
 	http.HandleFunc("/api/alerts/latest", handleLatestAlert)

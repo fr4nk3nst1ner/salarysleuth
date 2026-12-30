@@ -88,6 +88,13 @@ function applyFilters() {
 
 	var groups = groupJobs(filtered);
 	if (newOnly) groups = groups.filter(isNewGroup);
+	if (profile) {
+		groups.forEach(function(group) { group.fit = fitOfRole(group.jobs, profile); });
+		try { sessionStorage.setItem('good-fits', document.getElementById('filter-fit').checked ? '1' : ''); } catch (err) {}
+		if (document.getElementById('filter-fit').checked) groups = groups.filter(function(group) { return group.fit.good; });
+		var top = function(group) { return Math.max.apply(null, group.jobs.map(function(j) { return j.tags.pay_high || 0; })); };
+		if (sortBy === 'fit') groups.sort(function(a, b) { return b.fit.score - a.fit.score || top(b) - top(a); });
+	}
 	if (sortBy === 'newest') {
 		// A role is as old as its oldest listing, so a new city doesn't make it new.
 		groups.sort(function(a, b) { return (b.posted || dayOf(b.firstSeen)) - (a.posted || dayOf(a.firstSeen)) || b.firstSeen - a.firstSeen; });
@@ -104,7 +111,7 @@ function applyFilters() {
 
 function updateFilterCount() {
 	var on = ['filter-category', 'filter-level', 'filter-cert', 'filter-source', 'filter-min-pay', 'filter-place', 'filter-posted', 'filter-years', 'filter-clearance', 'filter-visa', 'filter-skills', 'filter-exclude-words'].filter(function(id) { return document.getElementById(id).value; }).length
-		+ ['filter-remote', 'filter-new', 'filter-salary-only', 'filter-show-excluded', 'filter-exact-match'].filter(function(id) { return document.getElementById(id).checked; }).length;
+		+ ['filter-remote', 'filter-new', 'filter-salary-only', 'filter-show-excluded', 'filter-exact-match', 'filter-fit'].filter(function(id) { return document.getElementById(id).checked; }).length;
 	document.getElementById('filters-toggle').textContent = on ? 'Filters (' + on + ')' : 'Filters';
 }
 
@@ -262,22 +269,23 @@ function mainListing(jobs) {
 
 var stateNames = {{STATE_NAMES}}; // Lower-case name to code.
 
+function stateCode(name) {
+	if (Object.prototype.hasOwnProperty.call(stateNames, name)) return stateNames[name];
+	return Object.keys(stateNames).some(function(n) { return stateNames[n] === name.toUpperCase(); }) ? name.toUpperCase() : '';
+}
+
 // "Texas" and "TX" mean the state. Anything else is looked for in the location.
 function inPlace(taggedJob, place) {
 	var text = place.trim().toLowerCase().replace(/\s+/g, ' ').replace(/d\.c\./g, 'dc');
 	if (/^washington,? dc$/.test(text)) text = 'dc';
 	if (!text) return true;
 	var states = taggedJob.tags.states || [];
-	var stateOf = function(name) {
-		if (Object.prototype.hasOwnProperty.call(stateNames, name)) return stateNames[name];
-		return Object.keys(stateNames).some(function(n) { return stateNames[n] === name.toUpperCase(); }) ? name.toUpperCase() : '';
-	};
-	var state = stateOf(text);
+	var state = stateCode(text);
 	if (state) return states.indexOf(state) !== -1;
 	var location = String(taggedJob.job.location || '').toLowerCase().replace(/d\.c\./g, 'dc');
 	if (location.indexOf(text) !== -1) return true;
 	var parts = text.split(/\s*,\s*/); // "Austin, TX" also finds "Austin, Texas".
-	state = parts.length === 2 ? stateOf(parts[1]) : '';
+	state = parts.length === 2 ? stateCode(parts[1]) : '';
 	return !!state && !!parts[0] && states.indexOf(state) !== -1 && location.indexOf(parts[0]) !== -1;
 }
 
@@ -369,7 +377,8 @@ function filterLink() {
 	Object.keys(linkFields).forEach(function(name) {
 		var field = document.getElementById(linkFields[name]);
 		var value = field.type === 'checkbox' ? (field.checked ? '1' : '') : field.value.trim();
-		if (value && !(name === 'sort' && value === 'salary_high')) parts.set(name, value);
+		if (value && !(name === 'sort' && (value === 'salary_high' || value === 'fit'))) // Fit means nothing to someone else.
+			 parts.set(name, value);
 	});
 	return parts.toString();
 }
@@ -596,6 +605,7 @@ function renderJobCard(group) {
 		'</div>' +
 		renderPlaces(group.jobs) +
 		salaryHTML +
+		renderFit(group.fit) +
 		'<div class="job-tags">' + tagsHTML + '</div>' +
 		asks.needs +
 		'<div class="job-actions">' +
