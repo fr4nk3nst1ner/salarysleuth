@@ -213,7 +213,7 @@ with its vesting, and benefits. Two or more are shown side by side, by first yea
 and by four-year average, before tax; for shares that can't be sold yet also as if
 they end up worth nothing. *Compare with other companies* sets the base against what
 other companies' own job boards post for the same kind of role and level, in the same
-state when at least eight companies there post pay, and names the nearest higher
+state when at least five companies there post pay, and names the nearest higher
 ranges. Offers are stored in `saved_jobs/` and only their owner sees them.
 
 ### RSS feeds

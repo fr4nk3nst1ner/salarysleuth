@@ -810,3 +810,4 @@ footer a { text-decoration: none; }
 .offers thead span { display: block; overflow: hidden; color: var(--text-muted); font-size: 0.75rem; font-weight: 400; text-overflow: ellipsis; }
 .offers tbody th { color: var(--text-muted); font-weight: 400; text-align: left; white-space: normal; }
 .offers .offer-total th, .offers .offer-total td { color: var(--text-primary); font-weight: 600; }
+.offer .field { border: 1px solid var(--border-color); background: var(--bg-secondary); }

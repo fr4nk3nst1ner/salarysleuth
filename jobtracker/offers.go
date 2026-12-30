@@ -78,7 +78,11 @@ type offerExample struct {
 	URL     string `json:"url"`
 }
 
-const maxOfferExamples = 5
+const (
+	maxOfferExamples = 5
+	// Fewer than a label on a card needs: the count and the postings are shown.
+	minOfferEmployers = 5
+)
 
 // positionOf compares with the same kind of role at the same level, in the
 // job's state when enough companies there post pay. The nearest ranges above
@@ -102,13 +106,13 @@ func positionOf(job SavedJob, cfg *AppConfig, all []*openRole) offerPosition {
 	result := offerPosition{Role: lowerFirst(payRoleList[kind].Name), Level: cfg.Filters.Levels[own.Tags.Level].DisplayName}
 	roles, pay := same, typicalPay(same)
 	if states := statesIn(Job{Location: job.Location}); len(states) == 1 {
-		if here := inState(same, states[0]); typicalPay(here).Employers >= minRankEmployers {
+		if here := inState(same, states[0]); typicalPay(here).Employers >= minOfferEmployers {
 			roles, pay = here, typicalPay(here)
 			at := slices.IndexFunc(publicStates, func(s publicState) bool { return s.Code == states[0] })
 			result.State = publicStates[at].Name
 		}
 	}
-	if pay.Employers < minRankEmployers {
+	if pay.Employers < minOfferEmployers {
 		return offerPosition{Reason: "Too few companies post pay for this role and level to compare."}
 	}
 	result.Companies, result.Roles, result.Low, result.High = pay.Employers, pay.Roles, pay.Low, pay.High

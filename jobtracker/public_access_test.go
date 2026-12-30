@@ -389,7 +389,7 @@ func TestSavedDataHasASizeLimit(t *testing.T) {
 	}
 	jobs := make([]SavedJob, 900)
 	for i := range jobs {
-		jobs[i] = SavedJob{JobID: fmt.Sprint(i), URL: strings.Repeat("u", 2400)}
+		jobs[i] = SavedJob{JobID: fmt.Sprint(i), URL: strings.Repeat("u", maxSavedBytes/850)}
 	}
 	saveUserSavedJobsUnsafe(&UserSavedJobs{Username: "public", Jobs: jobs})
 	if code := save("one-more", "x", ""); code != 409 {
