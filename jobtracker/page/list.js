@@ -414,8 +414,9 @@ function copyLink() {
 
 // An address a feed reader can follow for new jobs that match the filters.
 function copyFeed() {
+	if (viewingSearchResults && !readyList) { showToast('info', 'No feed for this search', 'Feeds follow the ready-made lists. Open one of them first.'); return; }
 	var parts = new URLSearchParams(filterLink());
-	parts.delete('sort');
+	['sort', 'job'].forEach(function(name) { parts.delete(name); });
 	var link = location.origin + '/feed.xml' + (parts.toString() ? '?' + parts.toString() : '');
 	var show = function() { showToast('info', 'Your feed address', link); };
 	if (!navigator.clipboard) { show(); return; }

@@ -206,6 +206,12 @@ A job on a company board says when it was posted again after being taken down
 place), and when its posted pay went up or down. This comes from the job history,
 so it only covers the time since that began.
 
+### RSS feeds
+
+*RSS feed* copies an address such as `/feed.xml?list=devops&remote=1` that gives
+the roles first seen in the last 30 days, with the list's filters in the address.
+It needs no account. LinkedIn jobs are left out, as on the other public pages.
+
 ### Email alerts
 
 With `SMTP_HOST`, `SMTP_FROM` and `WEB_SITE_URL` set (see `.env.example`), every

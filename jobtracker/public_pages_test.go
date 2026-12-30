@@ -39,6 +39,10 @@ func publicSiteFixture(t *testing.T) {
 	abroad.International = true
 	software = append(software, hostile, abroad,
 		job("a0-again", "Acme", "Software Engineer A", "Boulder, CO", "$150,000 - $200,000", "lever"),
+		job("pay-ca", "Two Pays", "Software Engineer", "Palo Alto, CA", "$190,000 - $210,000", "ashby"),
+		job("pay-tx", "Two Pays", "Software Engineer", "Austin, TX", "$140,000 - $160,000", "ashby"),
+		job("nowhere", "Far Away", "Software Engineer", "Gift City", "", "ashby"),
+		job("spread", "Two Pays", "Software Engineer, Distributed Systems", "Austin, TX", "$140,000 - $160,000", "ashby"),
 		job("li", "Linked Only", "Software Engineer", "Austin, TX", "$1,000,000 - $2,000,000", "linkedin"))
 	if err := readyLists[0].save(JobStore{LastUpdated: time.Now(), Jobs: software}); err != nil {
 		t.Fatal(err)
@@ -78,16 +82,22 @@ func TestPublicPages(t *testing.T) {
 	if strings.Contains(page, "noindex") || strings.Contains(page, "Abroad") || strings.Contains(page, "In the last 30 days, ") {
 		t.Error("company page is hidden, lists a job abroad, or has a trend without a history")
 	}
+	if two := openPublic("/company/two-pays").Body.String(); !strings.Contains(two, "3 open roles") || strings.Contains(two, "remote") {
+		t.Error("the same title with other pay is another role, and distributed systems aren't remote work")
+	}
+	if texas := openPublic("/pay/software-engineer/texas").Body.String(); strings.Contains(texas, "$190,000") || !strings.Contains(texas, "$140,000 - $160,000") {
+		t.Error("a state shows pay from another state")
+	}
 	if small := openPublic("/company/maker-1").Body.String(); !strings.Contains(small, "noindex") || !strings.Contains(small, "3 open roles") {
 		t.Error("a company with few roles must have an unindexed page")
 	}
-	for path, want := range map[string]int{"/company/nobody": 404, "/company/linked-only": 404, "/pay/astronaut": 404, "/pay/astronaut/texas": 404,
+	for path, want := range map[string]int{"/company/nobody": 404, "/company/far-away": 404, "/companies/x": 404, "/company/linked-only": 404, "/pay/astronaut": 404, "/pay/astronaut/texas": 404,
 		"/company/acme/": 301, "/pay/software-engineer": 200, "/pay/software-engineer/texas": 200, "/pay/software-engineer/ohio": 302, "/pay/software-engineer/nowhere": 404, "/pay": 200, "/companies": 200} {
 		if got := openPublic(path).Code; got != want {
 			t.Errorf("%s: %d, want %d", path, got, want)
 		}
 	}
-	if national := openPublic("/pay/software-engineer").Body.String(); !strings.Contains(national, "From 30 roles at 9 employers") || strings.Contains(national, "Linked Only") {
+	if national := openPublic("/pay/software-engineer").Body.String(); !strings.Contains(national, "From 33 roles at 10 employers") || strings.Contains(national, "Linked Only") {
 		t.Error("pay page counts wrong roles")
 	}
 }
@@ -153,6 +163,12 @@ func TestCompanyTrendsNeedAMonth(t *testing.T) {
 		t.Errorf("a trend from ten days: %+v", trend)
 	}
 	write(now.AddDate(0, 0, -40))
+	young := filepath.Join(jobEventsFolder(), "2027-03.jsonl")
+	os.WriteFile(young, []byte(fmt.Sprintf(`{"time":%q,"list":"product","event":"open","id":"p","company":"Acme","source":"lever"}`+"\n", now.AddDate(0, 0, -9).Format(time.RFC3339))), 0600)
+	if trend := companyTrends(now)["acme"]; trend != nil {
+		t.Errorf("a trend that leaves out a newer list: %+v", trend)
+	}
+	os.Remove(young)
 	if trend := companyTrends(now)["acme"]; trend == nil || trend.opened != 1 || trend.closed != 1 {
 		t.Errorf("trend %+v, want 1 opened and 1 closed", trend)
 	}

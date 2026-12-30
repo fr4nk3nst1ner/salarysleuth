@@ -78,7 +78,7 @@ function renderUsage(days, today) { // The server's day, as in the totals.
 	var sources = Object.keys(from).sort(function(a, b) { return from[b] - from[a]; }).map(function(name) { return escapeHtml(names[name] || name) + ' ' + Number(from[name]).toLocaleString(); });
 	c.innerHTML = '<table class="admin-table"><thead><tr><th>Day</th>' + usageColumns.map(function(column) { return '<th>' + column[1] + '</th>'; }).join('') + '</tr></thead><tbody>'
 		+ row('Last 30 days', total) + recent(14).map(function(day) { return row(day, days[day].counts || {}); }).join('') + '</tbody></table>'
-		+ (sources.length ? '<p class="auth-hint">Visits came from: ' + sources.join(', ') + '</p>' : '');
+		+ (sources.length ? '<p class="auth-hint">Visits and page views came from: ' + sources.join(', ') + '</p>' : '');
 }
 
 function renderTokens(tokens) {
