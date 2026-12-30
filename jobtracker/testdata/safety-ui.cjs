@@ -13,14 +13,14 @@ const context = {
  },
  URL, Date, console, setTimeout(){},
  appConfig:{Filters:{}},savedJobIDs:{},stageNames:{'':'Saved'},isAuthenticated:true,currentUser:'owner',
- viewingSearchResults:false,seenBefore:0,offerDrafts:{},offerPositions:{},savedJobs:[],
+ viewingSearchResults:false,seenBefore:0,offerDrafts:{},offerPositions:{},offerAssumptions:'',savedJobs:[],
  formatHistoryTime:()=> 'Just now'
 };
 vm.createContext(context);
 vm.runInContext(shipped('escapeHtml'),context);
 const hostile = `"'><img src=x onerror=globalThis.compromised=true>&`;
 assert.equal(context.escapeHtml(hostile),'&quot;&#39;&gt;&lt;img src=x onerror=globalThis.compromised=true&gt;&amp;','quotes must be escaped in attributes as well as text');
-for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','renderPast','renderFit','payContext','dayOf','timeAgo','isNewGroup','renderJobCard','shortPay','readAmount','offerTotals','dollars','offerText','offerForm','positionText','renderOffers','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
+for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','renderPast','renderFit','payContext','dayOf','timeAgo','isNewGroup','renderJobCard','shortPay','readAmount','offerTotals','dollars','offerText','offerNote','offerForm','positionText','renderOffers','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
  vm.runInContext(shipped(name),context);
 }
 for(const bad of ['javascript:alert(1)','data:text/html,bad','//evil.test','/relative','java\nscript:alert(1)',' https://user:password@example.test']) {

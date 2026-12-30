@@ -87,3 +87,57 @@ func TestOffers(t *testing.T) {
 		t.Error("read someone else's offer", code)
 	}
 }
+
+func TestOfferComparesLikeWithLike(t *testing.T) {
+	cfg := getDefaultConfig()
+	var all []*openRole
+	add := func(company, title, pay string) {
+		job := TagJob(Job{Company: company, Title: title, Location: "Austin, TX", SalaryRange: pay, Source: "lever"}, cfg)
+		job.readFacts()
+		all = append(all, &openRole{TaggedJob: job, States: map[string]bool{"TX": true}})
+	}
+	for i := range 6 {
+		add(fmt.Sprintf("Maker %d", i), "Software Engineer", "$150,000 - $200,000")
+	}
+	add("Interns", "Software Engineer Intern (Summer 2027)", "$45/hr - $60/hr")
+	add("Hours", "Software Engineer", "$55 - $70 an hour")
+	add("Palantir", "Software Engineer", "$150,000 - $200,000")
+	position := func(job SavedJob) offerPosition {
+		job.Offer = &JobOffer{Base: 100000}
+		return positionOf(job, cfg, all)
+	}
+	got := position(SavedJob{Company: "Palantir Technologies", Title: "Software Engineer", Location: "Austin, TX"})
+	if got.Companies != 6 || got.Higher != 6 || got.Low != 150000 || got.Base != 100000 {
+		t.Errorf("%+v", got)
+	}
+	for place, compared := range map[string]bool{"Austin, TX": true, "Remote": true, "United States": true, "London": false, "Berlin": false, "Bengaluru": false, "Toronto, ON, CA": false, "": false} {
+		if got := position(SavedJob{Title: "Software Engineer", Location: place}); (got.Reason == "") != compared {
+			t.Errorf("%q: %+v", place, got)
+		}
+	}
+	for name, job := range map[string]SavedJob{
+		"marked abroad": {Title: "Software Engineer", Location: "Perth, WA", International: true}, "rupees": {Title: "Software Engineer", Location: "Remote", Salary: "₹30,00,000"},
+		"intern": {Title: "Software Engineer Intern, Summer 2027", Location: "Austin, TX"},
+	} {
+		if got := position(job); got.Reason == "" {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+func TestLevelsAreWholeWords(t *testing.T) {
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for title, want := range map[string]string{
+		"Software Engineer Intern (Summer 2027)": "junior", "Software Engineering Co-op, 2027": "junior", "Senior Internship Program": "junior",
+		"Internal Tools Engineer": "mid", "International Payroll Engineer": "mid", "Software Engineer III": "mid", "Security Analyst 2": "mid",
+		"Associate Security Engineer": "junior", "Entry-Level Analyst": "junior", "Jr. Tester": "junior", "Sr.Engineer": "senior", "Sr. Engineer": "senior", "Sr Engineer": "senior",
+		"Team Leader": "management", "Tech Lead": "management", "Misleading Ads Analyst": "mid", "Staff Engineer": "senior", "VP, Security": "executive",
+	} {
+		if got := TagJob(Job{Title: title}, cfg).Tags.Level; got != want {
+			t.Errorf("%s is %q, want %q", title, got, want)
+		}
+	}
+}

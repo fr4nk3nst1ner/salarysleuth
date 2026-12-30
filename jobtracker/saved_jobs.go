@@ -10,15 +10,17 @@ import (
 )
 
 type SavedJob struct {
-	JobID    string    `json:"job_id"`
-	Company  string    `json:"company"`
-	Title    string    `json:"title"`
-	Location string    `json:"location"`
-	URL      string    `json:"url"`
-	Source   string    `json:"source"`
-	Salary   string    `json:"salary,omitempty"`
-	SavedAt  time.Time `json:"saved_at"`
-	Note     string    `json:"note,omitempty"`
+	JobID    string `json:"job_id"`
+	Company  string `json:"company"`
+	Title    string `json:"title"`
+	Location string `json:"location"`
+	URL      string `json:"url"`
+	Source   string `json:"source"`
+	Salary   string `json:"salary,omitempty"`
+	// International is what the scan made of the location.
+	International bool      `json:"international,omitempty"`
+	SavedAt       time.Time `json:"saved_at"`
+	Note          string    `json:"note,omitempty"`
 	// Stage is how far an application is; empty means only saved.
 	Stage   string     `json:"stage,omitempty"`
 	StageAt *time.Time `json:"stage_at,omitempty"`

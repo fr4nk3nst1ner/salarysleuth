@@ -582,7 +582,8 @@ function renderJobCard(group) {
 		+ 'data-location="' + escapeHtml(saveJob.location) + '" '
 		+ 'data-url="' + escapeHtml(safeJobURL(saveJob.url)) + '" '
 		+ 'data-source="' + escapeHtml(saveJob.source) + '" '
-		+ 'data-salary="' + escapeHtml(postedPay(saveJob)) + '"';
+		+ 'data-salary="' + escapeHtml(postedPay(saveJob)) + '"'
+		+ (saveJob.international ? ' data-international="1"' : '');
 
 	var saveBtn = isAuthenticated
 		? '<button class="save-btn' + (isSaved ? ' saved' : '') + '" id="save-btn-' + escapeHtml(saveJob.id) + '" data-action="save" ' + saveDataAttr + '>'

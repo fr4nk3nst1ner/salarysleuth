@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
+	"strings"
 )
 
 // JobOffer is what a visitor was offered, in yearly dollars before tax. Only
@@ -62,6 +64,7 @@ type offerPosition struct {
 	Role      string         `json:"role,omitempty"`
 	Level     string         `json:"level,omitempty"`
 	State     string         `json:"state,omitempty"` // Empty is the whole country.
+	Base      float64        `json:"base,omitempty"`  // Which offer this is about.
 	Companies int            `json:"companies,omitempty"`
 	Roles     int            `json:"roles,omitempty"`
 	Low       int            `json:"low,omitempty"` // The typical posted range.
@@ -84,12 +87,28 @@ const (
 	minOfferEmployers = 5
 )
 
+var (
+	otherMoney = regexp.MustCompile(`[₹¥₩₪]|\b(?:INR|JPY|KRW|ILS|PLN|SEK|NOK|DKK|CZK|HUF|RON|BRL|MXN|HKD|TWD|NZD|ZAR|AED)\b`)
+	canadaCode = regexp.MustCompile(`,\s*(?:ON|BC|QC|AB|MB|SK|NS|NB|NL)\b`)
+)
+
+// sameCompany also knows "Palantir" as "Palantir Technologies". Leaving out one
+// company too many is fine; comparing an offer with its own isn't.
+func sameCompany(a, b string) bool {
+	a, b = companySlug(a), companySlug(b)
+	return a == b || strings.HasPrefix(a, b+"-") || strings.HasPrefix(b, a+"-")
+}
+
 // positionOf compares with the same kind of role at the same level, in the
 // job's state when enough companies there post pay. The nearest ranges above
 // the base are the examples: they are the ones worth citing.
 func positionOf(job SavedJob, cfg *AppConfig, all []*openRole) offerPosition {
-	if otherCurrency.MatchString(job.Salary) {
-		return offerPosition{Reason: "This job doesn't pay in US dollars, and we only compare with US postings."}
+	if job.International || otherCurrency.MatchString(job.Salary) || otherMoney.MatchString(job.Salary) || canadaCode.MatchString(job.Location) ||
+		!inUS(TaggedJob{Job: Job{Location: job.Location}, Tags: JobTags{States: statesIn(Job{Location: job.Location})}}) {
+		return offerPosition{Reason: "We only compare jobs in the United States, and this one doesn't clearly say that it is."}
+	}
+	if internTitle.MatchString(job.Title) {
+		return offerPosition{Reason: "We don't compare internships."}
 	}
 	kind := slices.IndexFunc(payRoleList, func(r payRole) bool { return r.fits(job.Title) })
 	if kind < 0 {
@@ -99,11 +118,11 @@ func positionOf(job SavedJob, cfg *AppConfig, all []*openRole) offerPosition {
 	var same []*openRole
 	for _, role := range all {
 		if payRoleList[kind].fits(role.Job.Title) && role.Tags.Level == own.Tags.Level && dollarPay(role.TaggedJob) &&
-			companySlug(role.Job.Company) != companySlug(job.Company) {
+			payPeriod(role.Job.SalaryRange) < 0 && !internTitle.MatchString(role.Job.Title) && !sameCompany(role.Job.Company, job.Company) {
 			same = append(same, role)
 		}
 	}
-	result := offerPosition{Role: lowerFirst(payRoleList[kind].Name), Level: cfg.Filters.Levels[own.Tags.Level].DisplayName}
+	result := offerPosition{Base: job.Offer.Base, Role: lowerFirst(payRoleList[kind].Name), Level: cfg.Filters.Levels[own.Tags.Level].DisplayName}
 	roles, pay := same, typicalPay(same)
 	if states := statesIn(Job{Location: job.Location}); len(states) == 1 {
 		if here := inState(same, states[0]); typicalPay(here).Employers >= minOfferEmployers {

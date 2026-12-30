@@ -129,7 +129,7 @@ function readProfileForm() {
 	var list = function(text, breaks) { return text.split(breaks).map(function(part) { return part.trim(); }).filter(Boolean); };
 	var years = value('years'), pay = readAmount(value('pay'));
 	if (years && !(/^\d+$/.test(years) && years <= 60)) return { problem: 'Write years of experience as a whole number.' };
-	if (isNaN(pay)) return { problem: 'Write the pay as a yearly amount, e.g. 150k.' };
+	if (isNaN(pay) || pay && pay < 1000) return { problem: 'Write the pay as a yearly amount, e.g. 150k.' };
 	var made = {
 		skills: list(value('skills'), /[,;\n]/).slice(0, 60), clearance: value('clearance'), permission: value('permission'),
 		places: list(value('places'), /[;\n]/).slice(0, 10), remote: document.getElementById('profile-remote').checked, pay: pay
