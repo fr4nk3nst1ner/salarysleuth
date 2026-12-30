@@ -212,15 +212,28 @@ so it only covers the time since that began.
 the roles first seen in the last 30 days, with the list's filters in the address.
 It needs no account. LinkedIn jobs are left out, as on the other public pages.
 
-### Email alerts
+### Job alerts
 
-With `SMTP_HOST`, `SMTP_FROM` and `WEB_SITE_URL` set (see `.env.example`), every
-account can choose *Email me new ones* above the list. It gets one email a day at
-most, with the new jobs that match the filters of up to 10 alerts. They cover the
-default security list, not searches for other jobs. An address gets nothing but a
-code until its owner enters it, and each email has a link that stops them without
-signing in. The site sends up to 200 emails and 60 codes a day. A job whose pay
-is found later than half an hour after the scan can miss a minimum pay alert.
+With `WEB_SITE_URL` set, every account can choose *Alert me to new ones* above the
+security list or a ready-made list, up to 10 times, and get the new jobs that match
+at most once a day. Searches for other jobs are not covered. Alerts can go to up to
+five Discord channels and browsers, and to email with `SMTP_HOST` and `SMTP_FROM`
+set as well (see `.env.example`):
+
+- **Discord:** paste a channel's webhook address. Only `https://discord.com/api/webhooks/…`
+  is accepted. The address is stored but never shown again.
+- **Browser:** standard web push, to the push services of Chrome, Firefox, Safari and
+  Edge only. The message itself is empty; the browser then asks this site what is
+  new. The site signs with its own key, `push_key.json`. On an iPhone, the site must
+  be on the home screen.
+- **Email:** an address gets nothing but a code until its owner enters it, and each
+  email has a link that stops them without signing in. The site sends up to 200
+  emails and 60 codes a day.
+
+A place that refuses five messages in a row, or that no longer exists, is removed; one
+that can't be reached is tried again, at least daily. A job
+whose pay is found later than half an hour after the scan can miss a minimum pay
+alert.
 
 The Admin panel's Job Sources list shows how the last scan of each job site went.
 With `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` set, the tracker also messages that

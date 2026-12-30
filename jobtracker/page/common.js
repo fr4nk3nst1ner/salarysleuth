@@ -38,6 +38,7 @@ function handleDashboardAction(event) {
 		case 'replay': replayFilter(data.filters); break;
 		case 'toggle-schedule': toggleSchedule(data.id, data.enabled === 'true'); break;
 		case 'delete-email-alert': deleteEmailAlert(data.id); break;
+		case 'delete-channel': deleteChannel(data.id); break;
 		case 'delete-schedule': deleteSchedule(data.id); break;
 		case 'close-toast': closeToast(button.parentElement); break;
 		default: return;

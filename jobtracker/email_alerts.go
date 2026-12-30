@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,7 @@ const (
 
 type EmailAlert struct {
 	ID        string     `json:"id"`
+	List      string     `json:"list,omitempty"` // A ready-made list; otherwise the security list.
 	Name      string     `json:"name"`
 	Filter    ListFilter `json:"filter"`
 	CreatedAt time.Time  `json:"created_at"`
@@ -41,18 +43,17 @@ type EmailAlert struct {
 
 // UserEmailAlerts is one account's file in email_alerts/.
 type UserEmailAlerts struct {
-	AccountCreatedAt time.Time    `json:"account_created_at"` // A new account with an old name starts over.
-	Address          string       `json:"address,omitempty"`  // Confirmed by its owner.
-	Pending          string       `json:"pending,omitempty"`  // Waiting for the code.
-	Code             string       `json:"code,omitempty"`
-	CodeExpires      time.Time    `json:"code_expires"`
-	CodeTries        int          `json:"code_tries,omitempty"`
-	StopToken        string       `json:"stop_token,omitempty"` // In unsubscribe links.
-	Alerts           []EmailAlert `json:"alerts"`
-	SeenThrough      time.Time    `json:"seen_through"` // First-seen time of the newest job handled.
-	NextAt           time.Time    `json:"next_at"`      // No email before this.
-	Failures         int          `json:"failures,omitempty"`
-	Refusals         int          `json:"refusals,omitempty"` // In a row, of this address.
+	AccountCreatedAt time.Time      `json:"account_created_at"` // A new account with an old name starts over.
+	Address          string         `json:"address,omitempty"`  // Confirmed by its owner.
+	Pending          string         `json:"pending,omitempty"`  // Waiting for the code.
+	Code             string         `json:"code,omitempty"`
+	CodeExpires      time.Time      `json:"code_expires"`
+	CodeTries        int            `json:"code_tries,omitempty"`
+	StopToken        string         `json:"stop_token,omitempty"` // In unsubscribe links.
+	Alerts           []EmailAlert   `json:"alerts"`
+	Refusals         int            `json:"refusals,omitempty"` // In a row, of this address.
+	alertProgress                   // Of the email.
+	Channels         []alertChannel `json:"channels,omitempty"`
 }
 
 // Lock order: userStoreMu, then emailAlertsMu. Never hold either while sending.
@@ -135,24 +136,43 @@ func emailReply(w http.ResponseWriter, saved UserEmailAlerts, err error) {
 		storeError(w, "email alerts", err)
 		return
 	}
+	// Their addresses are secrets and stay here.
+	channels := []map[string]interface{}{}
+	for _, channel := range saved.Channels {
+		channels = append(channels, map[string]interface{}{"id": channel.ID, "kind": channel.Kind, "created_at": channel.CreatedAt, "failing": channel.Failures > 0})
+	}
+	key := ""
+	if push, err := pushKey(); err != nil {
+		log.Printf("Browser notifications unavailable: %v", err)
+	} else {
+		key, _ = pushPublicKey(push)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"address": saved.Address, "pending": saved.Pending, "alerts": saved.Alerts,
+		"address": saved.Address, "pending": saved.Pending, "alerts": saved.Alerts, "channels": channels, "push_key": key, "email": emailEnabled(),
 	})
 }
 
-// handleEmailAlerts lists, adds and removes alerts, and sets the address.
+// alertsEnabled: every way of sending needs the site's address for its links.
+func alertsEnabled() bool { return siteURL() != "" }
+
+// handleEmailAlerts lists, adds and removes alerts, and sets where they go.
 func handleEmailAlerts(w http.ResponseWriter, r *http.Request) {
 	username := requestUser(r).Username
-	if !emailEnabled() {
-		jsonError(w, "Email alerts are not set up on this site", http.StatusNotFound)
+	if !alertsEnabled() {
+		jsonError(w, "Alerts are not set up on this site", http.StatusNotFound)
 		return
 	}
 	var req struct {
 		Address string      `json:"address"`
 		Code    string      `json:"code"`
 		Filter  *ListFilter `json:"filter"`
+		List    string      `json:"list"`
 		ID      string      `json:"id"`
+		Channel string      `json:"channel"`
+		Discord string      `json:"discord"`
+		Push    string      `json:"push"`
+		Old     string      `json:"replaces"` // This browser's address before.
 	}
 	if r.Method != http.MethodGet {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -187,8 +207,21 @@ func handleEmailAlerts(w http.ResponseWriter, r *http.Request) {
 			storeError(w, "jobs", err)
 			return
 		}
-		filter := req.Filter.shortened()
-		change(func(saved *UserEmailAlerts) error { return saved.add(filter, cfg, store.Jobs) })
+		if req.List != "" && !slices.ContainsFunc(readyLists, func(l readyList) bool { return l.ID == req.List }) {
+			jsonError(w, "No such list", http.StatusBadRequest)
+			return
+		}
+		filter, newest := req.Filter.shortened(), newestAnywhere(store)
+		change(func(saved *UserEmailAlerts) error { return saved.add(req.List, filter, cfg, newest) })
+	case r.Method == http.MethodPost && (req.Discord != "" || req.Push != ""):
+		channel, err := channelFor(req.Discord, req.Push)
+		if err != nil {
+			emailReply(w, UserEmailAlerts{}, err)
+			return
+		}
+		addAlertChannel(w, r, username, channel, req.Old)
+	case r.Method == http.MethodPost && !emailEnabled():
+		jsonError(w, "Email is not set up on this site", http.StatusNotFound)
 	case r.Method == http.MethodPost && req.Code != "":
 		if !lockRequestAccount(w, r) {
 			return
@@ -207,6 +240,7 @@ func handleEmailAlerts(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			saved.Alerts = kept
+			saved.Channels = slices.DeleteFunc(saved.Channels, func(c alertChannel) bool { return c.ID == req.Channel })
 			return nil
 		})
 	default:
@@ -214,9 +248,9 @@ func handleEmailAlerts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (saved *UserEmailAlerts) add(filter ListFilter, cfg *AppConfig, jobs []Job) error {
+func (saved *UserEmailAlerts) add(list string, filter ListFilter, cfg *AppConfig, newest time.Time) error {
 	for _, alert := range saved.Alerts {
-		if alert.Filter == filter {
+		if alert.List == list && alert.Filter == filter {
 			return emailRequestError{"You already have an alert for these filters", http.StatusConflict}
 		}
 	}
@@ -224,9 +258,20 @@ func (saved *UserEmailAlerts) add(filter ListFilter, cfg *AppConfig, jobs []Job)
 		return emailRequestError{fmt.Sprintf("You can have up to %d alerts. Remove one first.", maxEmailAlerts), http.StatusConflict}
 	}
 	if len(saved.Alerts) == 0 {
-		saved.SeenThrough = newestFirstSeen(jobs) // Only jobs from now on.
+		saved.SeenThrough = newest // Only jobs from now on.
+		for i := range saved.Channels {
+			saved.Channels[i].SeenThrough = newest
+		}
 	}
-	saved.Alerts = append(saved.Alerts, EmailAlert{ID: generateEntryID(), Name: filter.name(cfg), Filter: filter, CreatedAt: time.Now()})
+	name := filter.name(cfg)
+	if i := slices.IndexFunc(readyLists, func(l readyList) bool { return l.ID == list }); i >= 0 {
+		plain := filter
+		plain.Excluded = false // The rule for security jobs means nothing there.
+		if name = readyLists[i].Name; plain != (ListFilter{}) {
+			name += ": " + plain.name(cfg)
+		}
+	}
+	saved.Alerts = append(saved.Alerts, EmailAlert{ID: generateEntryID(), List: list, Name: name, Filter: filter, CreatedAt: time.Now()})
 	return nil
 }
 
@@ -237,6 +282,42 @@ func newestFirstSeen(jobs []Job) (newest time.Time) {
 		}
 	}
 	return newest
+}
+
+// newestAnywhere covers the ready-made lists too, which are read after the
+// security list.
+func newestAnywhere(main JobStore) time.Time {
+	newest := newestFirstSeen(main.Jobs)
+	for _, list := range readyLists {
+		if store, _, err := list.read(); err == nil {
+			if seen := newestFirstSeen(store.Jobs); seen.After(newest) {
+				newest = seen
+			}
+		}
+	}
+	return newest
+}
+
+// alertLists holds the jobs alerts look through, by list.
+type alertLists struct {
+	jobs   map[string][]TaggedJob
+	newest time.Time
+}
+
+func (l alertLists) newFor(alerts []EmailAlert, since time.Time) (found []alertRoles) {
+	for _, alert := range alerts {
+		if roles := newRoles(l.jobs[alert.List], alert.Filter, since); len(roles) > 0 {
+			link := alert.Filter.link()
+			if alert.List != "" {
+				values, _ := url.ParseQuery(link)
+				values.Del("excluded")
+				values.Set("list", alert.List)
+				link = values.Encode()
+			}
+			found = append(found, alertRoles{alert.Name, link, roles})
+		}
+	}
+	return found
 }
 
 // mailbox is the same for the spellings of an address that share one inbox.
@@ -361,7 +442,11 @@ func handleStopEmail(w http.ResponseWriter, r *http.Request) {
 		if !matches(*saved) {
 			return emailRequestError{"", http.StatusNotFound}
 		}
-		*saved = UserEmailAlerts{AccountCreatedAt: saved.AccountCreatedAt, Alerts: []EmailAlert{}}
+		stopped := UserEmailAlerts{AccountCreatedAt: saved.AccountCreatedAt, Alerts: []EmailAlert{}}
+		if len(saved.Channels) > 0 {
+			stopped.Alerts, stopped.Channels, stopped.SeenThrough = saved.Alerts, saved.Channels, saved.SeenThrough
+		}
+		*saved = stopped
 		return nil
 	})
 	var refused emailRequestError
@@ -377,11 +462,11 @@ func handleStopEmail(w http.ResponseWriter, r *http.Request) {
 }
 
 func startEmailAlerts() {
-	if !emailEnabled() {
-		log.Print("Email alerts: off (set SMTP_HOST, SMTP_FROM and WEB_SITE_URL to turn them on)")
+	if !alertsEnabled() {
+		log.Print("Job alerts: off (set WEB_SITE_URL to turn them on)")
 		return
 	}
-	log.Print("Email alerts: on")
+	log.Printf("Job alerts: on; by email: %t (needs SMTP_HOST and SMTP_FROM)", emailEnabled())
 	go func() {
 		for range time.Tick(5 * time.Minute) {
 			sendEmailAlerts(time.Now())
@@ -400,7 +485,20 @@ func sendEmailAlerts(now time.Time) {
 		log.Printf("Email alerts not sent: %v", err)
 		return
 	}
-	newest := newestFirstSeen(store.Jobs)
+	// What was sent is recorded up to the newest job, so both must come from the
+	// same copy of each list.
+	jobs, newest := map[string][]Job{"": store.Jobs}, newestFirstSeen(store.Jobs)
+	for _, list := range readyLists {
+		ready, _, err := list.read()
+		if err != nil {
+			log.Printf("Alerts not sent: %s list: %v", list.Name, err)
+			return // Going on would skip its new jobs for good.
+		}
+		jobs[list.ID] = ready.Jobs
+		if seen := newestFirstSeen(ready.Jobs); seen.After(newest) {
+			newest = seen
+		}
+	}
 	if now.Sub(newest) < emailSettleTime {
 		return
 	}
@@ -409,24 +507,31 @@ func sendEmailAlerts(now time.Time) {
 		log.Printf("Email alerts not sent: %v", err)
 		return
 	}
-	var jobs []TaggedJob
+	lists := alertLists{newest: newest}
 	for _, entry := range entries {
 		username, isJSON := strings.CutSuffix(entry.Name(), ".json")
 		if !isJSON || !isValidUsername(username) {
 			continue
 		}
-		if jobs == nil {
-			jobs = dropRepeats(TagJobs(store.Jobs, cfg))
+		if lists.jobs == nil {
+			lists.jobs = make(map[string][]TaggedJob)
+			for id := range jobs {
+				lists.jobs[id] = dropRepeats(TagJobs(jobs[id], cfg))
+			}
 		}
-		if err := sendUserEmailAlert(username, jobs, newest, now); err != nil {
-			log.Printf("Email alert for %s not sent: %v", username, err)
+		if emailEnabled() {
+			if err := sendUserEmailAlert(username, lists, now); err != nil {
+				log.Printf("Email alert for %s not sent: %v", username, err)
+			}
 		}
+		sendUserChannelAlerts(username, lists, now)
 	}
 }
 
 var errNothingDue = errors.New("nothing due")
 
-func sendUserEmailAlert(username string, jobs []TaggedJob, newest, now time.Time) error {
+func sendUserEmailAlert(username string, lists alertLists, now time.Time) error {
+	newest := lists.newest
 	// Record the email before sending it, so a failed save can't repeat it.
 	var found []alertRoles
 	var before UserEmailAlerts
@@ -435,11 +540,7 @@ func sendUserEmailAlert(username string, jobs []TaggedJob, newest, now time.Time
 			return errNothingDue
 		}
 		before = *saved
-		for _, alert := range saved.Alerts {
-			if roles := newRoles(jobs, alert.Filter, saved.SeenThrough); len(roles) > 0 {
-				found = append(found, alertRoles{alert.Name, alert.Filter.link(), roles})
-			}
-		}
+		found = lists.newFor(saved.Alerts, saved.SeenThrough)
 		saved.SeenThrough = newest
 		if len(found) > 0 {
 			saved.NextAt = now.Add(emailAlertGap)
