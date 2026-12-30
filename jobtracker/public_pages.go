@@ -26,6 +26,7 @@ import (
 
 const (
 	minIndexedRoles  = 5 // A company with fewer keeps its page, but search engines are asked to skip it.
+	minCompanyPay    = 3 // Paid roles before a company has a typical pay.
 	minPayPageRoles  = 20
 	minPayPageOwners = 8
 	companyRolesList = 100
@@ -321,8 +322,22 @@ type pageLink struct {
 	Name, Path, Note string
 }
 
+// companyRow is a company in the directory.
+type companyRow struct {
+	Name, Path, Areas  string
+	Open, New, Remote  int
+	Pay                payGroup
+	BarStart, BarWidth int // Of the pay, in percent of the page's scale.
+}
+
+func (r companyRow) HasPay() bool { return r.Pay.Roles >= minCompanyPay }
+
 type pageData struct {
 	Kind, Title, Description, Path, Site, Style string
+	Canonical                                   string // The page this one is another order of.
+	Companies                                   []companyRow
+	Stats                                       []pageLink
+	Scale                                       string // Where the pay bars end.
 	Indexed                                     bool
 	Heading, Lead, Updated                      string
 	Facts                                       []string
@@ -333,12 +348,12 @@ type pageData struct {
 	Roles                                       []*openRole
 	RoleCount                                   int
 	ShowCompany                                 bool
-	Companies                                   map[string]string
+	CompanyPaths                                map[string]string
 }
 
 func (d pageData) Age(day string) string { return ageOf(day, time.Now()) }
 
-func (d pageData) CompanyPath(name string) string { return d.Companies[name] }
+func (d pageData) CompanyPath(name string) string { return d.CompanyPaths[name] }
 
 func (d pageData) PaidRoles() string { return counted(d.Pay.Roles, "role", "roles") }
 
@@ -394,7 +409,7 @@ func buildPublicSite(now time.Time) (*publicSite, error) {
 	address := siteURL()
 	var failed error
 	add := func(page pageData) {
-		page.Site, page.Style, page.Companies = address, publicStylePath, site.companies
+		page.Site, page.Style, page.CompanyPaths = address, publicStylePath, site.companies
 		if !updated.IsZero() {
 			page.Updated = updated.Format("January 2, 2006")
 		}
@@ -406,27 +421,120 @@ func buildPublicSite(now time.Time) (*publicSite, error) {
 		site.pages[page.Path] = publicPage{body.Bytes(), page.Indexed}
 	}
 	trends := companyTrends(now)
-	var directory []pageLink
+	var directory []companyRow
 	for slug, company := range companies {
 		page := companyPage(company, trends[slug], now)
 		add(page)
 		if page.Indexed {
-			directory = append(directory, pageLink{company.Name, company.Path, counted(len(company.Roles), "open role", "open roles")})
+			directory = append(directory, directoryRow(company, now))
 		}
 	}
-	slices.SortFunc(directory, func(a, b pageLink) int {
-		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
-	if len(directory) > 0 {
-		add(pageData{Kind: "links", Path: "/companies", Indexed: true, Title: "Companies hiring in tech and security", Heading: "Companies",
-			Description: "What companies pay, what they ask for and how many tech and security roles they have open, from their own job boards.",
-			Lead:        "What each company pays and asks for, from its own job board. " + scopeNote, Links: directory})
-	}
+	addDirectory(directory, add)
 	addPayPages(roles, add)
 	return site, failed
 }
 
 const scopeNote = "Only the security, software, DevOps, data and product roles we track in the United States are counted, not all of a company's hiring."
+
+// directoryOrders are the ways to sort the directory. Each is its own page, as
+// these pages have no script.
+var directoryOrders = []struct {
+	Path, Name string
+	Compare    func(a, b companyRow) int
+}{
+	{"/companies", "Most open roles", func(a, b companyRow) int { return cmp.Compare(b.Open, a.Open) }},
+	{"/companies/pay", "Highest pay", func(a, b companyRow) int {
+		middle := func(r companyRow) int {
+			if !r.HasPay() {
+				return 0
+			}
+			return r.Pay.Low + r.Pay.High
+		}
+		return cmp.Compare(middle(b), middle(a))
+	}},
+	{"/companies/new", "Most new roles", func(a, b companyRow) int { return cmp.Compare(b.New, a.New) }},
+	{"/companies/names", "A to Z", func(a, b companyRow) int { return 0 }},
+}
+
+func directoryRow(company *companyRoles, now time.Time) companyRow {
+	row := companyRow{Name: company.Name, Path: company.Path, Open: len(company.Roles), Pay: typicalPay(company.Roles)}
+	for _, role := range company.Roles {
+		if postedLately(role, now) {
+			row.New++
+		}
+		if role.Remote {
+			row.Remote++
+		}
+	}
+	type count struct {
+		name  string
+		roles int
+	}
+	var counts []count
+	for _, area := range listAreas() {
+		found := count{name: area.Name}
+		for _, role := range company.Roles {
+			if role.Areas[area.ID] {
+				found.roles++
+			}
+		}
+		if found.roles > 0 {
+			counts = append(counts, found)
+		}
+	}
+	slices.SortStableFunc(counts, func(a, b count) int { return cmp.Compare(b.roles, a.roles) })
+	var names []string
+	for _, found := range counts[:min(len(counts), 3)] {
+		names = append(names, found.name)
+	}
+	row.Areas = strings.Join(names, ", ")
+	return row
+}
+
+func postedLately(role *openRole, now time.Time) bool {
+	posted, err := time.Parse(time.DateOnly, role.Job.Posted)
+	return err == nil && now.Sub(posted) < trendDays*24*time.Hour
+}
+
+func addDirectory(rows []companyRow, add func(pageData)) {
+	if len(rows) == 0 {
+		return
+	}
+	open, recent, top := 0, 0, 0
+	for _, row := range rows {
+		open, recent = open+row.Open, recent+row.New
+		if row.HasPay() {
+			top = max(top, row.Pay.High)
+		}
+	}
+	const step = 50000
+	top = (top + step - 1) / step * step
+	for i := range rows {
+		if row := &rows[i]; row.HasPay() {
+			row.BarStart = row.Pay.Low * 100 / top
+			row.BarWidth = max(2, row.Pay.High*100/top-row.BarStart)
+		}
+	}
+	stats := []pageLink{{Name: "companies", Note: withCommas(len(rows))}, {Name: "open roles", Note: withCommas(open)},
+		{Name: "posted in the last " + strconv.Itoa(trendDays) + " days", Note: withCommas(recent)}}
+	for _, order := range directoryOrders {
+		sorted := slices.SortedFunc(slices.Values(rows), func(a, b companyRow) int {
+			return cmp.Or(order.Compare(a, b), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
+		})
+		page := pageData{Kind: "companies", Path: order.Path, Canonical: directoryOrders[0].Path, Indexed: order.Path == directoryOrders[0].Path,
+			Title: "Companies hiring in tech and security", Heading: "Companies hiring",
+			Description: "What companies pay, what they ask for and how many tech and security roles they have open, from their own job boards.",
+			Lead:        "Open US roles in security, software, DevOps, data and product, from each company's own job board.",
+			Companies:   sorted, Stats: stats}
+		if top > 0 {
+			page.Scale = thousands(top)
+		}
+		for _, other := range directoryOrders {
+			page.Links = append(page.Links, pageLink{Name: other.Name, Path: other.Path})
+		}
+		add(page)
+	}
+}
 
 func companyPage(company *companyRoles, trend *companyTrend, now time.Time) pageData {
 	roles, name := company.Roles, company.Name
@@ -438,12 +546,12 @@ func companyPage(company *companyRoles, trend *companyTrend, now time.Time) page
 		Levels: payByLevel(roles, 3, 1), Skills: topSkills(roles), Roles: roles[:min(len(roles), companyRolesList)], RoleCount: len(roles),
 	}
 	page.Description = name + " has " + counted(len(roles), "open tech or security role", "open tech and security roles") + "."
-	if pay.Roles >= 3 {
+	if pay.Roles >= minCompanyPay {
 		page.Description += " Posted pay is typically " + pay.Range() + " a year."
 	}
 	var recent, remote, described, sponsors, refuses, clearance int
 	for _, role := range roles {
-		if posted, err := time.Parse(time.DateOnly, role.Job.Posted); err == nil && now.Sub(posted) < trendDays*24*time.Hour {
+		if postedLately(role, now) {
 			recent++
 		}
 		if role.Remote {

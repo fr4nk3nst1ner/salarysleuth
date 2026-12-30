@@ -184,6 +184,43 @@ select.field { cursor: pointer; appearance: none; padding-right: 2rem; text-over
 .public-roles li { padding: 0.7rem 0; border-bottom: 1px solid var(--border-soft); overflow-wrap: anywhere; }
 .public-roles li > span { display: block; }
 .public-roles strong { font-size: 0.88rem; font-weight: 600; color: var(--salary); }
+.container.public-wide { max-width: 1080px; }
+.directory-stats { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
+.directory-stats div { flex: 1; min-width: 150px; display: flex; flex-direction: column-reverse; padding: 0.85rem 1.1rem; background: var(--bg-secondary); border: 1px solid var(--border-soft); border-radius: 12px; }
+.directory-stats dt { font-size: 0.8rem; color: var(--text-secondary); }
+.directory-stats dd { font-size: 1.5rem; font-weight: 700; line-height: 1.3; letter-spacing: -0.02em; }
+.directory-orders { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.5rem 0 1rem; }
+.directory-orders a { display: inline-flex; align-items: center; text-decoration: none; }
+.directory { width: 100%; border-collapse: collapse; }
+.directory th, .directory td { padding: 0.7rem 0.75rem; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border-soft); }
+.directory thead th { font-size: 0.78rem; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
+.directory thead span { float: right; }
+.directory tbody tr:hover { background: var(--bg-secondary); }
+.directory tbody th { font-weight: 400; overflow-wrap: anywhere; }
+.directory tbody th a { font-weight: 600; color: var(--text-primary); text-decoration: none; }
+.directory tbody th a:hover { color: var(--accent-primary); text-decoration: underline; }
+.directory tbody th span { display: block; font-size: 0.78rem; color: var(--text-muted); }
+.directory .num { text-align: right; font-variant-numeric: tabular-nums; }
+.directory td.num { font-size: 0.92rem; }
+.directory i { display: none; font-style: normal; }
+.directory .none { color: var(--text-muted); }
+.directory .pay { width: 32%; font-size: 0.88rem; }
+.directory .pay strong { font-weight: 600; color: var(--salary); }
+.directory svg { display: block; margin-top: 0.3rem; }
+.directory .track { fill: var(--border-soft); }
+.directory .range { fill: var(--salary); }
+@media (max-width: 640px) {
+	.directory-stats { gap: 0.5rem; }
+	.directory-stats div { min-width: 0; padding: 0.6rem 0.7rem; }
+	.directory-stats dd { font-size: 1.15rem; }
+	.directory thead { display: none; }
+	.directory tbody tr { display: flex; flex-wrap: wrap; gap: 0.1rem 0.9rem; padding: 0.85rem 0; border-bottom: 1px solid var(--border-soft); }
+	.directory tbody th, .directory td { padding: 0; border: 0; }
+	.directory tbody th, .directory .pay { width: 100%; }
+	.directory td.num { font-size: 0.85rem; color: var(--text-secondary); }
+	.directory .pay { margin-top: 0.3rem; }
+	.directory i { display: inline; }
+}
 
 footer { text-align: center; padding: 1.5rem 0; margin-top: 2.5rem; border-top: 1px solid var(--border-soft); color: var(--text-muted); font-size: 0.8rem; }
 footer a { text-decoration: none; }

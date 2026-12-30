@@ -64,7 +64,7 @@ type Job struct {
 	// LinkedIn job's own page was read for it. Change the stored name when the
 	// rules in internal/utils/details.go change, to have the pages read again.
 	Details        *JobDetails `json:"details,omitempty"`
-	DetailsChecked bool        `json:"details_checked_2,omitempty"`
+	DetailsChecked bool        `json:"details_checked_3,omitempty"`
 	// International is set for jobs that are only outside the United States.
 	International bool      `json:"international,omitempty"`
 	Source        string    `json:"source"`
