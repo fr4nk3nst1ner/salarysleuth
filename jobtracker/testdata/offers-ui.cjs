@@ -26,6 +26,15 @@ for (const [form, first, average] of worked) {
 }
 const startup = context.offerTotals(context.readOffer(worked[7][0]).offer);
 assert.deepEqual([startup.firstWithout, startup.averageWithout], [160000, 145000]);
-for (const form of [{ base: 'lots' }, { base: '-5' }, { base: '1e9' }, { bonus: 'x%' }, { equity: '1', vesting: '50, 40' }, { vesting: '25, a' }, { base: '150k-200k' }]) {
+for (const form of [{ base: 'lots' }, { base: '-5' }, { base: '1e9' }, { bonus: 'x%' }, { equity: '1', vesting: '50, 40' }, { vesting: '25, a' }, { base: '150k-200k' },
+  { base: '150.000' }, { base: '150.000,00' }, { base: '1,5m' }, { base: '95,5k' }, { base: '150,00' }, { base: '120' }, { base: '150k', bonus: '15' }, { base: '150k', sign_on: '10' }, { equity: '100k' }]) {
   assert(context.readOffer(form).problem, JSON.stringify(form));
 }
+assert.equal(context.readAmount('1.125m'), 1125000);
+assert.equal(context.readAmount('$1,250,000'), 1250000);
+assert.equal(context.readOffer({}).empty, true);
+// An answer about an earlier figure is not shown beside the new one.
+Object.assign(context, { offerPositions: { one: { base: 150000, reason: '', role: 'x', companies: 9, higher: 1, low: 1, high: 2 } } });
+for (const name of ['escapeHtml', 'dollars', 'shortPay', 'positionText']) vm.runInContext(shipped(name), context);
+assert.match(context.positionText({ job_id: 'one', offer: { base: 150000 } }), /1 of them posts a top above your base of \$150,000/);
+assert.equal(context.positionText({ job_id: 'one', offer: { base: 500000 } }), '');

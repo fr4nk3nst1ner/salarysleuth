@@ -1,13 +1,17 @@
 // --- Offers on saved jobs ---
 
 var offerDrafts = {}; // What is typed but not saved, by job.
+var offerAssumptions = 'Before tax, with bonuses paid in full and share prices unchanged. This is arithmetic, not financial or tax advice.';
 var offerPositions = {}; // What other companies post, by job.
 
-// "150k", "$150,000" and "150000" are the same. NaN when it isn't an amount.
+// "150k", "$150,000" and "150000" are the same. NaN when it isn't clearly an
+// amount, such as "1,5m" or "150.000".
 function readAmount(text) {
-	var match = String(text || '').replace(/[$,\s]/g, '').match(/^(\d+(?:\.\d+)?)([km]?)$/i);
-	if (!String(text || '').trim()) return 0;
-	return match ? Math.round(match[1] * ({ k: 1000, m: 1000000 }[match[2].toLowerCase()] || 1)) : NaN;
+	text = String(text || '').replace(/[$\s]/g, '');
+	if (!text) return 0;
+	var match = text.match(/^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?([km]?)$/i);
+	if (!match || match[2] && match[2].length > 3 && !match[3]) return NaN;
+	return Math.round((match[1].replace(/,/g, '') + (match[2] || '')) * ({ k: 1000, m: 1000000 }[match[3].toLowerCase()] || 1));
 }
 
 // An offer from the form's text, or what is wrong with it.
@@ -16,17 +20,21 @@ function readOffer(form) {
 	var names = { base: 'base pay', equity: 'equity', sign_on: 'sign-on bonus', benefits: 'benefits' };
 	for (var field in names) {
 		offer[field] = readAmount(form[field]);
-		if (isNaN(offer[field])) return { problem: 'Write the ' + names[field] + ' as an amount, e.g. 150k.' };
+		if (isNaN(offer[field])) return { problem: 'Write the ' + names[field] + ' as an amount, e.g. 150k or 150,000.' };
+		if (offer[field] && offer[field] < (field === 'base' ? 1000 : 100)) return { problem: 'Write the ' + names[field] + ' in full. Did you mean ' + offer[field] + 'k?' };
 	}
 	var percent = String(form.bonus || '').trim().match(/^(\d+(?:\.\d+)?)\s*%$/);
 	if (percent) offer.bonus_percent = Number(percent[1]);
 	else offer.bonus = readAmount(form.bonus);
-	if (isNaN(offer.bonus) && !percent) return { problem: 'Write the bonus as an amount or a percentage, e.g. 15%.' };
+	if (!percent && isNaN(offer.bonus)) return { problem: 'Write the bonus as an amount or a percentage, e.g. 20k or 15%.' };
+	if (!percent && offer.bonus && offer.bonus <= 100) return { problem: 'Is the bonus ' + offer.bonus + '% or ' + offer.bonus + 'k? Add the % or the k.' };
 	var shares = String(form.vesting || '').split(/[\s,/%]+/).filter(Boolean).map(Number);
 	if (shares.some(isNaN)) return { problem: 'Write vesting as a percentage for each year, e.g. 25, 25, 25, 25.' };
 	if (shares.length && Math.abs(shares.reduce(function(sum, share) { return sum + share; }, 0) - 100) > 1) return { problem: 'The vesting percentages must add up to 100.' };
 	offer.vesting = shares;
-	return { offer: offer };
+	var empty = !offer.equity && !offer.sign_on && !offer.benefits && !offer.bonus && !offer.bonus_percent;
+	if (!offer.base && !empty) return { problem: 'Fill in the base pay too.' };
+	return { offer: offer, empty: empty && !offer.base };
 }
 
 // Yearly totals before tax. The average covers four years, so equity that
@@ -60,7 +68,8 @@ function offerForm(job) {
 	var field = function(name, label, hint) {
 		return '<label>' + label + '<input class="field" data-offer="' + name + '" data-id="' + id + '" maxlength="80" autocomplete="off" placeholder="' + hint + '" value="' + escapeHtml(text[name]) + '"></label>';
 	};
-	return '<details class="offer"' + (!job.offer || offerDrafts[job.job_id] ? ' open' : '') + '><summary>Your offer' + (job.offer ? ': ' + dollars(offerTotals(job.offer).first) + ' in the first year' : '') + '</summary>'
+	return '<details class="offer" data-id="' + id + '"' + (!job.offer || offerDrafts[job.job_id] ? ' open' : '') + '><summary>Your offer' + (job.offer ? ': ' + dollars(offerTotals(job.offer).first) + ' in the first year' : '') + '</summary>'
+		+ (job.offer ? offerNote(job.offer) : '')
 		+ '<div class="offer-fields">'
 		+ field('base', 'Base pay a year', '150k') + field('bonus', 'Yearly bonus', '15% or 20k') + field('sign_on', 'Sign-on bonus', '10k')
 		+ field('equity', 'Equity, whole grant', '100k') + field('vesting', 'Vesting, % each year', '25, 25, 25, 25') + field('benefits', 'Benefits, worth a year', 'optional')
@@ -70,12 +79,19 @@ function offerForm(job) {
 		+ '<div class="offer-position" aria-live="polite">' + positionText(job) + '</div></details>';
 }
 
+// The totals with what they assume, for one offer.
+function offerNote(offer) {
+	var total = offerTotals(offer);
+	return '<p class="pay-note">First year ' + dollars(total.first) + ', average over 4 years ' + dollars(total.average) + '. '
+		+ (offer.startup && offer.equity ? '<strong>If the shares end up worth nothing: ' + dollars(total.firstWithout) + ' and ' + dollars(total.averageWithout) + '.</strong> ' : '')
+		+ offerAssumptions + '</p>';
+}
+
 function positionText(job) {
 	var position = offerPositions[job.job_id];
-	if (!position || !job.offer) return '';
+	if (!position || !job.offer || position.base && position.base !== job.offer.base) return '';
 	if (position.reason) return '<p class="auth-hint">' + escapeHtml(position.reason) + '</p>';
-	var level = position.level ? escapeHtml(position.level.toLowerCase()) + ' level' : 'the same level';
-	return '<p>For ' + escapeHtml(position.role) + ' at ' + level + (position.state ? ' in ' + escapeHtml(position.state) : ' across the US') + ', '
+	return '<p>For ' + escapeHtml(position.role) + (position.level ? ' (' + escapeHtml(position.level) + ')' : '') + (position.state ? ' in ' + escapeHtml(position.state) : ' across the US') + ', '
 		+ position.companies + ' other companies post pay, typically ' + shortPay(position.low) + ' to ' + shortPay(position.high) + '. '
 		+ '<strong>' + (position.higher ? position.higher + ' of them ' + (position.higher === 1 ? 'posts' : 'post') + ' a top above your base of ' + dollars(job.offer.base) + '.' : 'None posts a top above your base of ' + dollars(job.offer.base) + '.') + '</strong></p>'
 		+ (position.examples || []).map(function(example) {
@@ -100,7 +116,7 @@ function renderOffers() {
 		+ row('First year', totals.map(function(total) { return total.first; }), true) + row('Average over 4 years', totals.map(function(total) { return total.average; }), true)
 		+ (startups ? row('First year if the shares end up worth nothing', without('firstWithout')) + row('4-year average if the shares end up worth nothing', without('averageWithout')) : '')
 		+ row('Base', each('base')) + row('Yearly bonus', totals.map(function(total) { return total.bonus; })) + row('Sign-on', each('sign_on')) + row('Equity, whole grant', each('equity')) + row('Benefits a year', each('benefits'))
-		+ '</tbody></table></div><p class="pay-note">Before tax, with bonuses paid in full and share prices unchanged. This is arithmetic, not financial or tax advice.</p></div>';
+		+ '</tbody></table></div><p class="pay-note">' + offerAssumptions + '</p></div>';
 }
 
 function noteOffer(event) {
@@ -117,6 +133,7 @@ function saveOffer(jobId) {
 	var job = savedJobs.find(function(j) { return j.job_id === jobId; });
 	if (!job) return;
 	var draft = JSON.stringify(offerDrafts[jobId]), read = readOffer(offerDrafts[jobId] || offerText(job.offer));
+	if (!read.problem && read.empty && !job.offer) read.problem = 'Fill in the base pay.';
 	if (read.problem) { showToast('error', 'Offer not saved', read.problem); return; }
 	fetch('/api/saved', {
 		method: 'PATCH',
@@ -138,10 +155,8 @@ function loadOfferPosition(jobId) {
 	fetch('/api/saved/position?job_id=' + encodeURIComponent(jobId), { credentials: 'same-origin' })
 		.then(alertReply)
 		.then(function(position) {
-			offerPositions[jobId] = position;
+			offerPositions[jobId] = position; // Shown only while the offer is still the one it is about.
 			renderSavedJobs();
-			var button = Array.from(document.querySelectorAll('[data-action=offer-position]')).find(function(b) { return b.dataset.id === jobId; });
-			if (button) { button.closest('details').open = true; button.focus({ preventScroll: true }); }
 		})
 		.catch(function(err) { alertFailed('Nothing to compare', err); });
 }

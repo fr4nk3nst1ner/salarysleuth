@@ -227,6 +227,28 @@ func titleHas(titleLower string, words []string) bool {
 // A product manager manages a product; "Manager, Product Management" is still a manager.
 var productManager = regexp.MustCompile(`\bproduct (?:manager|management|owner)s?\b`)
 
+var internTitle = regexp.MustCompile(`(?i)\b(?:intern|internship|co-?op)s?\b`)
+
+var levelWords sync.Map // Keyword to its pattern.
+
+// hasWord finds a level's keyword as a word of its own, or with an ending as in
+// "leads" and "leader": the 2 of "2027" and the intern of "Internal" are neither.
+func hasWord(title, keyword string) bool {
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		return false
+	}
+	pattern, ok := levelWords.Load(keyword)
+	if !ok {
+		end := `(?:s|er|ers)?(?:$|[^\p{L}\p{N}])`
+		if last := keyword[len(keyword)-1]; last == '.' {
+			end = ""
+		}
+		pattern, _ = levelWords.LoadOrStore(keyword, regexp.MustCompile(`(?:^|[^\p{L}\p{N}])`+regexp.QuoteMeta(keyword)+end))
+	}
+	return pattern.(*regexp.Regexp).MatchString(title)
+}
+
 // TagJob applies tags to a job based on configuration
 func TagJob(job Job, cfg *AppConfig) TaggedJob {
 	titleLower := strings.ToLower(job.Title)
@@ -258,10 +280,13 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 	}
 	sort.Strings(custom)
 	levelIDs = append(levelIDs, custom...)
+	if _, ok := cfg.Filters.Levels["junior"]; ok && internTitle.MatchString(titleLower) {
+		levelIDs, tags.Level = nil, "junior" // Whatever else the title says.
+	}
 	for _, levelID := range levelIDs {
 		level := cfg.Filters.Levels[levelID]
 		for _, kw := range level.Keywords {
-			if strings.Contains(levelTitle, strings.ToLower(kw)) {
+			if hasWord(levelTitle, strings.ToLower(kw)) {
 				tags.Level = levelID
 				break
 			}

@@ -43,7 +43,8 @@ function toggleSaveJob(btn) {
 		location: btn.getAttribute('data-location'),
 		url: btn.getAttribute('data-url'),
 		source: btn.getAttribute('data-source'),
-		salary: btn.getAttribute('data-salary')
+		salary: btn.getAttribute('data-salary'),
+		international: btn.getAttribute('data-international') === '1'
 	};
 	fetch('/api/saved', {
 		method: 'POST',
@@ -110,11 +111,29 @@ function renderSavedJobs() {
 			(stage === 'all' ? 'All ' + savedJobs.length : stageNames[stage] + ' ' + counts[stage]) + '</button>';
 	}).join('');
 	renderOffers();
-	var typing = document.activeElement, draft = typing && typing.dataset && typing.dataset.field === 'note' ? { id: typing.dataset.id, text: typing.value, at: typing.selectionStart } : null;
+	var restore = keepPlace(document.getElementById('saved-jobs-list'));
 	renderSavedJobsList(savedStage === 'all' ? savedJobs : savedJobs.filter(function(job) { return (job.stage || '') === savedStage; }));
-	// Redrawing must not drop a note someone is still typing.
-	var note = draft && Array.from(document.querySelectorAll('#saved-jobs-list [data-field=note]')).find(function(field) { return field.dataset.id === draft.id; });
-	if (note) { note.value = draft.text; note.focus({ preventScroll: true }); note.setSelectionRange(draft.at, draft.at); }
+	restore();
+}
+
+// Redrawing must not drop a note someone is typing, move them elsewhere, or
+// close a box they opened.
+function keepPlace(list) {
+	var at = document.activeElement, data = at && list.contains(at) ? at.dataset : {};
+	var same = function(field) {
+		return field.dataset.id === data.id && ['field', 'offer', 'action'].every(function(kind) { return field.dataset[kind] === data[kind]; });
+	};
+	var text = data.field === 'note' ? at.value : null, from = data.field === 'note' || data.offer && at.type !== 'checkbox' ? at.selectionStart : null;
+	var boxes = {};
+	list.querySelectorAll('details.offer').forEach(function(box) { boxes['=' + box.dataset.id] = box.open; });
+	return function() {
+		list.querySelectorAll('details.offer').forEach(function(box) { if ('=' + box.dataset.id in boxes) box.open = boxes['=' + box.dataset.id]; });
+		var field = data.id && Array.from(list.querySelectorAll('[data-id]')).find(same);
+		if (!field) return;
+		if (text !== null) field.value = text;
+		field.focus({ preventScroll: true });
+		if (from !== null) field.setSelectionRange(from, from);
+	};
 }
 
 function updateSavedJob(field) {
@@ -205,6 +224,8 @@ function unsaveJob(jobId) {
 	.then(alertReply)
 	.then(function(data) {
 		if (!data.success) throw new Error(data.message);
+		delete offerDrafts[jobId];
+		delete offerPositions[jobId];
 		savedChanged(jobId, savedJobs.filter(function(j) { return j.job_id !== jobId; }));
 		showToast('info', 'Removed', 'Job removed from saved list');
 	})
