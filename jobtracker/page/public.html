@@ -117,7 +117,7 @@
 					<td class="num"><b>{{.Open}}</b><i> open</i></td>
 					<td class="num">{{if .New}}{{.New}}<i> new</i>{{else}}<span class="none">0<i> new</i></span>{{end}}</td>
 					<td class="num">{{if .Remote}}{{.Remote}}<i> remote</i>{{else}}<span class="none">0<i> remote</i></span>{{end}}</td>
-					<td class="pay">{{if .HasPay}}<strong>{{.Pay.Range}}</strong><svg aria-hidden="true" width="100%" height="6"><rect class="track" width="100%" height="6" rx="3"/><rect class="range" x="{{.BarStart}}%" width="{{.BarWidth}}%" height="6" rx="3"/></svg>{{else}}<span class="none">Rarely posted</span>{{end}}</td>
+					<td class="pay">{{if .HasPay}}<strong>{{.Pay.Range}}</strong><svg aria-hidden="true" width="100%" height="6"><rect class="track" width="100%" height="6" rx="3"/><rect class="range" x="{{.BarStart}}%" width="{{.BarWidth}}%" height="6" rx="3"/></svg>{{else}}<span class="none">Too few to say</span>{{end}}</td>
 				</tr>
 			{{- end}}
 			</tbody>
