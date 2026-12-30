@@ -230,7 +230,8 @@ set as well (see `.env.example`):
   email has a link that stops them without signing in. The site sends up to 200
   emails and 60 codes a day.
 
-A place that fails five times in a row, or that no longer exists, is removed. A job
+A place that refuses five messages in a row, or that no longer exists, is removed; one
+that can't be reached is tried again, at least daily. A job
 whose pay is found later than half an hour after the scan can miss a minimum pay
 alert.
 

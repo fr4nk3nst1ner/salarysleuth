@@ -31,7 +31,7 @@ function loadEmailAlerts() {
 
 function addEmailAlert() {
 	callEmailAlerts('POST', { filter: readFilters(), list: viewingSearchResults ? readyList : '' }).then(function(data) {
-		if (data.address || data.channels.length) { showToast('success', 'Alert added', 'New matches are sent at most once a day.'); return; }
+		if (data.email && data.address || data.channels.length) { showToast('success', 'Alert added', 'New matches are sent at most once a day.'); return; }
 		revealPanel(document.getElementById('alerts-panel'));
 		if (alertsAllowed) loadAlertsConfig();
 		showToast('info', 'Alert added', 'Choose where to get it to start.');
@@ -53,6 +53,11 @@ function keyBytes(text) {
 	return Uint8Array.from(raw, function(c) { return c.charCodeAt(0); });
 }
 
+function sameBytes(a, b) {
+	a = new Uint8Array(a || []);
+	return a.length === b.length && a.every(function(byte, i) { return byte === b[i]; });
+}
+
 function addBrowserAlerts() {
 	if (!pushSupported()) {
 		showToast('info', 'Not available here', 'This browser has no notifications for websites. On an iPhone, add this site to your home screen and open it from there.');
@@ -62,13 +67,18 @@ function addBrowserAlerts() {
 		if (answer !== 'granted') throw new Error('Notifications are blocked for this site in your browser settings.');
 		return navigator.serviceWorker.register('/worker.js');
 	}).then(function() { return navigator.serviceWorker.ready; }).then(function(worker) {
-		return worker.pushManager.getSubscription().then(function(old) { return old && old.unsubscribe(); }).then(function() {
-			return worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pushPublicKey) });
+		var key = keyBytes(pushPublicKey);
+		return worker.pushManager.getSubscription().then(function(old) {
+			// Another account may use it here too, so only one this site can't use anymore is replaced.
+			if (old && sameBytes(old.options.applicationServerKey, key)) return { push: old.endpoint };
+			return Promise.resolve(old && old.unsubscribe()).then(function() {
+				return worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+			}).then(function(added) { return { push: added.endpoint, replaces: old ? old.endpoint : '' }; });
 		});
-	}).then(function(subscription) {
-		return callEmailAlerts('POST', { push: subscription.endpoint });
+	}).then(function(body) {
+		return callEmailAlerts('POST', body);
 	}).then(function() {
-		showToast('success', 'Browser added', 'You will get a test notification in a moment.');
+		showToast('success', 'Browser added', 'Your alerts will show up here.');
 	}).catch(function(err) { alertFailed('Browser not added', err); });
 }
 
@@ -103,7 +113,7 @@ function renderEmailAlerts(data) {
 	var alerts = data.alerts || [], channels = data.channels || [];
 	pushPublicKey = data.push_key || '';
 	document.getElementById('email-status').textContent = !alerts.length ? 'Get new jobs that match your filters, at most once a day.'
-		: data.address || channels.length ? 'New matches are sent at most once a day.' : 'Your alerts start once you choose where to get them.';
+		: data.email && data.address || channels.length ? 'New matches are sent at most once a day.' : 'Your alerts start once you choose where to get them.';
 	document.getElementById('email-setup').classList.toggle('hidden', !data.email);
 	document.getElementById('push-btn').classList.toggle('hidden', !pushPublicKey);
 	document.getElementById('email-code-row').classList.toggle('hidden', !data.pending);

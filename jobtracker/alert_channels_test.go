@@ -69,6 +69,13 @@ func TestChannelClientNeverFollowsRedirects(t *testing.T) {
 		t.Fatalf("followed a redirect: %v", err)
 	}
 	server.Close()
+	for status, counts := range map[int]bool{401: true, 403: true, 429: false, 500: false} {
+		answer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		if err := sendToChannel(context.Background(), alertChannel{Kind: channelDiscord, Address: answer.URL}, "x"); err == nil || errors.Is(err, errChannelRefused) != counts {
+			t.Errorf("%d: %v", status, err)
+		}
+		answer.Close()
+	}
 	if err := sendToChannel(context.Background(), alertChannel{Kind: channelDiscord, Address: server.URL + "/secret"}, "x"); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("the error holds the address: %v", err)
 	}
@@ -150,7 +157,16 @@ func TestChannelAlerts(t *testing.T) {
 	if !strings.Contains(text, "2 new jobs") || !strings.Contains(text, `Penetration \*Tester\* \@everyone`) || !strings.Contains(text, "<https://example.com/b>") || strings.Contains(text, "old") {
 		t.Error(text)
 	}
-	if code, latest := member.call(requireAuth(handleLatestAlert), "GET", "/api/alerts/latest", ""); code != 200 || latest["title"] != "2 new jobs" || latest["link"] != "/#q=tester" {
+	latestAt := func(address string) (int, map[string]interface{}) {
+		return (&visitor{address: "192.0.2.9"}).call(handleLatestAlert, "POST", "/api/alerts/latest", `{"address":"`+address+`"}`)
+	}
+	if code, _ := latestAt(testPush + "x"); code != 404 {
+		t.Error("an unknown browser got an answer", code)
+	}
+	if code, _ := latestAt(testWebhook); code != 400 {
+		t.Error("a webhook got an answer", code)
+	}
+	if code, latest := latestAt(testPush); code != 200 || latest["title"] != "2 new jobs" || latest["link"] != "/#q=tester" {
 		t.Error(code, latest)
 	}
 	sendEmailAlerts(day.Add(2 * time.Hour))
@@ -188,10 +204,21 @@ func TestChannelAlerts(t *testing.T) {
 		tries++
 		return errors.New("down")
 	}
-	for hour := 1; hour < 60; hour++ {
+	for hour := 1; hour < 200; hour++ {
 		sendEmailAlerts(day.Add(time.Duration(hour) * time.Hour))
 	}
-	if _, reply := emailCall(member, "GET", ""); tries != maxChannelFailures || len(reply["channels"].([]interface{})) != 0 || len(reply["alerts"].([]interface{})) != 2 {
+	if _, reply := emailCall(member, "GET", ""); tries < 8 || len(reply["channels"].([]interface{})) != 1 {
+		t.Errorf("a long outage: %d tries, %v", tries, reply)
+	}
+	tries = 0
+	channelSender = func(context.Context, alertChannel, string) error {
+		tries++
+		return errChannelRefused
+	}
+	for hour := 200; hour < 400; hour++ {
+		sendEmailAlerts(day.Add(time.Duration(hour) * time.Hour))
+	}
+	if _, reply := emailCall(member, "GET", ""); tries != maxChannelRefusals || len(reply["channels"].([]interface{})) != 0 || len(reply["alerts"].([]interface{})) != 2 {
 		t.Errorf("%d tries, %v", tries, reply)
 	}
 }
@@ -204,5 +231,70 @@ func TestDiscordMessagesFit(t *testing.T) {
 	text := discordMessage([]alertRoles{{"All", "", roles}, {"Again", "", roles}})
 	if len([]rune(text)) > 2000 || !strings.Contains(text, "more on the site") {
 		t.Errorf("%d characters: %s", len([]rune(text)), text)
+	}
+}
+
+func TestRolesCountOnceAcrossAlerts(t *testing.T) {
+	same := []role{{jobs: []Job{{ID: "one", Title: "Tester", Company: "Acme"}}}}
+	found := []alertRoles{{"All", "", same}, {"Remote", "", same}}
+	if text := discordMessage(found); !strings.Contains(text, "1 new job that") || strings.Contains(text, "more on the site") {
+		t.Error(text)
+	}
+	if latest := latestAlert(found, time.Now()); latest.Title != "1 new job" || latest.Text != "Tester at Acme" {
+		t.Errorf("%+v", latest)
+	}
+}
+
+func TestBrowserAddedAgain(t *testing.T) {
+	sent := channelFixture(t)
+	saveJobs(t, Job{ID: "old", Title: "Red Teamer", Company: "Acme", FirstSeen: time.Now()})
+	member := signedIn("public", "192.0.2.1")
+	for range 2 { // The second changes nothing and isn't an error.
+		if code, reply := emailCall(member, "POST", `{"push":"`+testPush+`"}`); code != 200 || len(reply["channels"].([]interface{})) != 1 {
+			t.Fatal(code, reply)
+		}
+	}
+	if code, reply := emailCall(member, "POST", `{"push":"`+testPush+`2","replaces":"`+testPush+`"}`); code != 200 || len(reply["channels"].([]interface{})) != 1 || len(*sent) != 2 {
+		t.Fatal(code, reply, len(*sent))
+	}
+	// Someone else in the same browser doesn't push out the first.
+	if code, _ := emailCall(signedIn("invited", "192.0.2.2"), "POST", `{"push":"`+testPush+`2"}`); code != 200 {
+		t.Fatal(code)
+	}
+	if _, reply := emailCall(member, "GET", ""); len(reply["channels"].([]interface{})) != 1 {
+		t.Error(reply)
+	}
+}
+
+// Email confirmed later must not bring what a channel already had, even when
+// the first message of all was interrupted.
+func TestEmailStartsWhereChannelsAre(t *testing.T) {
+	sent := channelFixture(t)
+	member := signedIn("public", "192.0.2.1")
+	saveJobs(t)
+	for _, body := range []string{`{"filter":{}}`, `{"discord":"` + testWebhook + `"}`} {
+		if code, reply := emailCall(member, "POST", body); code != 200 {
+			t.Fatal(body, code, reply)
+		}
+	}
+	*sent = nil
+	day := time.Now().Add(-5 * 24 * time.Hour)
+	saveJobs(t, Job{ID: "a", Title: "Red Teamer", Company: "Acme", Source: "lever", FirstSeen: day})
+	working := channelSender
+	channelSender = func(context.Context, alertChannel, string) error { panic("crash") }
+	func() {
+		defer func() { recover() }()
+		sendEmailAlerts(day.Add(time.Hour))
+	}()
+	channelSender = working
+	sendEmailAlerts(day.Add(2 * time.Hour))
+	if len(*sent) != 1 {
+		t.Fatalf("the first alert was lost: %d", len(*sent))
+	}
+	userStoreMu.RLock()
+	saved, err := readEmailAlertsUnsafe("public")
+	userStoreMu.RUnlock()
+	if err != nil || !saved.SeenThrough.Equal(day) {
+		t.Errorf("email would start at %v, want %v (%v)", saved.SeenThrough, day, err)
 	}
 }

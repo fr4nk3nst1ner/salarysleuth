@@ -17,8 +17,10 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,7 +32,7 @@ import (
 
 const (
 	maxAlertChannels   = 5
-	maxChannelFailures = 5 // In a row, then the channel is removed.
+	maxChannelRefusals = 5 // In a row, then the channel is removed.
 	channelTimeout     = 15 * time.Second
 	maxDiscordRoles    = 10
 	channelDiscord     = "discord"
@@ -51,7 +53,9 @@ type alertChannel struct {
 	CreatedAt time.Time `json:"created_at"`
 	alertProgress
 	// Where SeenThrough was, from just before a send until its result is known.
-	Unsent time.Time `json:"unsent,omitzero"`
+	Unsent   *time.Time   `json:"unsent,omitempty"`
+	Refusals int          `json:"refusals,omitempty"` // In a row. A fault of the network or this site isn't one.
+	Latest   *recentAlert `json:"latest,omitempty"`   // For a browser, which asks for it.
 }
 
 var (
@@ -80,7 +84,10 @@ func channelFor(discord, push string) (alertChannel, error) {
 	return channel, nil
 }
 
-var errChannelGone = errors.New("the receiver no longer exists")
+var (
+	errChannelGone    = errors.New("the receiver no longer exists")
+	errChannelRefused = errors.New("the receiver refused it")
+)
 
 // Never follows a redirect, which could lead anywhere.
 var channelClient = &http.Client{
@@ -128,6 +135,8 @@ func sendToChannel(ctx context.Context, channel alertChannel, text string) error
 		return nil
 	case reply.StatusCode == http.StatusNotFound || reply.StatusCode == http.StatusGone:
 		return errChannelGone
+	case reply.StatusCode >= 400 && reply.StatusCode < 500 && reply.StatusCode != http.StatusTooManyRequests && reply.StatusCode != http.StatusRequestTimeout:
+		return fmt.Errorf("%w: answered %d", errChannelRefused, reply.StatusCode)
 	}
 	return fmt.Errorf("answered %d", reply.StatusCode)
 }
@@ -240,20 +249,27 @@ func discordText(text string) string {
 	return out.String()
 }
 
+// countRoles counts a role once, however many alerts it matches.
+func countRoles(alerts []alertRoles) int {
+	seen := make(map[string]bool)
+	for _, alert := range alerts {
+		for _, r := range alert.roles {
+			seen[r.jobs[0].ID] = true
+		}
+	}
+	return len(seen)
+}
+
 func discordMessage(alerts []alertRoles) string {
 	const limit = 1900 // Discord takes 2000 characters.
 	home := siteURL() + "/"
-	total, shown := 0, 0
-	for _, alert := range alerts {
-		total += len(alert.roles)
-	}
+	total, shown := countRoles(alerts), 0
 	text := fmt.Sprintf("**%s that match your alerts**\n", counted(total, "new job", "new jobs"))
 	seen := make(map[string]bool)
 	for _, alert := range alerts {
 		for _, r := range alert.roles {
 			job := r.jobs[0]
 			if seen[job.ID] {
-				total--
 				continue
 			}
 			seen[job.ID] = true
@@ -279,7 +295,7 @@ func discordMessage(alerts []alertRoles) string {
 // --- Adding and sending ---
 
 // addAlertChannel sends a first message, so a wrong address is found now.
-func addAlertChannel(w http.ResponseWriter, r *http.Request, username string, channel alertChannel) {
+func addAlertChannel(w http.ResponseWriter, r *http.Request, username string, channel alertChannel, replaces string) {
 	undo, wait, _ := publicUsage.take(time.Now(), append(addressRules("alert-channel-from", clientAddress(r), 10, 24*time.Hour),
 		usageRule{"alert-channel:" + username, 10, 24 * time.Hour}, usageRule{"all:alert-channel", 200, 24 * time.Hour}))
 	if wait > 0 {
@@ -294,6 +310,7 @@ func addAlertChannel(w http.ResponseWriter, r *http.Request, username string, ch
 	}
 	channel.SeenThrough = newestAnywhere(store) // Only jobs from now on.
 	check := func(saved *UserEmailAlerts) error {
+		saved.Channels = slices.DeleteFunc(saved.Channels, func(c alertChannel) bool { return c.Kind == channelPush && c.Address == replaces })
 		for _, other := range saved.Channels {
 			if other.ID == channel.ID {
 				return emailRequestError{"Alerts already go there", http.StatusConflict}
@@ -309,6 +326,11 @@ func addAlertChannel(w http.ResponseWriter, r *http.Request, username string, ch
 	saved, err := readEmailAlertsUnsafe(username)
 	emailAlertsMu.Unlock()
 	userStoreMu.RUnlock()
+	if err == nil && channel.Kind == channelPush && channelByID(&saved, channel.ID) != nil {
+		undo()
+		emailReply(w, saved, nil) // This browser is there already, as asked.
+		return
+	}
 	if err == nil {
 		err = check(&saved)
 	}
@@ -359,13 +381,21 @@ func channelByID(saved *UserEmailAlerts, id string) *alertChannel {
 	return nil
 }
 
+// coveredThrough moves email on while it has no address, so confirming one later
+// doesn't bring everything a channel already had.
+func (saved *UserEmailAlerts) coveredThrough(newest time.Time) {
+	if saved.Address == "" && newest.After(saved.SeenThrough) {
+		saved.SeenThrough = newest
+	}
+}
+
 func sendChannelAlert(username, id string, lists alertLists, now time.Time) error {
 	var found []alertRoles
 	var before alertChannel
 	_, err := changeEmailAlerts(username, func(saved *UserEmailAlerts) error {
 		channel := channelByID(saved, id)
-		if channel != nil && !channel.Unsent.IsZero() {
-			channel.SeenThrough, channel.NextAt, channel.Unsent = channel.Unsent, time.Time{}, time.Time{}
+		if channel != nil && channel.Unsent != nil {
+			channel.SeenThrough, channel.NextAt, channel.Unsent = *channel.Unsent, time.Time{}, nil
 		}
 		if channel == nil || len(saved.Alerts) == 0 || now.Before(channel.NextAt) || !lists.newest.After(channel.SeenThrough) {
 			return errNothingDue
@@ -374,8 +404,12 @@ func sendChannelAlert(username, id string, lists alertLists, now time.Time) erro
 		found = lists.newFor(saved.Alerts, channel.SeenThrough)
 		channel.SeenThrough = lists.newest
 		if len(found) > 0 {
-			channel.NextAt, channel.Unsent = now.Add(emailAlertGap), before.SeenThrough
-			saved.Latest = latestAlert(found, now)
+			channel.NextAt, channel.Unsent = now.Add(emailAlertGap), &before.SeenThrough
+			if channel.Kind == channelPush {
+				channel.Latest = latestAlert(found, now)
+			}
+		} else {
+			saved.coveredThrough(lists.newest)
 		}
 		return nil
 	})
@@ -394,7 +428,8 @@ func sendChannelAlert(username, id string, lists alertLists, now time.Time) erro
 		log.Printf("Sent %s alert to %s", before.Kind, username)
 		_, err := changeEmailAlerts(username, func(saved *UserEmailAlerts) error {
 			if channel := channelByID(saved, id); channel != nil {
-				channel.Failures, channel.Unsent = 0, time.Time{}
+				channel.Failures, channel.Refusals, channel.Unsent = 0, 0, nil
+				saved.coveredThrough(lists.newest)
 			}
 			return nil
 		})
@@ -406,8 +441,11 @@ func sendChannelAlert(username, id string, lists alertLists, now time.Time) erro
 			return nil
 		}
 		channel.alertProgress = alertProgress{before.SeenThrough, now.Add(min(emailRetryAfter<<min(before.Failures, 5), 24*time.Hour)), before.Failures + 1}
-		channel.Unsent = time.Time{}
-		if channel.Failures >= maxChannelFailures || errors.Is(sendErr, errChannelGone) {
+		channel.Unsent = nil
+		if channel.Refusals = 0; errors.Is(sendErr, errChannelRefused) {
+			channel.Refusals = before.Refusals + 1
+		}
+		if channel.Refusals >= maxChannelRefusals || errors.Is(sendErr, errChannelGone) {
 			kept := []alertChannel{}
 			for _, other := range saved.Channels {
 				if other.ID != id {
@@ -431,9 +469,8 @@ type recentAlert struct {
 }
 
 func latestAlert(found []alertRoles, now time.Time) *recentAlert {
-	total, names := 0, []string{}
+	total, names := countRoles(found), []string{}
 	for _, alert := range found {
-		total += len(alert.roles)
 		names = append(names, alert.name)
 	}
 	latest := &recentAlert{Title: counted(total, "new job", "new jobs"), Text: shorten(strings.Join(names, "; "), 200), Link: "/", At: now}
@@ -447,20 +484,66 @@ func latestAlert(found []alertRoles, now time.Time) *recentAlert {
 	return latest
 }
 
-// handleLatestAlert answers the browser's own worker, for the person signed in.
+// handleLatestAlert tells a browser that was just woken what is new. The browser
+// proves who it is with its own secret address: its owner may have signed out
+// since, or someone else may have signed in there.
 func handleLatestAlert(w http.ResponseWriter, r *http.Request) {
-	userStoreMu.RLock()
-	emailAlertsMu.Lock()
-	saved, err := readEmailAlertsUnsafe(requestUser(r).Username)
-	emailAlertsMu.Unlock()
-	userStoreMu.RUnlock()
-	if err != nil || saved.Latest == nil {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Address string `json:"address"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || !pushAddress(req.Address) {
+		jsonError(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	if _, wait, _ := publicUsage.take(time.Now(), append(addressRules("alert-latest-from", clientAddress(r), 60, time.Hour), usageRule{"all:alert-latest", 3000, time.Hour})); wait > 0 {
+		jsonError(w, "Too many requests", http.StatusTooManyRequests)
+		return
+	}
+	latest, err := latestFor(req.Address)
+	if err != nil {
+		storeError(w, "alerts", err)
+		return
+	}
+	if latest == nil {
 		jsonError(w, "No alerts yet", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	json.NewEncoder(w).Encode(saved.Latest)
+	json.NewEncoder(w).Encode(latest)
+}
+
+// latestFor looks through the accounts: two people can share a browser, and
+// then the newest alert is the one it was woken for.
+func latestFor(address string) (latest *recentAlert, err error) {
+	entries, err := os.ReadDir(emailAlertsDir())
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	for _, entry := range entries {
+		username, isJSON := strings.CutSuffix(entry.Name(), ".json")
+		if !isJSON || !isValidUsername(username) {
+			continue
+		}
+		userStoreMu.RLock()
+		emailAlertsMu.Lock()
+		saved, err := readEmailAlertsUnsafe(username)
+		emailAlertsMu.Unlock()
+		userStoreMu.RUnlock()
+		if err != nil {
+			continue
+		}
+		for _, channel := range saved.Channels {
+			if channel.Kind == channelPush && channel.Address == address && channel.Latest != nil && (latest == nil || channel.Latest.At.After(latest.At)) {
+				latest = channel.Latest
+			}
+		}
+	}
+	return latest, nil
 }
 
 func handleWorker(w http.ResponseWriter, r *http.Request) {
