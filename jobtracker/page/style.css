@@ -42,6 +42,7 @@ button, input, select { font-family: inherit; }
 .logo span { color: var(--text-primary); }
 .topnav { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
 .nav-btn { background: transparent; border: 0; border-radius: 8px; color: var(--text-secondary); padding: 0 0.7rem; height: 36px; font-size: 0.85rem; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s; }
+a.nav-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .nav-btn:hover { background: var(--bg-card); color: var(--text-primary); }
 #user-info { display: flex; align-items: center; gap: 0.25rem; margin-left: 0.5rem; padding-left: 0.75rem; border-left: 1px solid var(--border-color); }
 #user-info .auth-hint { font-size: 0.8rem; }
@@ -108,6 +109,8 @@ select.field { cursor: pointer; appearance: none; padding-right: 2rem; text-over
 
 .job-header { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }
 .company-name { font-size: 0.82rem; font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
+.company-name a { color: inherit; }
+.company-name a:hover { color: var(--accent-primary); }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-primary); cursor: pointer; text-decoration: underline; }
 .job-age { font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
 .job-age.new { color: var(--accent-primary); font-weight: 600; }
@@ -160,6 +163,27 @@ select.field { cursor: pointer; appearance: none; padding-right: 2rem; text-over
 .apply-btn[aria-disabled] { opacity: 0.5; }
 
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+
+/* Company and pay pages */
+.container.public-page { padding-top: 2.25rem; max-width: 960px; }
+.public-page h1 { font-size: 1.9rem; letter-spacing: -0.03em; line-height: 1.2; overflow-wrap: anywhere; }
+.public-page section { margin-top: 2rem; }
+.public-page h2 { font-size: 1.15rem; font-weight: 600; margin-bottom: 0.6rem; }
+.public-pay { font-size: 1.6rem; font-weight: 700; color: var(--salary); }
+.public-pay span { font-size: 0.95rem; font-weight: 400; color: var(--text-secondary); }
+.public-table { width: 100%; border-collapse: collapse; margin-top: 0.9rem; font-size: 0.9rem; }
+.public-table th, .public-table td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--border-soft); }
+.public-table th { color: var(--text-muted); font-weight: 500; }
+.public-how, .public-note { margin-top: 0.75rem; font-size: 0.85rem; color: var(--text-secondary); }
+.public-how summary { cursor: pointer; }
+.public-facts { padding-left: 1.2rem; }
+.public-links { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.public-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 0.5rem 1.25rem; }
+.public-list span, .public-roles span { font-size: 0.82rem; color: var(--text-muted); }
+.public-roles { list-style: none; }
+.public-roles li { padding: 0.7rem 0; border-bottom: 1px solid var(--border-soft); overflow-wrap: anywhere; }
+.public-roles li > span { display: block; }
+.public-roles strong { font-size: 0.88rem; font-weight: 600; color: var(--salary); }
 
 footer { text-align: center; padding: 1.5rem 0; margin-top: 2.5rem; border-top: 1px solid var(--border-soft); color: var(--text-muted); font-size: 0.8rem; }
 footer a { text-decoration: none; }

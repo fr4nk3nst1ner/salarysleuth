@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>{{.Title}} | SalarySleuth</title>
+	{{- if .Description}}
+	<meta name="description" content="{{.Description}}">
+	<meta property="og:title" content="{{.Title}}">
+	<meta property="og:description" content="{{.Description}}">
+	<meta property="og:site_name" content="SalarySleuth">
+	<meta property="og:type" content="website">
+	{{- end}}
+	{{- if not .Indexed}}
+	<meta name="robots" content="noindex">
+	{{- else if .Site}}
+	<link rel="canonical" href="{{.Site}}{{.Path}}">
+	<meta property="og:url" content="{{.Site}}{{.Path}}">
+	{{- end}}
+	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' style='stop-color:%2383a598'/%3E%3Cstop offset='100%25' style='stop-color:%235b8587'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='20' fill='%231d2021'/%3E%3Cpath d='M50 15 L80 30 L80 55 C80 70 65 82 50 88 C35 82 20 70 20 55 L20 30 Z' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ctext x='50' y='62' text-anchor='middle' font-family='monospace' font-size='28' font-weight='bold' fill='%2383a598'%3E$%3C/text%3E%3C/svg%3E">
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+	<link href="{{.Style}}" rel="stylesheet">
+</head>
+<body>
+	<header class="topbar">
+		<div class="topbar-inner">
+			<a href="/" class="logo">Salary<span>Sleuth</span></a>
+			<nav class="topnav" aria-label="Pages">
+				<a class="nav-btn" href="/">Jobs</a>
+				<a class="nav-btn" href="/pay">Pay</a>
+				<a class="nav-btn" href="/companies">Companies</a>
+			</nav>
+		</div>
+	</header>
+	<main class="container public-page">
+		<h1>{{.Heading}}</h1>
+		{{- if .Lead}}
+		<p class="tagline">{{.Lead}}</p>
+		{{- end}}
+		{{- if eq .Kind "missing"}}
+		<p><a href="/">See all jobs</a> or <a href="/companies">companies</a>.</p>
+		{{- end}}
+
+		{{- if ge .Pay.Roles 3}}
+		<section>
+			<h2>Typical posted pay</h2>
+			<p class="public-pay">{{.Pay.Range}} <span>a year</span></p>
+			<p>From {{.PaidRoles}}{{if .ShowCompany}} at {{.Pay.Employers}} employers{{end}}.</p>
+			{{- if .Levels}}
+			<table class="public-table">
+				<thead><tr><th>Level</th><th>Typical pay</th><th>Roles</th>{{if .ShowCompany}}<th>Employers</th>{{end}}</tr></thead>
+				<tbody>
+				{{- range .Levels}}
+					<tr><td>{{.Name}}</td><td>{{.Range}}</td><td>{{.Roles}}</td>{{if $.ShowCompany}}<td>{{.Employers}}</td>{{end}}</tr>
+				{{- end}}
+				</tbody>
+			</table>
+			{{- end}}
+			<details class="public-how">
+				<summary>How we work this out</summary>
+				<p>These are the middle of the lowest and the middle of the highest yearly base pay in open US job ads that post it in dollars. Bonus and stock are left out, and hourly pay is counted as a full-time year. A role listed in several places counts once{{if .ShowCompany}}, and every employer counts the same however many roles it has open{{end}}. Posted ranges aren't what people are paid.</p>
+			</details>
+		</section>
+		{{- end}}
+
+		{{- if .Facts}}
+		<section>
+			<h2>At a glance</h2>
+			<ul class="public-facts">
+			{{- range .Facts}}
+				<li>{{.}}</li>
+			{{- end}}
+			</ul>
+		</section>
+		{{- end}}
+
+		{{- if .Skills}}
+		<section>
+			<h2>Most asked-for skills</h2>
+			<p class="public-links">
+			{{- range .Skills}}
+				<span class="badge">{{.Name}} {{.Percent}}%</span>
+			{{- end}}
+			</p>
+			<p class="public-note">Share of the roles whose description names any skill we look for.</p>
+		</section>
+		{{- end}}
+
+		{{- if .Areas}}
+		<section>
+			<h2>{{if .ShowCompany}}Companies hiring{{else}}See these jobs with filters{{end}}</h2>
+			{{template "links" .Areas}}
+		</section>
+		{{- end}}
+
+		{{- if .Links}}
+		<section>
+			{{- if eq .Kind "pay"}}
+			<h2>By place</h2>
+			{{- end}}
+			{{template "links" .Links}}
+		</section>
+		{{- end}}
+
+		{{- if .Roles}}
+		<section>
+			<h2>{{if .ShowCompany}}Newest roles that post pay{{else}}Open roles{{end}}</h2>
+			<ul class="public-roles">
+			{{- range .Roles}}
+				<li>
+					<a href="{{.Job.URL}}" rel="nofollow noopener">{{.Job.Title}}</a>
+					<span>{{if $.ShowCompany}}<a href="{{$.CompanyPath .Job.Company}}">{{.Job.Company}}</a> &middot; {{end}}{{.Place}}{{with $.Age .Job.Posted}} &middot; Posted {{.}}{{end}}</span>
+					{{- with .Pay}}
+					<strong>{{.}}</strong>
+					{{- end}}
+				</li>
+			{{- end}}
+			</ul>
+			{{- if and (not .ShowCompany) (gt .RoleCount (len .Roles))}}
+			<p class="public-note">The newest {{len .Roles}} of {{.RoleCount}}. Use the lists above for the rest.</p>
+			{{- end}}
+		</section>
+		{{- end}}
+
+		{{- if .MoreLinks}}
+		<section>
+			<h2>Other roles</h2>
+			{{template "links" .MoreLinks}}
+		</section>
+		{{- end}}
+	</main>
+	<footer>
+		{{- if .Updated}}
+		<p>From companies' own job boards, read {{.Updated}}.</p>
+		{{- end}}
+		<p>Powered by <a href="https://github.com/fr4nk3nst1ner/salarysleuth">SalarySleuth</a></p>
+	</footer>
+</body>
+</html>
+{{define "links"}}
+			<ul class="public-list">
+			{{- range .}}
+				<li><a href="{{.Path}}">{{.Name}}</a>{{if .Note}} <span>{{.Note}}</span>{{end}}</li>
+			{{- end}}
+			</ul>
+{{- end}}

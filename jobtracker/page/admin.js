@@ -55,7 +55,7 @@ function loadAdminData() {
 		.catch(function(err) { showLoadFailure('users-list', err); });
 }
 
-var usageColumns = [['visits', 'Visits'], ['searches', 'Searches'], ['lists', 'Lists opened'], ['opened', 'Jobs opened'], ['saved', 'Jobs saved'], ['signups', 'Sign-ups']];
+var usageColumns = [['visits', 'Visits'], ['pages', 'Company and pay pages'], ['searches', 'Searches'], ['lists', 'Lists opened'], ['opened', 'Jobs opened'], ['saved', 'Jobs saved'], ['signups', 'Sign-ups']];
 
 // The last two weeks a day a row, and the last 30 days together.
 function renderUsage(days, today) { // The server's day, as in the totals.

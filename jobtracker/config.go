@@ -80,6 +80,8 @@ type JobTags struct {
 	PayRank      int    `json:"pay_rank,omitempty"`  // 1 to 99.
 	PayGroup     string `json:"pay_group,omitempty"` // The specialty compared with, or empty for the whole level.
 	PayEmployers int    `json:"pay_employers,omitempty"`
+
+	CompanyPage string `json:"company_page,omitempty"` // Its public page, if it has one.
 }
 
 // TaggedJob represents a job with its tags

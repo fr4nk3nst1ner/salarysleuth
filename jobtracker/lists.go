@@ -195,7 +195,7 @@ func handleReadyList(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"name": list.Name, "query": list.Query, "last_updated": store.LastUpdated, "jobs": rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), false),
+			"name": list.Name, "query": list.Query, "last_updated": store.LastUpdated, "jobs": linkCompanies(rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), false)),
 		})
 		return
 	}
