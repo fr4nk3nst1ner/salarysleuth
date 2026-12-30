@@ -22,13 +22,26 @@ var (
 	sentences  = regexp.MustCompile(`[.!?;]\s+`)
 	dottedUS   = regexp.MustCompile(`\bU\.\s?S\.(?:A\.)?`)
 
-	needsHeading = regexp.MustCompile(`(?i)\b(?:requirements?|qualifications?|must[- ]haves?|you(?:'ll| will)? (?:have|need|bring|are)|who you are|what we require|we(?:'re| are) looking for|(?:might|may|will|'ll) (?:thrive|be a (?:good|great) fit)|skills|about you|what you need|your (?:background|experience)|experience)\b`)
-	extraHeading = regexp.MustCompile(`(?i)\b(?:preferred|nice[- ]to[- ]haves?|bonus|pluses|plus if|ideally|even better|stand out|additional|good to have)\b`)
-	moreRequired = regexp.MustCompile(`(?i)\badditional (?:\w+ )?requirements?\b`)
+	needsHeading   = regexp.MustCompile(`(?i)\b(?:requirements?|qualifications?|must[- ]haves?|you(?:'ll| will)? (?:have|need|bring|are)|who you are|what we require|we(?:'re| are) looking for|(?:might|may|will|'ll) (?:thrive|be a (?:good|great) fit)|skills|about you|what you need|your (?:background|experience)|experience)\b`)
+	extraHeading   = regexp.MustCompile(`(?i)\b(?:preferred|nice[- ]to[- ]haves?|bonus|pluses|plus if|ideally|even better|stand out|additional|good to have)\b`)
+	desiredHeading = regexp.MustCompile(`(?i)\bdesir(?:ed|able)\b`) // Optional only after a required list: some employers have no other.
+	moreRequired   = regexp.MustCompile(`(?i)\badditional (?:\w+ )?requirements?\b`)
 
-	yearsAsked   = regexp.MustCompile(`(?i)\b(\d{1,2})\s*(?:\+|\(\+\)|or more|plus)?\s*(?:(?:-|–|—|to)\s*\d{1,2}\s*\+?\s*)?(?:years?|yrs?)\b`)
-	aboutWork    = regexp.MustCompile(`(?i)\b(?:experience|background|working|professional|industry|hands-on|track record|expertise)\b|\b(?:years?|yrs?)['’]?\s+(?:of|in|as|with|building|leading|managing|developing|designing|supporting)\b`)
-	notAsked     = regexp.MustCompile(`(?i)\b(?:founded|for (?:over|more than|the (?:past|last))|(?:past|last|next|first|every|over the) \d|our \d+|years? old|vest|anniversary|contract|warranty|tuition|years? (?:ago|in a row|of (?:age|service|innovation|history))|company|combined|collective|often bring)`)
+	yearsAsked = regexp.MustCompile(`(?i)\b(\d{1,2})\s*(?:\+|\(\+\)|or more|plus)?\s*(?:(?:-|–|—|to)\s*\d{1,2}\s*\+?\s*)?(?:years?|yrs?|YoE)\b`)
+	yearWords  = regexp.MustCompile(`(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen)(?: \(\d{1,2}\))?(?:\s*(?:to|-|–)\s*(?:\w+)(?: \(\d{1,2}\))?)?(?: or more| plus|\s?\+)? years?\b`)
+	// Ways to qualify by degree, one after another. The easiest counts.
+	schooling  = regexp.MustCompile(`(?i)\bhigh school\b|\bGED\b`)
+	otherwise  = regexp.MustCompile(`(?i)^\W*alternatively\b`)
+	endsWithOr = regexp.MustCompile(`(?i)\bor\W*$`)
+	aboutWork  = regexp.MustCompile(`(?i)\b(?:experience|background|working|professional|industry|hands-on|track record|expertise|YoE)\b|\b(?:years?|yrs?)['’]?\s+(?:of|in|as|with|building|leading|managing|developing|designing|supporting)\b`)
+	notAsked   = regexp.MustCompile(`(?i)\b(?:(?:less|fewer) than|up to|runway|exercise window|founded|for (?:over|more than|the (?:past|last))|(?:past|last|next|first|every|over the) \d|our \d+|years? old|vest|anniversary|contract|warranty|tuition|years? (?:ago|in a row|track record|of (?:age|service|innovation|history))|company|combined|collective|often bring|like you)`)
+	// "5+ years at a software company" and "you have 3 years of combined …" do ask.
+	atCompany   = regexp.MustCompile(`(?i)\b(?:at|for|in|within|or) (?:an?|the|another|other|\w+) [^.;]*?\bcompan(?:y|ies)\b|\b(?:security|software|SaaS|product|technology|tech) compan(?:y|ies)\b`)
+	companyWord = regexp.MustCompile(`(?i)\bcompan(?:y|ies)\b`)
+	youCombine  = regexp.MustCompile(`(?i)^(?:you(?:'ve| have)?|have) .*?\bcombined\b`)
+	bonusAside  = regexp.MustCompile(`(?i)\s*(?:[—–(]|\s-|,)\s*(?:with )?bonus\b.*$`)
+	// How employers write about themselves, outside a list: "with over 20 years of experience".
+	theirYears   = regexp.MustCompile(`(?i)\b(?:over|nearly|almost|more than|we have) (?:over |nearly |almost |more than )?\d+\s*\+? years?\b`)
 	optionalWord = regexp.MustCompile(`(?i)\b(?:preferred|beneficial|a (?:\w+ )?plus|bonus|nice to have|not (?:necessary|required|needed|mandatory)|desired|desirable|ideally|advantage|advantageous|helpful|additional opportunit)`)
 
 	optionalYears = regexp.MustCompile(`(?i)\b(?:preferred|a (?:\w+ )?plus|bonus|nice to have|not (?:necessary|required|needed|mandatory)|desired|desirable|ideally\D*\d)\b`)
@@ -41,14 +54,15 @@ var (
 	degreeOr   = regexp.MustCompile(`(?i)\b(?:bachelor|master|ph\.?d|degree|diploma)\b.*\bor (?:at least |a minimum of |minimum )?$`)
 	inLieu     = regexp.MustCompile(`(?i)\b(?:in lieu|instead) of\b|\bsubstitut`)
 
-	clearanceWord   = regexp.MustCompile(`(?i)\bTS/?\s?SCI\b|\btop[- ]secret\b|\b(?:security|secret|government|DoD|DOE|Q|federal|SCI|TS|active|public trust|personnel)\s+(?:security\s+)?clearances?\b|\bpolygraph\b`)
+	clearanceWord   = regexp.MustCompile(`(?i)\bTS/?\s?SCI\b|\btop[- ]secret\b|\b(?:security|secret|government|DoD|DOE|Q|federal|SCI|TS|active|public trust|personnel)\s+(?:level\s+)?(?:security\s+)?clearances?\b|\bpolygraph\b`)
+	mustClear       = regexp.MustCompile(`(?i)^must (?:have|hold|possess) .*\bclearance`) // Not a heading, though short.
 	clearanceNeeded = regexp.MustCompile(`(?i)\b(?:active|activ|current|currently|must|requir\w*|hold|holds|possess\w*|minimum|in[- ]scope)\b`)
-	clearanceLater  = regexp.MustCompile(`(?i)\b(?:obtain\w*|eligib\w*|willing\w*|ability|able|clearable|get|achieve|qualify)\b`)
+	clearanceLater  = regexp.MustCompile(`(?i)\b(?:obtain\w*|post-start|acquire|eligib\w*|willing\w*|ability|able|clearable|get|achieve|qualify)\b`)
 
 	clearanceHeld  = regexp.MustCompile(`(?i)\b(?:active|current|existing|possess\w*|holds?)\b`)
 	orLater        = regexp.MustCompile(`(?i)(?:\bor|/)\s*(?:(?:an?|the|have|has|be|must|is|are|being|demonstrated|current|currently)\s+){0,3}(?:obtain|eligib\w*|willing\w*|ability|able|clearable|get|achieve|qualify)\b`)
-	noClearance    = regexp.MustCompile(`(?i)\bno (?:\w+ ){0,3}clearances?\b|\b(?:not|n't) (?:currently )?(?:require|need)\b|\bwithout (?:an? )?(?:\w+ ){0,2}clearance`)
-	clearanceAside = regexp.MustCompile(`(?i)\b(?:may (?:also |eventually )?(?:require|need|be required)|in the future|(?:candidates|people|talent|professionals|personnel) with|hiring|with an active clearance, candidates|may provide|will receive|differential|recruit\w*|candidates requiring|clearance requirements|equal opportunity)\b`)
+	noClearance    = regexp.MustCompile(`(?i)\bclearance (?:is )?(?:required|needed)[^:.]*: ?(?:no|none|n/a)\b|\bno (?:\w+ ){0,3}clearances?\b|\b(?:not|n't) (?:currently )?(?:require|need)\b|\bwithout (?:an? )?(?:\w+ ){0,2}clearance`)
+	clearanceAside = regexp.MustCompile(`(?i)\b(?:polygraph protection|positions with an?|may (?:also |eventually )?(?:require|need|be required)|in the future|(?:candidates|people|talent|professionals|personnel) with|hiring|with an active clearance, candidates|may provide|will receive|differential|recruit\w*|candidates requiring|clearance requirements|equal opportunity)\b`)
 	stillNeeded    = regexp.MustCompile(`(?i)\b(?:must|required|non-negotiable)\b`)
 	notNeeded      = regexp.MustCompile(`(?i)\bnot (?:be )?(?:strictly |necessarily )?(?:required|necessary)\b`)
 
@@ -56,7 +70,7 @@ var (
 	citizenMust = regexp.MustCompile(`(?i)\b(?:must|requires?|required|requirement|only|limited to|restricted to)\b`)
 	otherPlace  = regexp.MustCompile(`(?i)\b(?:UK|EU|United Kingdom|Brit\w+|Irish|Ireland|European?|Australian?|Japan\w*|Canad\w+|German\w*|French|France|Israel\w*|Indian?|Singapore\w*|Korean?|Dutch|Netherlands|New Zealand|Polish|Poland|Taiwan\w*|NATO|Five Eyes)\b`)
 	otherStatus = regexp.MustCompile(`(?i)\bUS persons?\b|United States persons?|permanent resident|green card|refugee|asyl|\bnationals?\b`)
-	equalChance = regexp.MustCompile(`(?i)\b(?:regardless|without regard|discriminat\w*|irrespective|equal opportunity|may (?:be required|require)|restrictions|some (?:roles|positions)|certain (?:roles|positions))\b`)
+	equalChance = regexp.MustCompile(`(?i)\b(?:positions with an?|regardless|without regard|discriminat\w*|irrespective|equal opportunity|may (?:be required|require)|restrictions|some (?:roles|positions)|certain (?:roles|positions))\b`)
 
 	sponsorWord  = regexp.MustCompile(`(?i)\bsponsor\w*\b`)
 	visaWord     = regexp.MustCompile(`(?i)\b(?:visas?|H-?1B|immigration|work authori[sz]ation|authori[sz]ed to work|employment authori[sz]ation|work permits?)\b`)
@@ -98,25 +112,27 @@ func descriptionLines(description string) []descriptionLine {
 func ReadDetails(description string) *models.JobDetails {
 	var details models.JobDetails
 	asked, extra := false, false // The part of the description being read.
+	listed := false              // A required list came before.
 	sponsors, refuses := false, false
 	yearsBefore, yearsLast := 0, 0 // Without the last sentence, and in it.
+	byDegree, or := false, false   // What the last sentence was.
 	lines := descriptionLines(description)
 	details.Text = keepDescription(lines)
 	skills, about := newSkillReader(), false // about is a part on something else, such as benefits.
 	for _, item := range lines {
 		line, colon := item.text, strings.HasSuffix(item.text, ":")
-		if len(line) < 90 && (!item.bullet || colon) && !yearsAsked.MatchString(line) && !strings.HasSuffix(line, ".") {
+		if len(line) < 90 && (!item.bullet || colon) && !yearsAsked.MatchString(inDigits(line)) && !mustClear.MatchString(line) && !strings.HasSuffix(line, ".") {
 			short := len(strings.Fields(line))
 			if !item.bullet && (colon || short < 9) {
 				about = otherHeading.MatchString(line)
 			}
-			if extraHeading.MatchString(line) && !moreRequired.MatchString(line) && (colon || short < 6) {
+			if (extraHeading.MatchString(line) || listed && desiredHeading.MatchString(line)) && !moreRequired.MatchString(line) && (colon || short < 6) {
 				asked, extra = false, true
 				skills.heading()
 				continue
 			}
 			if !item.bullet && needsHeading.MatchString(line) && !strings.Contains(strings.ToLower(line), "impact") && (colon || short < 9) {
-				asked, extra = true, false
+				asked, extra, listed = true, false, true
 				skills.heading()
 				continue
 			}
@@ -132,8 +148,14 @@ func ReadDetails(description string) *models.JobDetails {
 		}
 		for _, sentence := range sentences.Split(line, -1) {
 			if !extra {
-				years := yearsIn(sentence)
-				if !orStart.MatchString(sentence) {
+				years := 0
+				if item.bullet || asked || !theirYears.MatchString(sentence) {
+					years = yearsIn(sentence)
+				}
+				degree := years > 0 && (degreeWord.MatchString(sentence) || schooling.MatchString(sentence))
+				another := or || degree && byDegree || orStart.MatchString(sentence) || otherwise.MatchString(sentence)
+				byDegree, or = degree, endsWithOr.MatchString(sentence)
+				if !another {
 					yearsBefore, yearsLast = max(yearsBefore, yearsLast), years // Every requirement counts.
 				} else if years > 0 && years < yearsLast {
 					yearsLast = years // The easier of two ways to qualify.
@@ -180,8 +202,9 @@ func shorten(line string) string {
 
 // yearsIn is the least experience a sentence accepts, or 0 if it asks for none.
 func yearsIn(sentence string) int {
+	sentence = bonusAside.ReplaceAllString(inDigits(sentence), "")
 	found := yearsAsked.FindAllStringSubmatchIndex(sentence, -1)
-	if found == nil || !aboutWork.MatchString(sentence) || notAsked.MatchString(sentence) || optionalYears.MatchString(sentence) {
+	if found == nil || !aboutWork.MatchString(sentence) || notAsked.MatchString(claimsOf(sentence)) || optionalYears.MatchString(sentence) {
 		return 0
 	}
 	least := 0
@@ -209,11 +232,28 @@ func yearsIn(sentence string) int {
 	return least
 }
 
+var numberWords = map[string]string{"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10", "twelve": "12", "fifteen": "15"}
+
+// inDigits turns "eight years" and "five (5) years" into figures.
+func inDigits(sentence string) string {
+	return yearWords.ReplaceAllStringFunc(sentence, func(match string) string {
+		return numberWords[strings.ToLower(yearWords.FindStringSubmatch(match)[1])] + "+ years"
+	})
+}
+
+// claimsOf drops the words that only seem to be about the employer.
+func claimsOf(sentence string) string {
+	if youCombine.MatchString(sentence) {
+		sentence = strings.Replace(sentence, "combined", "", 1)
+	}
+	return atCompany.ReplaceAllStringFunc(sentence, func(match string) string { return companyWord.ReplaceAllString(match, "firm") })
+}
+
 func clearanceIn(sentence string, asked, extra bool) string {
 	if !clearanceWord.MatchString(sentence) || clearanceAside.MatchString(sentence) || noClearance.MatchString(notNeeded.ReplaceAllString(sentence, "")) {
 		return ""
 	}
-	if extra || (optionalWord.MatchString(sentence) && !stillNeeded.MatchString(notNeeded.ReplaceAllString(sentence, ""))) {
+	if (extra || optionalWord.MatchString(sentence)) && !stillNeeded.MatchString(notNeeded.ReplaceAllString(sentence, "")) {
 		return "helpful"
 	}
 	if later := clearanceLater.FindStringIndex(sentence); later != nil {
@@ -238,7 +278,7 @@ func strongest(a, b string) string {
 }
 
 func citizenIn(sentence string, extra bool) string {
-	if extra || !citizenWord.MatchString(sentence) || otherPlace.MatchString(sentence) || equalChance.MatchString(sentence) || optionalWord.MatchString(sentence) {
+	if extra && !stillNeeded.MatchString(notNeeded.ReplaceAllString(sentence, "")) || !citizenWord.MatchString(sentence) || otherPlace.MatchString(sentence) || equalChance.MatchString(sentence) || optionalWord.MatchString(sentence) {
 		return ""
 	}
 	if !citizenMust.MatchString(sentence) && len(sentence) > 60 { // "US Citizen (no dual citizenship)" stands alone.

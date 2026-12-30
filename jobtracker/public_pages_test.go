@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +100,49 @@ func TestPublicPages(t *testing.T) {
 	}
 	if national := openPublic("/pay/software-engineer").Body.String(); !strings.Contains(national, "From 33 roles at 10 employers") || strings.Contains(national, "Linked Only") {
 		t.Error("pay page counts wrong roles")
+	}
+}
+
+func TestCompanyDirectory(t *testing.T) {
+	publicSiteFixture(t)
+	page := openPublic("/companies").Body.String()
+	for _, want := range []string{`<a href="/company/acme">Acme</a>`, "<b>7</b>", "$150k to $200k", `aria-current="page">Most open roles`, `rel="canonical" href="https://jobs.example.com/companies"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("directory lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "maker-1") || strings.Contains(page, "ZgotmplZ") {
+		t.Error("directory lists a company with few roles, or has a broken value")
+	}
+	for _, order := range directoryOrders[1:] {
+		w := openPublic(order.Path)
+		if body := w.Body.String(); w.Code != 200 || !strings.Contains(body, `rel="canonical" href="https://jobs.example.com/companies"`) || !strings.Contains(body, `aria-current="page">`+order.Name) {
+			t.Errorf("%s: %d", order.Path, w.Code)
+		}
+		if publicPages.Load().pages[order.Path].indexed {
+			t.Errorf("%s would be in the sitemap", order.Path)
+		}
+	}
+}
+
+func TestCompanyDirectoryOrder(t *testing.T) {
+	paid := func(low, high, roles int) payGroup { return payGroup{Low: low, High: high, Roles: roles} }
+	rows := []companyRow{{Name: "beta", Open: 9, New: 1, Pay: paid(100000, 150000, 5)}, {Name: "Alpha", Open: 9, New: 4, Pay: paid(300000, 390000, 2)}, {Name: "Gamma", Open: 5, New: 2, Pay: paid(200000, 310000, 3)}}
+	got := make(map[string]string)
+	addDirectory(rows, func(page pageData) {
+		for _, row := range page.Companies {
+			got[page.Path] += row.Name + " "
+			if row.HasPay() != (row.BarWidth > 0) || row.BarStart+row.BarWidth > 100 {
+				t.Errorf("bar of %s: %d + %d", row.Name, row.BarStart, row.BarWidth)
+			}
+		}
+		if page.Scale != "$350k" { // Alpha posts too little pay to count.
+			t.Errorf("scale %s", page.Scale)
+		}
+	})
+	want := map[string]string{"/companies": "Alpha beta Gamma ", "/companies/pay": "Gamma beta Alpha ", "/companies/new": "Alpha Gamma beta ", "/companies/names": "Alpha beta Gamma "}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
 	}
 }
 

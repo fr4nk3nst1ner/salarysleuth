@@ -11,7 +11,9 @@
 	<meta property="og:site_name" content="SalarySleuth">
 	<meta property="og:type" content="website">
 	{{- end}}
-	{{- if not .Indexed}}
+	{{- if and .Canonical (not .Indexed) .Site}}
+	<link rel="canonical" href="{{.Site}}{{.Canonical}}">
+	{{- else if not .Indexed}}
 	<meta name="robots" content="noindex">
 	{{- else if .Site}}
 	<link rel="canonical" href="{{.Site}}{{.Path}}">
@@ -34,7 +36,7 @@
 			</nav>
 		</div>
 	</header>
-	<main class="container public-page">
+	<main class="container public-page{{if eq .Kind "companies"}} public-wide{{end}}">
 		<h1>{{.Heading}}</h1>
 		{{- if .Lead}}
 		<p class="tagline">{{.Lead}}</p>
@@ -95,7 +97,33 @@
 		</section>
 		{{- end}}
 
-		{{- if .Links}}
+		{{- if eq .Kind "companies"}}
+		<dl class="directory-stats">
+		{{- range .Stats}}
+			<div><dt>{{.Name}}</dt><dd>{{.Note}}</dd></div>
+		{{- end}}
+		</dl>
+		<nav class="directory-orders" aria-label="Sort companies">
+		{{- range .Links}}
+			<a class="preset{{if eq .Path $.Path}} active{{end}}" href="{{.Path}}"{{if eq .Path $.Path}} aria-current="page"{{end}}>{{.Name}}</a>
+		{{- end}}
+		</nav>
+		<table class="directory">
+			<thead><tr><th scope="col">Company</th><th scope="col" class="num">Open roles</th><th scope="col" class="num">New</th><th scope="col" class="num">Remote</th><th scope="col">Typical posted pay{{if .Scale}} <span>$0 to {{.Scale}}</span>{{end}}</th></tr></thead>
+			<tbody>
+			{{- range .Companies}}
+				<tr>
+					<th scope="row"><a href="{{.Path}}">{{.Name}}</a><span>{{.Areas}}</span></th>
+					<td class="num"><b>{{.Open}}</b><i> open</i></td>
+					<td class="num">{{if .New}}{{.New}}<i> new</i>{{else}}<span class="none">0<i> new</i></span>{{end}}</td>
+					<td class="num">{{if .Remote}}{{.Remote}}<i> remote</i>{{else}}<span class="none">0<i> remote</i></span>{{end}}</td>
+					<td class="pay">{{if .HasPay}}<strong>{{.Pay.Range}}</strong><svg aria-hidden="true" width="100%" height="6"><rect class="track" width="100%" height="6" rx="3"/><rect class="range" x="{{.BarStart}}%" width="{{.BarWidth}}%" height="6" rx="3"/></svg>{{else}}<span class="none">Too few to say</span>{{end}}</td>
+				</tr>
+			{{- end}}
+			</tbody>
+		</table>
+		<p class="public-note">New means posted in the last 30 days. Typical pay is the middle of the lowest and of the highest yearly base pay in a company's open US roles, shown when at least 3 of them post it in dollars. Companies with fewer than 5 open roles in these fields aren't listed, and other kinds of jobs aren't counted.</p>
+		{{- else if .Links}}
 		<section>
 			{{- if eq .Kind "pay"}}
 			<h2>By place</h2>
