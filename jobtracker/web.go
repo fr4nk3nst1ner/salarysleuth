@@ -27,6 +27,7 @@ func startWebServer() {
 	http.HandleFunc("/", handleIndex)
 	http.HandleFunc("/company/", handlePublicPage)
 	http.HandleFunc("/companies", handlePublicPage)
+	http.HandleFunc("/companies/", handlePublicPage)
 	http.HandleFunc("/pay", handlePublicPage)
 	http.HandleFunc("/pay/", handlePublicPage)
 	http.HandleFunc(publicStylePath, handlePublicStyle)

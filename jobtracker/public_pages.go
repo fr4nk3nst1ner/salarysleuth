@@ -118,9 +118,11 @@ func publicSourcesState(now time.Time) string {
 	return state
 }
 
-// openRole is one role of a company, however many places list it.
+// openRole is one role of a company, however many places list it. The same title
+// with other pay is another role, so a place never shows pay from elsewhere.
 type openRole struct {
 	TaggedJob
+	Remote bool
 	Areas  map[string]bool // The lists it is in.
 	Places []string
 	States map[string]bool
@@ -141,6 +143,18 @@ func (r *openRole) Place() string {
 		return r.Places[0]
 	}
 	return r.Places[0] + " and " + counted(len(r.Places)-1, "other place", "other places")
+}
+
+var usWords = regexp.MustCompile(`(?i)\bunited states\b|\bU\.S\.|\busa?\b`)
+
+// inUS wants a sign that a job is in the United States: scans only mark the
+// places abroad that they know.
+func inUS(job TaggedJob) bool {
+	if job.Job.International {
+		return false
+	}
+	return len(job.Tags.States) > 0 || usWords.MatchString(job.Job.Location) || dollarPay(job) ||
+		strings.EqualFold(strings.TrimSpace(job.Job.Location), "remote")
 }
 
 type companyRoles struct {
@@ -178,22 +192,24 @@ func openRoles() (roles []*openRole, updated time.Time, err error) {
 		if err != nil {
 			return nil, updated, err
 		}
-		if store.LastUpdated.After(updated) {
-			updated = store.LastUpdated
+		// The page names the day every board had been read by.
+		for _, source := range boardSources {
+			if read := store.Sources[source].LastSuccess; !read.IsZero() && (updated.IsZero() || read.Before(updated)) {
+				updated = read
+			}
 		}
 		for _, job := range TagJobs(store.Jobs, cfg) {
-			if !slices.Contains(boardSources, job.Job.Source) || job.Job.International || area.ID == mainList && job.Tags.IsExcluded || companySlug(job.Job.Company) == "" {
+			if !slices.Contains(boardSources, job.Job.Source) || !inUS(job) || area.ID == mainList && job.Tags.IsExcluded || companySlug(job.Job.Company) == "" {
 				continue
 			}
-			key := companySlug(job.Job.Company) + "|" + words(job.Job.Title)
+			key := companySlug(job.Job.Company) + "|" + words(job.Job.Title) + "|" + plainPay(job.Job.SalaryRange)
 			role := index[key]
 			if role == nil {
 				role = &openRole{TaggedJob: job, Areas: make(map[string]bool), States: make(map[string]bool)}
 				index[key] = role
 				roles = append(roles, role)
-			} else if role.Tags.PayHigh == 0 && job.Tags.PayHigh > 0 {
-				role.TaggedJob = job // A listing with pay says more.
 			}
+			role.Remote = role.Remote || job.Tags.IsRemote
 			role.Areas[area.ID] = true
 			if job.Job.Location != "" && !slices.Contains(role.Places, job.Job.Location) {
 				role.Places = append(role.Places, job.Job.Location)
@@ -441,7 +457,7 @@ func companyPage(company *companyRoles, trend *companyTrend, now time.Time) page
 		if posted, err := time.Parse(time.DateOnly, role.Job.Posted); err == nil && now.Sub(posted) < trendDays*24*time.Hour {
 			recent++
 		}
-		if role.Tags.IsRemote {
+		if role.Remote {
 			remote++
 		}
 		if d := role.Job.Details; d != nil {
@@ -490,7 +506,7 @@ func companyPage(company *companyRoles, trend *companyTrend, now time.Time) page
 			if area.ID != mainList {
 				hash.Set("list", area.ID)
 			}
-			page.Areas = append(page.Areas, pageLink{area.Name, "/#" + hash.Encode(), withCommas(count)})
+			page.Areas = append(page.Areas, pageLink{Name: area.Name, Path: "/#" + hash.Encode()})
 		}
 	}
 	return page
@@ -567,10 +583,12 @@ func payPage(role payRole, roles []*openRole, state, path string, places, others
 		Levels: payByLevel(roles, minPayRoles, minPayCompanies), Skills: topSkills(roles), Links: places, MoreLinks: others, RoleCount: len(roles),
 	}
 	page.Description = "Job ads for " + lowerFirst(role.Name) + " in " + where + " typically post " + pay.Range() + " a year, from " + counted(pay.Roles, "role", "roles") + " at " + counted(pay.Employers, "employer", "employers") + "."
-	employers := make(map[string][]*openRole)
+	employers, shown := make(map[string][]*openRole), make(map[string]int)
 	for _, open := range roles {
 		slug := companySlug(open.Job.Company)
-		if employers[slug] = append(employers[slug], open); len(employers[slug]) <= 3 && open.Pay() != "" && len(page.Roles) < payRolesList {
+		employers[slug] = append(employers[slug], open)
+		if open.Pay() != "" && shown[slug] < 3 && len(page.Roles) < payRolesList {
+			shown[slug]++
 			page.Roles = append(page.Roles, open)
 		}
 	}
@@ -616,14 +634,14 @@ var publicStates = func() (states []publicState) {
 
 type companyTrend struct{ opened, closed int }
 
-// companyTrends counts what opened and closed in the last 30 days, for lists
-// whose record goes back that far. It is nil until one does.
+// companyTrends counts what opened and closed in the last 30 days, for companies
+// whose lists all have a record that goes back that far.
 func companyTrends(now time.Time) map[string]*companyTrend {
 	names, _ := filepath.Glob(filepath.Join(jobEventsFolder(), "*.jsonl")) // Sorted.
 	since := now.AddDate(0, 0, -trendDays)
 	started := make(map[string]time.Time)
 	changed := map[string]map[string]bool{jobOpened: {}, jobClosed: {}} // Once for each job, in however many lists.
-	trends := make(map[string]*companyTrend)
+	trends, tooNew := make(map[string]*companyTrend), make(map[string]bool)
 	for _, name := range names {
 		data, err := readJobEvents(name)
 		if err != nil {
@@ -634,10 +652,14 @@ func companyTrends(now time.Time) map[string]*companyTrend {
 			if started[event.List].IsZero() {
 				started[event.List] = event.Time
 			}
-			if started[event.List].After(since) || !slices.Contains(boardSources, event.Source) || event.International {
+			if !slices.Contains(boardSources, event.Source) || event.International {
 				continue
 			}
 			slug := companySlug(event.Company)
+			if started[event.List].After(since) {
+				tooNew[slug] = true // Part of its jobs would be missing.
+				continue
+			}
 			if trends[slug] == nil {
 				trends[slug] = &companyTrend{}
 			}
@@ -655,6 +677,9 @@ func companyTrends(now time.Time) map[string]*companyTrend {
 				trends[slug].closed++
 			}
 		}
+	}
+	for slug := range tooNew {
+		delete(trends, slug)
 	}
 	return trends
 }
@@ -736,7 +761,11 @@ func countPublicPage(r *http.Request) {
 
 func handlePublicStyle(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	if r.URL.Path == publicStylePath {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	w.Write([]byte(publicStyle))
 }
 

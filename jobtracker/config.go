@@ -287,8 +287,10 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 
 	// Check remote
 	for _, kw := range cfg.Filters.Remote.Keywords {
-		if strings.Contains(titleLower, strings.ToLower(kw)) ||
-			strings.Contains(locationLower, strings.ToLower(kw)) {
+		kw = strings.ToLower(kw)
+		// In a title it is the kind of system, not where the work is.
+		inTitle := kw != "distributed" && strings.Contains(titleLower, kw)
+		if inTitle || strings.Contains(locationLower, kw) {
 			tags.IsRemote = true
 			break
 		}
