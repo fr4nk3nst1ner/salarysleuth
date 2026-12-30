@@ -5,6 +5,7 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>SalarySleuth | Job Search</title>
 	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' style='stop-color:%2383a598'/%3E%3Cstop offset='100%25' style='stop-color:%235b8587'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='20' fill='%231d2021'/%3E%3Cpath d='M50 15 L80 30 L80 55 C80 70 65 82 50 88 C35 82 20 70 20 55 L20 30 Z' fill='none' stroke='url(%23g)' stroke-width='4'/%3E%3Ctext x='50' y='62' text-anchor='middle' font-family='monospace' font-size='28' font-weight='bold' fill='%2383a598'%3E$%3C/text%3E%3C/svg%3E">
+	<link rel="manifest" href="/manifest.webmanifest">
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -174,7 +175,7 @@
 				<button id="pay-btn" class="btn-reset" aria-expanded="false" aria-controls="pay-panel" onclick="togglePay()">Typical pay</button>
 				<button id="copy-link-btn" class="btn-reset" title="Copy a link to this list with its filters" onclick="copyLink()">Copy link</button>
 				<button id="copy-feed-btn" class="btn-reset" title="Copy an address a feed reader can follow for new jobs that match" onclick="copyFeed()">RSS feed</button>
-				<button id="email-alert-btn" class="btn-reset hidden" title="Get an email when new jobs match these filters" onclick="addEmailAlert()">Email me new ones</button>
+				<button id="email-alert-btn" class="btn-reset hidden" title="Get a message when new jobs match these filters" onclick="addEmailAlert()">Alert me to new ones</button>
 				<button id="clear-results-btn" class="btn-reset hidden" onclick="clearResultsForUser()">Clear list</button>
 				<button id="restore-results-btn" class="btn-reset hidden" onclick="restoreResults()">Restore list</button>
 				<button id="refresh-btn" class="refresh-btn quiet hidden" onclick="refreshJobs()">
@@ -255,8 +256,18 @@
 			</div>
 
 			<div id="email-alerts" class="hidden" style="padding:1rem">
-				<h3 style="font-size:1rem;margin-bottom:0.5rem">Email alerts</h3>
+				<h3 style="font-size:1rem;margin-bottom:0.5rem">Job alerts</h3>
 				<p id="email-status" style="color:var(--text-secondary);font-size:0.85rem;margin-bottom:0.75rem"></p>
+				<div id="email-alerts-list"></div>
+				<h4 style="font-size:0.9rem;margin:1rem 0 0.5rem">Where to get them</h4>
+				<div id="channels-list"></div>
+				<div class="email-row">
+					<input type="password" id="discord-webhook" class="field" maxlength="300" autocomplete="off" aria-label="Discord webhook address" placeholder="Discord webhook address" onkeydown="if(event.key==='Enter')addDiscord()">
+					<button onclick="addDiscord()" class="refresh-btn quiet">Add Discord</button>
+					<button id="push-btn" onclick="addBrowserAlerts()" class="refresh-btn quiet">Notify me in this browser</button>
+				</div>
+				<p style="color:var(--text-muted);font-size:0.8rem;margin-bottom:0.75rem">In Discord, open a channel's settings, then Integrations, Webhooks, New Webhook and Copy Webhook URL.</p>
+				<div id="email-setup" class="hidden">
 				<div class="email-row">
 					<input type="email" id="email-address" class="field" maxlength="254" autocomplete="email" aria-label="Email address" placeholder="you@example.com" onkeydown="if(event.key==='Enter')sendEmailCode()">
 					<button onclick="sendEmailCode()" class="refresh-btn quiet">Send code</button>
@@ -265,7 +276,7 @@
 					<input type="text" id="email-code" class="field" maxlength="10" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code from the email" onkeydown="if(event.key==='Enter')confirmEmailCode()">
 					<button onclick="confirmEmailCode()" class="refresh-btn quiet">Confirm</button>
 				</div>
-				<div id="email-alerts-list"></div>
+				</div>
 			</div>
 
 			<div id="telegram-alerts">

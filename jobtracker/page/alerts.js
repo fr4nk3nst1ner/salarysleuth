@@ -11,9 +11,9 @@ function toggleAlertsPanel() {
 	}
 }
 
-// Alerts cover the security list, which is scanned daily; a search is not.
+// Alerts cover the lists that are scanned daily; a search is not.
 function showEmailAlertButton() {
-	document.getElementById('email-alert-btn').classList.toggle('hidden', !isAuthenticated || !emailAlertsOn || viewingSearchResults);
+	document.getElementById('email-alert-btn').classList.toggle('hidden', !isAuthenticated || !emailAlertsOn || (viewingSearchResults && !readyList));
 }
 
 function callEmailAlerts(method, body) {
@@ -30,12 +30,50 @@ function loadEmailAlerts() {
 }
 
 function addEmailAlert() {
-	callEmailAlerts('POST', { filter: readFilters() }).then(function(data) {
-		if (data.address) { showToast('success', 'Alert added', 'New matches go to ' + data.address + ', at most once a day.'); return; }
+	callEmailAlerts('POST', { filter: readFilters(), list: viewingSearchResults ? readyList : '' }).then(function(data) {
+		if (data.address || data.channels.length) { showToast('success', 'Alert added', 'New matches are sent at most once a day.'); return; }
 		revealPanel(document.getElementById('alerts-panel'));
 		if (alertsAllowed) loadAlertsConfig();
-		showToast('info', 'Alert added', 'Add your email address to start getting it.');
+		showToast('info', 'Alert added', 'Choose where to get it to start.');
 	}).catch(function(err) { alertFailed('Alert not added', err); });
+}
+
+function addDiscord() {
+	var field = document.getElementById('discord-webhook');
+	callEmailAlerts('POST', { discord: field.value.trim() || 'none' }).then(function() {
+		field.value = '';
+		showToast('success', 'Discord added', 'A test message is in your channel.');
+	}).catch(function(err) { alertFailed('Discord not added', err); });
+}
+
+function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+
+function keyBytes(text) {
+	var raw = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+	return Uint8Array.from(raw, function(c) { return c.charCodeAt(0); });
+}
+
+function addBrowserAlerts() {
+	if (!pushSupported()) {
+		showToast('info', 'Not available here', 'This browser has no notifications for websites. On an iPhone, add this site to your home screen and open it from there.');
+		return;
+	}
+	Notification.requestPermission().then(function(answer) {
+		if (answer !== 'granted') throw new Error('Notifications are blocked for this site in your browser settings.');
+		return navigator.serviceWorker.register('/worker.js');
+	}).then(function() { return navigator.serviceWorker.ready; }).then(function(worker) {
+		return worker.pushManager.getSubscription().then(function(old) { return old && old.unsubscribe(); }).then(function() {
+			return worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pushPublicKey) });
+		});
+	}).then(function(subscription) {
+		return callEmailAlerts('POST', { push: subscription.endpoint });
+	}).then(function() {
+		showToast('success', 'Browser added', 'You will get a test notification in a moment.');
+	}).catch(function(err) { alertFailed('Browser not added', err); });
+}
+
+function deleteChannel(id) {
+	callEmailAlerts('DELETE', { channel: id }).catch(function(err) { alertFailed('Not removed', err); });
 }
 
 function sendEmailCode() {
@@ -59,17 +97,27 @@ function deleteEmailAlert(id) {
 	callEmailAlerts('DELETE', { id: id }).catch(function(err) { alertFailed('Alert not removed', err); });
 }
 
+var pushPublicKey = '';
+
 function renderEmailAlerts(data) {
-	var alerts = data.alerts || [];
-	document.getElementById('email-status').textContent = data.address ? 'Alerts go to ' + data.address + ', at most once a day.'
-		: alerts.length ? 'Your alerts start once you confirm an address.' : 'Get an email when new jobs match your filters, at most once a day.';
+	var alerts = data.alerts || [], channels = data.channels || [];
+	pushPublicKey = data.push_key || '';
+	document.getElementById('email-status').textContent = !alerts.length ? 'Get new jobs that match your filters, at most once a day.'
+		: data.address || channels.length ? 'New matches are sent at most once a day.' : 'Your alerts start once you choose where to get them.';
+	document.getElementById('email-setup').classList.toggle('hidden', !data.email);
+	document.getElementById('push-btn').classList.toggle('hidden', !pushPublicKey);
 	document.getElementById('email-code-row').classList.toggle('hidden', !data.pending);
 	document.getElementById('email-code').setAttribute('aria-label', 'Code sent to ' + (data.pending || 'your address'));
 	document.getElementById('email-address').placeholder = data.address ? 'Change address' : 'you@example.com';
+	document.getElementById('channels-list').innerHTML = (data.address ? '<div class="email-alert"><span>Email to ' + escapeHtml(data.address) + '</span></div>' : '') + channels.map(function(channel) {
+		var added = new Date(channel.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+		return '<div class="email-alert"><span>' + (channel.kind === 'discord' ? 'Discord channel' : 'Browser') + ', added ' + escapeHtml(added) + (channel.failing ? ' (last message failed)' : '') + '</span>' +
+			'<button class="btn-sm btn-danger" data-action="delete-channel" data-id="' + escapeHtml(channel.id) + '">Remove</button></div>';
+	}).join('');
 	document.getElementById('email-alerts-list').innerHTML = alerts.map(function(alert) {
 		return '<div class="email-alert"><span>' + escapeHtml(alert.name) + '</span>' +
 			'<button class="btn-sm btn-danger" data-action="delete-email-alert" data-id="' + escapeHtml(alert.id) + '">Remove</button></div>';
-	}).join('') || '<p style="color:var(--text-secondary);font-size:0.85rem">No alerts yet. Set the filters above the list, then choose Email me new ones.</p>';
+	}).join('') || '<p style="color:var(--text-secondary);font-size:0.85rem">No alerts yet. Set the filters above a list, then choose Alert me to new ones.</p>';
 }
 
 function loadAlertsConfig() {

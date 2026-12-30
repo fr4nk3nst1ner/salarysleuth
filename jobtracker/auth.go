@@ -407,7 +407,7 @@ func handleAuthCheck(w http.ResponseWriter, r *http.Request) {
 		"username":      user.Username,
 		"role":          user.Role,
 		"alerts":        !user.selfRegistered(),
-		"email_alerts":  emailEnabled(),
+		"email_alerts":  alertsEnabled(),
 	})
 }
 
