@@ -364,7 +364,25 @@ writers against this JSON storage.
 The container starts as root only to hand `data/` to an ordinary user, then runs
 the tracker and scraper as that user: the owner of `data/`, or ID 10001 if that
 is root. `config.yaml` must be readable by that user (`chmod 644`). Memory is
-limited to 1 GB.
+limited to 1 GB. The container's files are read-only apart from `data/` and an
+in-memory `/tmp`.
+
+On a server that also runs other things, keep the container off its private
+networks, so that a break-in can't spread to them. In
+`docker-compose.override.yml`:
+
+```yaml
+services:
+  web:
+    cap_add: [NET_ADMIN] # Only for setting the rules, before the tracker starts.
+    environment:
+      NETWORK_GUARD: "on"
+      NETWORK_GUARD_ALLOW: "10.0.0.5:4318" # Private address:port pairs it still needs.
+      NETWORK_GUARD_FROM: "172.20.0.10"    # Who may connect, such as your proxy. Empty means anyone.
+```
+
+The internet stays reachable. Both lists are separated by spaces. If the rules
+can't be set, the container stops instead of running without them.
 
 Pull requests build this setup and check its health, sign-in, stored data and
 backup/restore. They don't run a live scrape in Docker.

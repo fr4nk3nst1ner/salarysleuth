@@ -1,10 +1,17 @@
 # Build both modules together; version matches the locally checked Go toolchain.
-FROM golang:1.27.5-bookworm
+FROM golang:1.27.5-bookworm AS build
 WORKDIR /build
 COPY . .
-RUN CGO_ENABLED=0 go build -mod=vendor -o /app/salarysleuth ./cmd/salarysleuth
+RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -o /out/salarysleuth ./cmd/salarysleuth
 WORKDIR /build/jobtracker
-RUN CGO_ENABLED=0 go build -mod=vendor -o /app/jobtracker .
+RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -o /out/jobtracker .
+
+# The running image has no compiler, source or package cache for an intruder to use.
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl nftables tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
+COPY --from=build /out/ /app/
 # findConfigPath checks /app/config.yaml; Compose mounts this same path.
 COPY jobtracker/config.yaml /app/config.yaml
 COPY jobtracker/docker-entrypoint.sh /app/entrypoint.sh

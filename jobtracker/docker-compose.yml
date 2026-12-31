@@ -18,6 +18,9 @@ x-tracker: &tracker
   cap_drop: [ALL]
   cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
   security_opt: ["no-new-privileges:true"]
+  # Only the data folder and an in-memory /tmp, which can't run programs, are writable.
+  read_only: true
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
   mem_limit: 1g
   pids_limit: 256
 
