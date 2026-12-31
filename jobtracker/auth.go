@@ -191,6 +191,8 @@ func saveTokensUnsafe(store *TokenStoreData) error {
 
 // --- Session management ---
 
+const maxSessions = 10 // Of one account at once.
+
 func createSession(username, role string) string {
 	b := make([]byte, 32)
 	rand.Read(b)
@@ -198,6 +200,21 @@ func createSession(username, role string) string {
 
 	sessionMu.Lock()
 	defer sessionMu.Unlock()
+	for held := 0; ; held = 0 { // Forget the oldest of too many.
+		oldest := ""
+		for other, session := range sessions {
+			if session.Username == username {
+				held++
+				if oldest == "" || session.CreatedAt.Before(sessions[oldest].CreatedAt) {
+					oldest = other
+				}
+			}
+		}
+		if held < maxSessions {
+			break
+		}
+		delete(sessions, oldest)
+	}
 	sessions[token] = &Session{
 		Username:  username,
 		Role:      role,
@@ -270,7 +287,7 @@ func isValidUsername(s string) bool {
 
 func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !authenticationAvailable(w) {
+		if !authenticationAvailable(w) || !changeAllowed(w, r) {
 			return
 		}
 		if !isAuthEnabled() {
@@ -295,7 +312,7 @@ func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 func requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !authenticationAvailable(w) {
+		if !authenticationAvailable(w) || !changeAllowed(w, r) {
 			return
 		}
 		if !isAuthEnabled() {
@@ -464,11 +481,23 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "Invalid request", http.StatusBadRequest)
 		return
 	}
+	if fromAnotherSite(r) { // It could sign a visitor in to an account of its own.
+		jsonError(w, "Open this site to sign in", http.StatusForbidden)
+		return
+	}
 	req.Username = strings.TrimSpace(req.Username)
 	if req.Username == "" || req.Password == "" {
 		jsonError(w, "Username and password are required", http.StatusBadRequest)
 		return
 	}
+
+	// Only correct passwords count here, so nobody else can use up the allowance.
+	signIns := []usageRule{{"sign-in:" + req.Username, 30, time.Hour}}
+	uncount, stopped := tooManyTries(w, signIns)
+	if stopped {
+		return
+	}
+	uncount()
 
 	address := clientAddress(r)
 	undo, wait := loginLimit.begin(address, req.Username, time.Now())
@@ -542,6 +571,7 @@ func handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 	user = current
 	loginLimit.remember(address, user.Username, time.Now())
 	undo()
+	publicUsage.take(time.Now(), signIns)
 
 	signIn(w, r, user)
 
@@ -704,19 +734,16 @@ func (t RegistrationToken) usable(now time.Time) bool {
 	return t.Token != "" && !t.Used && !now.After(t.ExpiresAt)
 }
 
-func usernameTaken(us *UserStoreData, username string) (string, int) {
-	if _, exists := us.Users[username]; exists {
-		return "Username already taken", http.StatusConflict
-	}
-	return "", 0
-}
-
-// signupRefusal also keeps strangers from imitating a name in other capitals,
-// and from taking a deleted account's name to read the files it left behind.
 func signupRefusal(us *UserStoreData, username string) (string, int) {
 	if len(us.Users) >= maxAccounts {
 		return signupBusyMessage, http.StatusServiceUnavailable
 	}
+	return usernameTaken(us, username)
+}
+
+// usernameTaken also keeps people from imitating a name in other capitals, and
+// from taking a deleted account's name to read the files it left behind.
+func usernameTaken(us *UserStoreData, username string) (string, int) {
 	for name := range us.Users {
 		if strings.EqualFold(name, username) {
 			return "Username already taken", http.StatusConflict
@@ -982,13 +1009,7 @@ func handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		searches.revokeOwner(req.Username)
-		sessionMu.Lock()
-		for token, session := range sessions {
-			if session.Username == req.Username {
-				delete(sessions, token)
-			}
-		}
-		sessionMu.Unlock()
+		dropSessions(req.Username, "")
 		alertsMu.Lock()
 		err := os.Remove(userAlertFile(req.Username))
 		alertsMu.Unlock()

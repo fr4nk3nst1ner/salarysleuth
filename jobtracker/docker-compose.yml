@@ -13,6 +13,7 @@ x-tracker: &tracker
     SALARYSLEUTH_BIN: /app/salarysleuth
     WEB_PORT: "9090"
     WEB_BIND_HOST: "0.0.0.0"
+    GOMEMLIMIT: 700MiB # Reuse memory sooner when near the limit below.
   # The entrypoint needs these to hand the data to an ordinary user. The tracker
   # and scraper then run as that user, with none of them.
   cap_drop: [ALL]

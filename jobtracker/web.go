@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -148,11 +149,7 @@ func sanitizeConfigForPublic(cfg *AppConfig) map[string]interface{} {
 }
 
 func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
-	stored := storageSpan(r.Context(), "read saved scan")
-	store, err := readJobStore()
-	stored()
-	if err != nil {
-		http.Error(w, "Saved jobs unavailable; restore jobs.json before refreshing", http.StatusServiceUnavailable)
+	if _, stopped := tooManyTries(w, []usageRule{{"all-jobs:" + r.Header.Get("X-Auth-User"), 30, time.Minute}}); stopped {
 		return
 	}
 	cfg, err := LoadConfig()
@@ -160,27 +157,19 @@ func handleAPIJobs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Configuration invalid; check config.yaml", http.StatusServiceUnavailable)
 		return
 	}
-
-	// Tag all jobs
-	taggedJobs := addPageFacts(rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), true))
-
-	// Sanitize config to only include display information
-	sanitizedConfig := sanitizeConfigForPublic(cfg)
-
-	response := struct {
-		LastUpdated time.Time              `json:"last_updated"`
-		Jobs        []TaggedJob            `json:"jobs"`
-		Config      map[string]interface{} `json:"config"`
-	}{
-		LastUpdated: store.LastUpdated,
-		Jobs:        taggedJobs,
-		Config:      sanitizedConfig,
+	list := currentMainList(r, cfg)
+	if list.err != nil {
+		http.Error(w, "Saved jobs unavailable; restore jobs.json before refreshing", http.StatusServiceUnavailable)
+		return
 	}
-
+	updated, _ := json.Marshal(list.updated)
+	settings, err := json.Marshal(sanitizeConfigForPublic(cfg)) // Only what is shown.
+	if err != nil {
+		http.Error(w, "Configuration invalid; check config.yaml", http.StatusServiceUnavailable)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
-	// Remove wildcard CORS for better security
-	// If you need CORS, set specific domain: w.Header().Set("Access-Control-Allow-Origin", "https://yourdomain.com")
-	json.NewEncoder(w).Encode(response)
+	writeShared(w, slices.Concat([]byte(`{"last_updated":`), updated, []byte(`,"jobs":`), list.jobs, []byte(`,"config":`), settings, []byte("}")))
 }
 
 func generateEntryID() string {

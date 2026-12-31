@@ -30,6 +30,7 @@ type pageList struct {
 	version string
 	jobs    []byte // Every job, as JSON.
 	first   []byte // A firstList, as JSON.
+	err     error  // The saved jobs couldn't be read.
 }
 
 // pageListSource is what a list was made from.
@@ -74,7 +75,7 @@ func currentMainList(r *http.Request, cfg *AppConfig) *pageList {
 		store = JobStore{}
 	}
 	list := newPageList(store, cfg)
-	list.source = source
+	list.source, list.err = source, readErr
 	if err == nil && readErr == nil {
 		mainListCache.list = list
 	}
@@ -167,5 +168,5 @@ func handleMainList(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(list.jobs)
+	writeShared(w, list.jobs)
 }

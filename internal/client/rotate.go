@@ -52,7 +52,7 @@ func CreateRotatingHTTPClient() (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &http.Client{Transport: rotating, Timeout: timeout}, nil
+	return &http.Client{Transport: rotating, Timeout: timeout, CheckRedirect: sameSiteOnly}, nil
 }
 
 // rotator sends each request through the next address of a SOCKS5 proxy name

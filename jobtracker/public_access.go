@@ -102,9 +102,20 @@ func requireInvited(next http.HandlerFunc) http.HandlerFunc {
 	})
 }
 
-// fromAnotherSite stops other websites from spending a visitor's allowance.
+// fromAnotherSite stops other websites, and other sites on this one's domain,
+// from acting for a visitor. Programs and old browsers don't send the header.
 func fromAnotherSite(r *http.Request) bool {
-	return r.Header.Get("Sec-Fetch-Site") == "cross-site"
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site == "cross-site" || site == "same-site"
+}
+
+// changeAllowed refuses changes that another site makes with a visitor's cookie.
+func changeAllowed(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && fromAnotherSite(r) {
+		jsonError(w, "Open this site to do that", http.StatusForbidden)
+		return false
+	}
+	return true
 }
 
 // --- Usage limits ---
