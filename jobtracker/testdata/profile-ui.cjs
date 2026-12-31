@@ -13,8 +13,11 @@ const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), w
 // Skills, by any usual name.
 let got = fit(job({ skills: ['Kubernetes', 'Apache Spark', 'Python', 'Go'], years: 5 }), { skills: ['k8s', 'spark', 'PYTHON'], years: 5 });
 same([got.met, got.named, got.missing, got.gaps, got.good], [4, 5, ['Go'], [], true]);
-assert.match(context.renderFit(got), /You match 4 of 5<\/strong> things we could compare. Missing: Go\.</);
+assert.match(context.renderFit(got), /You match 4 of 5<\/strong> things we could compare. You have: Kubernetes, Apache Spark, Python. Missing: Go\.</);
 same(fit(job({ skills: ['constructor'] }), { skills: ['python'] }).met, 0, 'no match by accident');
+
+assert(fit(job({ years: 8 }), { years: 9 }).score > fit(job({ years: 1 }), { years: 9 }).score, 'a job far below their experience comes later');
+assert(fit(job({ years: 1 }), { years: 30 }).score > fit(job({ years: 31 }), { years: 30 }).score, 'but before one that asks for more');
 
 // Things that rule someone out, and things that don't.
 const stops = (details, p) => { const f = fit(job(details), p); return [f.stops.length, f.good]; };

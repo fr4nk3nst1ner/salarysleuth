@@ -63,6 +63,7 @@ func startWebServer() {
 	http.HandleFunc("/api/alerts/email", requireAuth(limitWrites(handleEmailAlerts)))
 	http.HandleFunc("/api/alerts/latest", handleLatestAlert)
 	http.HandleFunc("/worker.js", handleWorker)
+	http.HandleFunc(resumeReaderAddress, handleResumeReader)
 	http.HandleFunc("/manifest.webmanifest", handleManifest)
 	http.HandleFunc("/email/stop", handleStopEmail)
 	http.HandleFunc("/api/alerts/config", requireInvited(handleAlertsConfig))

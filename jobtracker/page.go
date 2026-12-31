@@ -49,7 +49,7 @@ func buildIndexPage() string {
 	for _, name := range pageScripts {
 		script.WriteString(pageFile(name) + "\n")
 	}
-	return strings.NewReplacer("{{STYLE}}", pageFile("style.css"), "{{SCRIPT}}", script.String()).Replace(pageFile("index.html"))
+	return strings.NewReplacer("{{STYLE}}", pageFile("style.css"), "{{SCRIPT}}", strings.Replace(script.String(), "{{RESUME_READER}}", resumeReaderAddress+resumeReaderVersion+"/reader.mjs", 1)).Replace(pageFile("index.html"))
 }
 
 func handleIndex(w http.ResponseWriter, r *http.Request) {

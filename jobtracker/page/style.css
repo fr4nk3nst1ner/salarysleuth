@@ -855,8 +855,18 @@ footer a { text-decoration: none; }
 .job-fit.good { border-left-color: var(--accent-primary); }
 .job-fit strong { color: var(--text-primary); font-weight: 600; }
 #profile-panel .auth-hint { text-align: left; }
+.resume-box { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.75rem 0; padding: 0.75rem; border: 1px dashed var(--border-color); border-radius: 8px; }
+.resume-box .auth-hint { margin: 0; }
+.resume-box details, .resume-box p { flex-basis: 100%; margin: 0; font-size: 0.85rem; }
+.resume-box summary { cursor: pointer; color: var(--text-secondary); }
+.resume-box textarea { width: 100%; margin: 0.5rem 0; padding: 0.6rem 0.75rem; font: inherit; border: 1px solid var(--border-color); background: var(--bg-card); resize: vertical; }
+.resume-box p:empty { display: none; }
+.resume-file { position: relative; overflow: hidden; }
+.resume-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.resume-file:has(input:focus-visible) { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 .profile-form textarea { padding: 0.6rem 0.75rem; font: inherit; font-size: 0.9rem; resize: vertical; }
 .offer-message { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-soft); }
 .offer-message h4 { margin: 0 0 0.5rem; }
 .offer-message textarea { width: 100%; height: auto; min-height: 15rem; margin-top: 0.35rem; padding: 0.75rem; font: inherit; line-height: 1.5; resize: vertical; }
 .offer-message .auth-hint { text-align: left; }
+.profile-form textarea, .resume-box textarea { height: auto; min-height: 4.5rem; max-height: 16rem; field-sizing: content; }

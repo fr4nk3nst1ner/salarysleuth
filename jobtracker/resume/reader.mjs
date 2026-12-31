@@ -1,0 +1,265 @@
+// Reads a resume in the visitor's browser, in a worker of its own. The server
+// sends it with rules that allow no network access beyond loading these scripts,
+// and a worker has no page or cookies, so a harmful file has nothing to reach. Only skills from our own list
+// and a number of years come back, never the text.
+import { skillNames, wordSkills } from './skills.mjs';
+
+const maxText = 300000, maxUnpacked = 20 << 20, maxPages = 30;
+
+class Problem extends Error {} // Its message is for the visitor.
+
+// --- Getting the text out ---
+
+async function textOf(file) {
+	const bytes = new Uint8Array(await file.arrayBuffer());
+	const starts = signature => [...signature].every((letter, i) => bytes[i] === letter.charCodeAt(0));
+	if (new TextDecoder('latin1').decode(bytes.subarray(0, 1024)).includes('%PDF-')) return pdfText(bytes);
+	if (starts('PK\u0003\u0004')) return wordText(bytes);
+	if (starts('\u00d0\u00cf\u0011\u00e0')) throw new Problem('This is an older Word file, or has a password. Save it as .docx or PDF, or paste the text.');
+	if (starts('{\\rtf') || bytes.subarray(0, 4096).includes(0)) throw new Problem('Only PDF, Word (.docx) and plain text files can be read. You can also paste the text.');
+	return new TextDecoder().decode(bytes);
+}
+
+async function pdfText(data) {
+	const [pdf, worker] = await Promise.all([import('./pdf.min.mjs'), import('./pdf.worker.min.mjs')]);
+	globalThis.pdfjsWorker = worker; // Work here rather than start another worker.
+	let doc;
+	try {
+		doc = await pdf.getDocument({ data, isEvalSupported: false, useWorkerFetch: false, useWasm: false, enableXfa: false, disableFontFace: true, useSystemFonts: false, isOffscreenCanvasSupported: false, isImageDecoderSupported: false, verbosity: 0 }).promise;
+	} catch (err) {
+		throw new Problem(err && err.name === 'PasswordException' ? 'This PDF has a password. Save a copy without one, or paste the text.' : 'This PDF could not be read. Try pasting the text instead.');
+	}
+	let text = '';
+	for (let i = 1; i <= Math.min(doc.numPages, maxPages) && text.length < maxText; i++) {
+		const { items } = await (await doc.getPage(i)).getTextContent();
+		for (const item of items) text += (item.str || '') + (item.hasEOL ? '\n' : '');
+		text += '\n';
+	}
+	if (text.replace(/\s/g, '').length < 50) throw new Problem('This PDF holds a picture of the text, not the text itself. Paste the text instead.');
+	return text;
+}
+
+// A .docx is a zip file, and its text is in one XML file inside it.
+async function wordText(bytes) {
+	const broken = () => new Problem('This Word file could not be read. Try pasting the text instead.');
+	const view = new DataView(bytes.buffer), names = new TextDecoder();
+	let end = bytes.length - 22;
+	while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+	if (end < 0) throw broken();
+	try {
+		let at = view.getUint32(end + 16, true);
+		for (let left = view.getUint16(end + 10, true); left > 0; left--) {
+			if (view.getUint32(at, true) !== 0x02014b50) throw broken();
+			const nameLength = view.getUint16(at + 28, true);
+			if (names.decode(bytes.subarray(at + 46, at + 46 + nameLength)) === 'word/document.xml') {
+				const method = view.getUint16(at + 10, true), size = view.getUint32(at + 20, true), local = view.getUint32(at + 42, true);
+				const from = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+				return xmlText(await unpack(bytes.subarray(from, from + size), method));
+			}
+			at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+		}
+	} catch (err) {
+		throw err instanceof Problem ? err : broken();
+	}
+	throw new Problem('Only PDF, Word (.docx) and plain text files can be read. You can also paste the text.');
+}
+
+// A small file can unpack to a huge one, so this stops early.
+async function unpack(packed, method) {
+	if (method !== 0 && method !== 8) throw new Error('unknown packing');
+	const stream = new Blob([packed]).stream();
+	const reader = (method === 8 ? stream.pipeThrough(new DecompressionStream('deflate-raw')) : stream).getReader();
+	const decoder = new TextDecoder();
+	let text = '', size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) return text + decoder.decode();
+		size += value.length;
+		if (size > maxUnpacked) {
+			reader.cancel().catch(() => {});
+			throw new Problem('This Word file is too large. Paste the text instead.');
+		}
+		text += decoder.decode(value, { stream: true });
+	}
+}
+
+function xmlText(xml) {
+	const marks = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+	let text = '', inText = false;
+	for (const part of xml.split('<')) { // Each part is a tag, then what follows it.
+		const close = part.indexOf('>'), tag = part.slice(0, close).split(/[\s/]/)[part[0] === '/' ? 1 : 0];
+		if (tag === 'w:t') inText = part[0] !== '/' && part[close - 1] !== '/';
+		else if (tag === 'w:p' && part[0] === '/' || tag === 'w:br' || tag === 'w:cr') text += '\n';
+		else if (tag === 'w:tab') text += '\t';
+		if (inText) text += part.slice(close + 1);
+		if (text.length > maxText) break;
+	}
+	return text.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(lt|gt|quot|apos|amp));/gi, (all, decimal, hex, name) => {
+		if (name) return marks[name.toLowerCase()];
+		const code = decimal ? Number(decimal) : parseInt(hex, 16);
+		return code <= 0x10ffff ? String.fromCodePoint(code) : '';
+	});
+}
+
+// --- Skills, by the same rules as skillsIn in internal/utils/skills.go ---
+
+const skillWord = /\.?[\p{L}\p{N}][\p{L}\p{N}+#&]*(?:\.[\p{L}\p{N}][\p{L}\p{N}+#]*)*/gu;
+const languageHint = /\b(?:programming|languages?|coding|code in|scripting|written in|proficien\w+|fluen\w+|developer|frameworks?|required|a plus)\b/i;
+const listBefore = /^$|[,/(:;|•]\s*$|\b(?:and|or|of|in|with|as|using|like|e\.g\.,?|knows?|modern)\s*$/i;
+const listAfter = /^\s*(?:[,/):;|.•]|$|\(|(?:and|or|programming|language|languages|developer|development|code|experience|for|scripting|preferred|required|is|are|skills)\b)/i;
+
+const skillsByWords = new Map();
+let longestSkill = 1;
+for (const names of skillNames) {
+	let written = names.split('|'), name = written[0];
+	if (name.includes('>')) [written[0], name] = name.split('>');
+	for (const words of written.map(text => text.toLowerCase().match(skillWord))) {
+		skillsByWords.set(words.join(' '), name);
+		longestSkill = Math.max(longestSkill, words.length);
+	}
+}
+
+export const skillsIn = line => hitsIn(line).map(hit => hit.name);
+
+function hitsIn(line) {
+	const words = [...line.matchAll(skillWord)].map(found => ({ text: found[0], from: found.index, to: found.index + found[0].length }));
+	const joined = (from, to) => words.slice(from + 1, to).every((word, i) => [' ', '-', '/'].includes(line.slice(words[from + i].to, word.from)));
+	let sure = [], unsure = [];
+	for (let i = 0; i < words.length; i++) {
+		const { text, from, to } = words[i];
+		let found = false;
+		for (let n = Math.min(longestSkill, words.length - i); n > 0 && !found; n--) {
+			const name = joined(i, i + n) && skillsByWords.get(words.slice(i, i + n).map(word => word.text.toLowerCase()).join(' '));
+			if (name) {
+				sure.push({ word: i, name, from, text: line.slice(from, words[i + n - 1].to) });
+				i += n - 1;
+				found = true;
+			}
+		}
+		if (!found && Object.hasOwn(wordSkills, text) && listBefore.test(line.slice(Math.max(0, from - 40), from)) && listAfter.test(line.slice(to, to + 40))) unsure.push({ word: i, name: wordSkills[text], text });
+	}
+	if (unsure.length && (sure.length || unsure.length > 1 || languageHint.test(line))) sure = sure.concat(unsure).sort((a, b) => a.word - b.word);
+	return sure;
+}
+
+// Written like this, these are skills. They are also words or short names from
+// other work ("CAD" is a heart disease too), so they need technical company.
+const doubtful = /^(?:SOAR|dbt|DBT|Workday|Rails|ROS|ROS2|CAD|PCI|ELT|Wiz|Hive|Looker|Envoy|RAG|JAX|Amplitude|Burp|Agile|Git)$/;
+const anyCase = new RegExp(doubtful.source, 'i');
+const denied = /\b(?:no|without|limited|little)\s+(?:[\w-]+\s+){0,2}(?:experience|knowledge|exposure|background)\b[^.;\n]*/gi;
+
+function skillsOf(text) {
+	const found = new Map(), ordinary = new Set(Object.values(wordSkills)); // Name to whether it is certain.
+	const lines = text.replace(denied, ' ').split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+	const add = hit => {
+		const odd = anyCase.test(hit.text);
+		if (!odd) found.set(hit.name, true);
+		else if (doubtful.test(hit.text) && !found.has(hit.name)) found.set(hit.name, false);
+	};
+	lines.forEach((line, i) => {
+		hitsIn(line).forEach(add);
+		// A name of several words can start on one line and end on the next.
+		const end = line.split(' ').slice(-longestSkill).join(' '), next = (lines[i + 1] || '').split(' ').slice(0, longestSkill).join(' ');
+		if (next) hitsIn(end + ' ' + next).filter(hit => hit.from < end.length && hit.from + hit.text.length > end.length && !ordinary.has(hit.name)).forEach(add);
+	});
+	const certain = [...found.values()].filter(Boolean).length;
+	return [...found].filter(([, sure]) => sure || certain > 1).map(([name]) => name);
+}
+
+// --- Years of work. Too many would hide jobs, so what isn't clearly work is left out ---
+
+const monthNames = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const year = '((?:19|20)\\d\\d)', month = '(?:(' + monthNames.join('|') + ')[a-z]{0,6}\\.?,?\\s+|(0?[1-9]|1[0-2])\\s?[/.]\\s?)?', until = '\\s*(?:-|to|until|through)\\s*', still = '(present|current|now|today|ongoing)';
+const dates = new RegExp('(?<![\\d/.-])' + month + year + until + '(?:' + month + year + '(?!\\d)|' + still + ')', 'gi');
+
+// Writes every date the way "dates" reads them: a month and four numbers.
+function plainDates(text) {
+	const monthOnly = '(0?[1-9]|1[0-2])', short = '[\'’](\\d\\d)(?!\\d)', century = two => (Number(two) > 50 ? '19' : '20') + two;
+	return text.replace(/[‐‑‒–—―−]/g, '-')
+		.replace(new RegExp('(?<!\\d)' + year + '-(0[1-9]|1[0-2])(' + until + ')(?:' + year + '-(0[1-9]|1[0-2])(?!\\d)|' + still + ')', 'gi'), (all, y1, m1, to, y2, m2, now) => m1 + '/' + y1 + to + (now || m2 + '/' + y2))
+		.replace(new RegExp('(?<!\\d)' + monthOnly + '/\\d{1,2}/' + year, 'g'), '$1/$2')
+		.replace(new RegExp('(?<!\\d)\\d{1,2}/' + monthOnly + '/' + year, 'g'), '$1/$2')
+		.replace(new RegExp('\\b(' + monthNames.join('|') + ')([a-z]{0,6}\\.?)\\s*' + short, 'gi'), (all, name, rest, two) => name + rest + ' ' + century(two))
+		.replace(new RegExp('(?<![\\d/])' + monthOnly + '/(\\d\\d)(' + until + ')(?:' + monthOnly + '/(\\d\\d)(?![\\d/])|' + still + ')', 'gi'), (all, m1, y1, to, m2, y2, now) => m1 + '/' + century(y1) + to + (now || m2 + '/' + century(y2)));
+}
+
+const otherPart = /^(?:education|educational|academics?|schooling|training|coursework|certifications?|certificates|licen[sc]es|licensure|volunteer|volunteering|community|charity|extracurriculars?|activities|leadership|projects|publications|presentations|talks|speaking|patents|awards|honou?rs|references|memberships?|affiliations|interests|hobbies|qualifications)$/;
+const alongside = /^(?:and|of|or|the|history|background|continuing|side|personal|professional|academic|other|additional|relevant|open|source|involvement|engagement|service|work|experience|development|credentials|studies|degrees|roles|positions)$/;
+const summaryPart = /^(?:(?:professional|career|executive|personal)\s+)?(?:summary|profile|objective|overview|about(?: me)?)$/;
+const workPart = /^(?:(?!of\b|with\b|in\b|no\b|years?\b|and\b)[\p{L}-]+ (?:(?:and|&) )?){0,3}(?:experience|employment|internships)(?: history| record)?$|^(?:(?:work|career|job|employment) history|employment|work|career|professional (?:background|history)|military service|positions held)$/u;
+
+// What a heading starts: 'work', 'mixed' (work and school), 'summary', 'other',
+// or '' for a line that is no heading, or one inside a job, like "Key Projects".
+function headingOf(line) {
+	const start = /^\W*education\s*:/i.test(line) ? 'education' : line;
+	const plain = start.replace(/[^\p{L}& -]+/gu, ' ').replace(/\s+/g, ' ').trim(), words = plain.toLowerCase().split(/[ &]+/).filter(Boolean);
+	if (!words.length || words.length > 6 || /\d/.test(start) || !/^(?:\p{Lu}|education$)/u.test(plain)) return '';
+	const lower = plain.toLowerCase();
+	if (words.some(word => otherPart.test(word)) && words.every(word => otherPart.test(word) || alongside.test(word))) {
+		return /\b(?:experience|employment|work history)\b/.test(lower) && /\beducation\b/.test(lower) ? 'mixed' : 'other';
+	}
+	if (/^professional (?:service|development)$/.test(lower)) return 'other';
+	return summaryPart.test(lower) ? 'summary' : workPart.test(lower) ? 'work' : '';
+}
+
+const school = /\b(?:b\.?\s?[as]|b\.?sc|bsn|b\.?eng|m\.?\s?[as]|m\.?sc|mba|ph\.?\s?d|bachelor\S*|master'?s|associate'?s|degree|diploma|ged|gpa|university|college|school|institute of technology|U)\b(?!\+)/i;
+const elsewhere = /\b(?:teams?|combined|collective|collectively|coached|mentored|hired|trained|recruited|supervised|firm|company|agency|whose|clients?|customers?)\b/i;
+const stated = /\b(\d{1,2})\s*\+?\s*(?:years?|yrs?)['’]?\s+(?:of\s+)?((?:[\w/&,-]+\s+){0,5}?)experience\b/gi;
+
+export function yearsOf(text, now = new Date()) {
+	const thisMonth = now.getFullYear() * 12 + now.getMonth();
+	const parts = [{ kind: 'top', lines: [] }]; // Split at the headings.
+	for (const line of plainDates(text.replace(/[^\S\n]{4,}/g, '   ').replace(/\n\s*\n/g, '\n')).split('\n')) {
+		const kind = headingOf(line);
+		if (kind) parts.push({ kind, lines: [] });
+		else parts[parts.length - 1].lines.push(line);
+	}
+	const headed = parts.some(part => part.kind === 'work' || part.kind === 'mixed'), worked = new Set();
+	for (const { kind, lines } of parts) {
+		if (headed ? kind !== 'work' && kind !== 'mixed' : kind !== 'top') continue;
+		const body = lines.join('\n'), dated = line => line.slice(0, 400).search(dates) >= 0;
+		const starts = [];
+		lines.reduce((at, line) => (starts.push(at), at + line.length + 1), 0);
+		let i = 0;
+		for (const found of body.matchAll(dates)) {
+			while (i + 1 < lines.length && starts[i + 1] <= found.index) i++;
+			// Two columns can share a line, with a wide gap between them.
+			const at = found.index - starts[i], line = lines[i].slice(Math.max(0, at - 200), at + 200), before = line.slice(0, Math.min(at, 200)), column = before.split(/\s{3,}|\t/).pop(), later = column !== before;
+			const around = [column + found[0]].concat(kind === 'work' ? [] : (/\p{L}{3}/u.test(line.replace(found[0], '')) ? [lines[i - 1]] : [lines[i - 1], lines[i + 1]]).filter(near => near && !dated(near)).map(near => near.slice(0, 400)));
+			if ((kind !== 'work' || later) && around.some(near => school.test(near))) continue;
+			// "Analyzed data from 1995 to 2015" is no job, but "worked there from" is.
+			if (/\b(?:from|between|during|covering|spanning)\s+$/i.test(before) && !/^\W*(?:i\s+)?(?:worked|employed|served)\b/i.test(before)) continue;
+			const [, nameFrom, numberFrom, yearFrom, nameTo, numberTo, yearTo] = found;
+			const monthOf = (name, number) => name ? monthNames.indexOf(name.toLowerCase()) : number ? number - 1 : -1;
+			const from = yearFrom * 12 + Math.max(0, monthOf(nameFrom, numberFrom));
+			// Without a month, 2016 to 2019 is taken as three years.
+			const to = yearTo ? yearTo * 12 + monthOf(nameTo, numberTo) + 1 : thisMonth + 1;
+			if (from <= thisMonth && to - from <= 50 * 12) for (let m = from; m < Math.min(to, thisMonth + 1); m++) worked.add(m); // Jobs at the same time count once.
+		}
+	}
+	let years = Math.floor(worked.size / 12), from = worked.size ? 'dates' : '';
+	// People sum up their own years at the top. Further down, it is often someone else's.
+	const top = parts.filter(part => part.kind === 'top' || part.kind === 'summary').map(part => part.lines.slice(0, 15).join(' ')).join('. ');
+	for (const sentence of top.split(/[.!?;•]\s/)) {
+		for (const found of sentence.matchAll(stated)) {
+			const others = elsewhere.test(sentence.slice(0, found.index) + ' ' + found[2]) || /^\s+(?:across|among|between)\b/i.test(sentence.slice(found.index + found[0].length));
+			if (!others && Number(found[1]) > years && Number(found[1]) <= 60) { years = Number(found[1]); from = 'words'; }
+		}
+	}
+	return from ? { years, from } : {};
+}
+
+export async function readResume({ file, text }) {
+	text = (file ? await textOf(file) : String(text)).normalize('NFKC').replace(/\r\n?/g, '\n').slice(0, maxText).replace(/[^\S\n]{4,}/g, '   ');
+	const { years, from } = yearsOf(text);
+	return { skills: skillsOf(text), years, from };
+}
+
+if (typeof WorkerGlobalScope !== 'undefined') {
+	addEventListener('message', event => {
+		if (!event.data || !event.data.resume) return;
+		readResume(event.data.resume).then(found => postMessage({ found }), err => {
+			postMessage({ problem: err instanceof Problem ? err.message : 'This file could not be read. Try pasting the text instead.' });
+		});
+	}, { once: true });
+}
