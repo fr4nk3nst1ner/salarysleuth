@@ -310,7 +310,7 @@ function showSearchResults(results, query) {
 	document.getElementById('close-search-results').classList.remove('hidden');
 	document.getElementById('filter-exact-match-group').style.display = '';
 	toggleSearchFilters(true);
-	applyFilters();
+	applyFiltersInPlace();
 }
 
 function closeSearchResults() {

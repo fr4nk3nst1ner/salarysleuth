@@ -107,7 +107,7 @@ func LoadConfig() (*AppConfig, error) {
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		// Return default config if file not found
-		return getDefaultConfig(), nil
+		return defaultConfig(), nil
 	}
 
 	var cfg AppConfig
@@ -136,6 +136,8 @@ func findConfigPath() string {
 
 	return "config.yaml"
 }
+
+var defaultConfig = sync.OnceValue(getDefaultConfig)
 
 func getDefaultConfig() *AppConfig {
 	return &AppConfig{
@@ -269,6 +271,8 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 		}
 	}
 
+	sort.Strings(tags.Categories) // The same each time, so an unchanged list stays the same.
+
 	// Executive, management, senior IC, mid, junior; other custom levels follow by ID.
 	levelTitle := productManager.ReplaceAllString(titleLower, "product")
 	levelIDs := []string{"executive", "management", "senior", "mid", "junior"}
@@ -310,6 +314,8 @@ func TagJob(job Job, cfg *AppConfig) TaggedJob {
 			}
 		}
 	}
+
+	sort.Strings(tags.Certifications)
 
 	// Check remote
 	for _, kw := range cfg.Filters.Remote.Keywords {

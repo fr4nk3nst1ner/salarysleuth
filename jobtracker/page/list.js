@@ -1,4 +1,6 @@
-const allJobs = {{ALL_JOBS}};
+// The page comes with the roles it shows first; loadMainList gets the rest.
+const firstList = {{FIRST_LIST}};
+var allJobs = firstList.jobs, listReady = false, listFailed = false;
 const appConfig = {{APP_CONFIG}};
 
 function initFilters() {
@@ -36,26 +38,89 @@ function initFilters() {
 		});
 	}
 
-	// Populate source filter from available job data
 	var sourceSelect = document.getElementById('filter-source');
-	var sources = {};
-	allJobs.forEach(function(j) {
-		if (j.job.source) sources[j.job.source] = true;
-	});
-	Object.keys(sources).sort().forEach(function(src) {
+	firstList.sources.forEach(function(src) {
 		var opt = document.createElement('option');
 		opt.value = src;
 		opt.textContent = src.charAt(0).toUpperCase() + src.slice(1);
 		sourceSelect.appendChild(opt);
 	});
 
-	listPlaces();
-
 	// Best paid first. Jobs that post no pay follow instead of being hidden.
 	document.getElementById('filter-sort').value = 'salary_high';
 }
 
-function applyFilters() {
+function loadMainList(triesLeft) {
+	listFailed = false;
+	fetch(firstList.address, { credentials: 'same-origin' })
+		.then(function(res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+		.then(function(jobs) {
+			allJobs = jobs;
+			listReady = true;
+			listPlaces();
+			seenBefore = startVisit(allJobs, Date.now(), cameBackItself);
+			if (viewingSearchResults || resultsCleared) return;
+			applyFiltersInPlace();
+			if (filteredEarly) recordFilters();
+		})
+		.catch(function(err) {
+			if (listReady) throw err; // Not about loading.
+			if (triesLeft > 0) { setTimeout(function() { loadMainList(triesLeft - 1); }, 2000); return; }
+			listFailed = true;
+			if (!viewingSearchResults && !resultsCleared) applyFilters();
+		});
+}
+
+// Until the whole list is here, only the unfiltered list can be shown.
+function showFirstJobs() {
+	updateFilterCount();
+	rememberFilters();
+	listSkills(allJobs);
+	document.getElementById('pay-summary').textContent = listFailed ? 'Only part of the list loaded.' : 'Loading jobs...';
+	var plain = !filterLink() && !profile && !document.getElementById('filter-new').checked;
+	document.getElementById('stat-total').textContent = firstList.total;
+	document.getElementById('stat-showing').textContent = plain ? firstList.showing : '\u2026';
+	var again = '<p>Only part of the list loaded. <button class="link-btn" data-action="load-list">Try again</button></p>';
+	if (plain) renderJobs(groupJobs(allJobs));
+	else document.getElementById('jobs-container').innerHTML = '<div class="empty-state">' + (listFailed ? again : '<div class="searching-spinner"></div><h2>Loading jobs...</h2>') + '</div>';
+	if (plain && listFailed) document.getElementById('jobs-container').insertAdjacentHTML('beforeend', '<div class="empty-state">' + again + '</div>');
+}
+
+// Reloading or going back returns to the same place in the same list. The
+// browser can't do that by itself while most of the list is still to come. The
+// place is counted from the top of the list, as what is above it can grow.
+var movedAlready = false;
+['wheel', 'touchmove', 'keydown', 'pointerdown'].forEach(function(name) { window.addEventListener(name, function() { movedAlready = true; }, { passive: true }); });
+window.addEventListener('pagehide', function() {
+	try { sessionStorage.setItem('place', JSON.stringify({ link: location.hash, list: shownList(), y: intoList() })); } catch (err) {}
+});
+var leftAt = (function() {
+	try {
+		var left = JSON.parse(sessionStorage.getItem('place') || 'null');
+		var how = performance.getEntriesByType('navigation')[0];
+		return left && how && how.type !== 'navigate' && left.link === location.hash ? left : null;
+	} catch (err) { return null; }
+})();
+
+function shownList() { return viewingSearchResults ? readyList || 'search' : ''; }
+
+function intoList() { return Math.round(-document.getElementById('jobs-container').getBoundingClientRect().top); }
+
+function placeToReturnTo() {
+	if (!leftAt || leftAt.list !== shownList()) return 0; // That list may still come.
+	var place = movedAlready ? 0 : leftAt.y;
+	leftAt = null;
+	return place;
+}
+
+function applyFiltersInPlace() {
+	var place = placeToReturnTo();
+	applyFilters(place > 0);
+	if (place > 0) window.scrollBy(0, place - intoList());
+}
+
+function applyFilters(drawAll) {
+	if (!viewingSearchResults && !listReady) { showFirstJobs(); return; }
 	var filter = readFilters();
 	var sortBy = document.getElementById('filter-sort').value;
 	var exactMatch = document.getElementById('filter-exact-match').checked;
@@ -104,7 +169,7 @@ function applyFilters() {
 	updateFilterCount();
 	showNewCount();
 	rememberFilters();
-	renderJobs(groups);
+	renderJobs(groups, drawAll === true);
 	renderPay(baseJobs, filter);
 	document.getElementById('stat-showing').textContent = groups.length;
 }
@@ -122,14 +187,20 @@ function toggleFilters() {
 
 var filterHistoryTimer = null;
 
+var filteredEarly = false; // Before the whole list was here to count.
+
 function userApplyFilters() {
 	applyFilters();
-	if (!viewingSearchResults) {
-		var showing = document.getElementById('stat-showing').textContent;
-		// Wait until typing stops, so history gets the filter and not every letter.
-		clearTimeout(filterHistoryTimer);
-		filterHistoryTimer = setTimeout(function() { saveFilterHistory(parseInt(showing) || 0); }, 1000);
-	}
+	if (viewingSearchResults) return;
+	if (listReady) recordFilters(); else filteredEarly = true;
+}
+
+function recordFilters() {
+	filteredEarly = false;
+	var showing = document.getElementById('stat-showing').textContent;
+	// Wait until typing stops, so history gets the filter and not every letter.
+	clearTimeout(filterHistoryTimer);
+	filterHistoryTimer = setTimeout(function() { saveFilterHistory(parseInt(showing) || 0); }, 1000);
 }
 
 function postedPay(job) {
@@ -182,6 +253,7 @@ function findSkill(text) {
 function addSkill(text) {
 	if (!text.trim()) return;
 	var name = findSkill(text), chosen = chosenSkills();
+	if (!name && !viewingSearchResults && !listReady) { showToast('info', 'Still loading', 'The rest of the jobs are not here yet. Try again in a moment.'); return; }
 	if (!name) { showToast('info', 'Skill not found', 'No job in this list names "' + text.trim() + '".'); return; }
 	document.getElementById('skill-input').value = '';
 	if (chosen.some(function(skill) { return skill.toLowerCase() === name.toLowerCase(); })) return;
@@ -307,7 +379,8 @@ function listPlaces() {
 }
 
 // Newest job this browser had seen before this visit; 0 on a first visit.
-var seenBefore = startVisit(allJobs, Date.now(), reloadedItself());
+var cameBackItself = reloadedItself();
+var seenBefore = startVisit([], Date.now(), cameBackItself); // Again with the whole list, once it is here.
 
 // The page reloads itself every few minutes; that isn't someone visiting.
 function reloadedItself() {
@@ -335,7 +408,7 @@ function startVisit(jobs, now, automatic) {
 // Someone returning to a tab left open starts a new visit too.
 var lastActive = Date.now();
 function noteActivity() {
-	if (Date.now() - lastActive < 60000) return;
+	if (!listReady || Date.now() - lastActive < 60000) return;
 	lastActive = Date.now();
 	var since = startVisit(allJobs, lastActive);
 	if (since === seenBefore) return;
@@ -434,7 +507,12 @@ function copyFeed() {
 	}, show);
 }
 
-function renderJobs(groups) {
+// The first cards are drawn at once and the rest between other work, so that
+// typing in a filter stays quick in a long list.
+var firstCards = 24, moreCards = 80; // The first as in main_list.go.
+var lastCard = null, firstDrawn = '', drawing = 0;
+
+function renderJobs(groups, drawAll) {
 	var container = document.getElementById('jobs-container');
 
 	if (groups.length === 0) {
@@ -442,7 +520,25 @@ function renderJobs(groups) {
 		return;
 	}
 
-	container.innerHTML = groups.map(renderJobCard).join('');
+	var cards = function(from, to) { return groups.slice(from, to).map(renderJobCard).join(''); };
+	// For someone further down, a shorter list would move what they are reading.
+	var drawn = intoList() > 0 ? Math.max(firstCards, container.children.length) : firstCards;
+	var first = cards(0, drawn);
+	// The same first cards stay, with anything opened in them.
+	if (first !== firstDrawn || !lastCard || lastCard !== container.lastElementChild || container.children.length > drawn) container.innerHTML = first;
+	firstDrawn = first;
+	lastCard = container.lastElementChild;
+	var mine = ++drawing;
+	var more = function(count) {
+		// Something else has been drawn since, here or by a search.
+		if (mine !== drawing || lastCard !== container.lastElementChild) return;
+		container.insertAdjacentHTML('beforeend', cards(drawn, drawn + count));
+		drawn += count;
+		lastCard = container.lastElementChild;
+		if (drawn < groups.length) setTimeout(function() { more(moreCards); }, 16);
+	};
+	if (drawAll) more(groups.length);
+	else if (drawn < groups.length) setTimeout(function() { more(moreCards); }, 16);
 }
 
 var savedJobIDs = {};

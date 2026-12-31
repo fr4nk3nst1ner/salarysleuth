@@ -854,7 +854,7 @@ func handlePublicStyle(w http.ResponseWriter, r *http.Request) {
 
 func handleRobots(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	text := "User-agent: *\nDisallow: /api/\nDisallow: /login\nDisallow: /logout\nDisallow: /email/\n"
+	text := "User-agent: *\nAllow: " + mainListAddress + "\nDisallow: /api/\nDisallow: /login\nDisallow: /logout\nDisallow: /email/\n"
 	if address := siteURL(); address != "" {
 		text += "\nSitemap: " + address + "/sitemap.xml\n"
 	}

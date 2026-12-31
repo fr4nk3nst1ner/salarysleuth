@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func phase1Data(t *testing.T) {
@@ -59,7 +58,7 @@ func TestPhase1PublicConfiguration(t *testing.T) {
 	old := appConfig
 	appConfig = &cfg
 	t.Cleanup(func() { appConfig = old })
-	page := generateInteractiveHTML(nil, time.Time{}, &cfg)
+	page := generateInteractiveHTML(newPageList(JobStore{}, &cfg), &cfg)
 	response := httptest.NewRecorder()
 	handleAPIJobs(response, httptest.NewRequest("GET", "/api/jobs", nil))
 	for _, value := range []string{cfg.Telegram.BotToken, cfg.Telegram.ChatID} {

@@ -36,6 +36,7 @@ func startWebServer() {
 	http.HandleFunc("/robots.txt", handleRobots)
 	http.HandleFunc("/sitemap.xml", handleSitemap)
 	http.HandleFunc("/api/lists/", handleReadyList)
+	http.HandleFunc(mainListAddress, handleMainList)
 	http.HandleFunc("/api/count", handleCount)
 	http.HandleFunc("/api/refresh/status", handleRefreshStatus)
 	http.HandleFunc("/api/auth/register", handleRegister)
