@@ -167,6 +167,7 @@ func readPostedPay(ctx context.Context, links []string, found func(link string, 
 		return err
 	}
 	lines := bufio.NewScanner(output)
+	lines.Buffer(make([]byte, 4096), 64*1024*1024)
 	for lines.Scan() {
 		var read struct {
 			URL string
@@ -179,6 +180,11 @@ func readPostedPay(ctx context.Context, links []string, found func(link string, 
 			}
 			found(read.URL, read.posting)
 		}
+	}
+	if err := lines.Err(); err != nil {
+		command.Process.Kill() // The child may be blocked writing to the pipe.
+		command.Wait()
+		return err
 	}
 	return command.Wait()
 }
