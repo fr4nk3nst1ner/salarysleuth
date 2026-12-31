@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -329,5 +330,30 @@ func TestUnreadablePagesDoNotBlockTheRest(t *testing.T) {
 	readSomePay()
 	if asked["bad0"] != 2 || asked["bad1"] != 1 {
 		t.Fatalf("a rested page was not tried again: %v", asked)
+	}
+}
+
+// A long line must not end the reading early, and one past the limit must stop
+// the program instead of waiting for it.
+func TestLongPayLines(t *testing.T) {
+	run := func(rest string) (int, error) {
+		script := filepath.Join(t.TempDir(), "scraper")
+		page := `{"url":"https://example.test/1","pay":"$1"}` + "\n"
+		long := `{"url":"https://example.test/2","pay":"` + strings.Repeat("x", 100_000) + `"}` + "\n"
+		os.WriteFile(script+".json", []byte(page+long+page), 0600)
+		os.WriteFile(script, []byte("#!/bin/sh\ncat >/dev/null\ncat \"$0.json\"\n"+rest), 0700)
+		t.Setenv("SALARYSLEUTH_BIN", script)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		pages := 0
+		err := readPostedPay(ctx, []string{"https://example.test/1"}, func(string, posting) { pages++ })
+		return pages, err
+	}
+	if pages, err := run(""); pages != 3 || err != nil {
+		t.Errorf("read %d of 3 pages: %v", pages, err)
+	}
+	// One endless line.
+	if pages, err := run("exec tr '\\0' x </dev/zero\n"); pages != 3 || !errors.Is(err, bufio.ErrTooLong) {
+		t.Errorf("read %d of 3 pages before a line that is too long: %v", pages, err)
 	}
 }
