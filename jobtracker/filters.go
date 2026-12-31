@@ -107,7 +107,7 @@ func (f ListFilter) matchesDetails(details *JobDetails) bool {
 		f.Clearance == "hide" && needsClearance ||
 		f.Clearance == "only" && !needsClearance ||
 		f.Visa == "yes" && d.Visa != "yes" ||
-		f.Visa == "hide" && (d.Visa == "no" || d.Citizen != ""))
+		f.Visa == "hide" && (d.Visa == "no" || d.Citizen == "citizen" || d.Citizen == "person"))
 }
 
 func contains(list []string, value string) bool {

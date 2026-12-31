@@ -85,9 +85,11 @@ var (
 	citizenMust = regexp.MustCompile(`(?i)\b(?:must|requires?|required|requirement|only|limited to|restricted to)\b`)
 	otherPlace  = regexp.MustCompile(`(?i)\b(?:UK|EU|United Kingdom|Brit\w+|Irish|Ireland|European?|Australian?|Japan\w*|Canad\w+|German\w*|French|France|Israel\w*|Indian?|Singapore\w*|Korean?|Dutch|Netherlands|New Zealand|Polish|Poland|Taiwan\w*|NATO|Five Eyes)\b`)
 	otherStatus = regexp.MustCompile(`(?i)\bUS persons?\b|United States persons?|permanent residen(?:t|cy)|green card|refugee|asyl|\bnationals?\b`)
-	notCitizens = regexp.MustCompile(`(?i)\b(?:no (?:US )?citizenship|which may include|any citizenship|citizenship (?:report|verification)|country of citizenship|proof of (?:their |your )?(?:country of|US citizenship or)|relatives|citizenship (?:is )?required: no)\b`)
-	nationalNot = regexp.MustCompile(`(?i)\bnational (?:security|baseline|average|median|compensation)\b`)
-	equalChance = regexp.MustCompile(`(?i)\b(?:positions with an?|regardless|without regard|discriminat\w*|irrespective|equal opportunity|may (?:be required|require)|restrictions|some (?:roles|positions)|certain (?:roles|positions))\b`)
+	// The usual export-control wording ends by letting anyone else in who can be cleared for it.
+	orAuthorized = regexp.MustCompile(`(?i)\bor,? (?:\([A-Z]\) )?(?:be )?eligible (?:and reasonably likely )?to obtain (?:the|any) (?:required|necessary) (?:export )?authori[sz]ations?\b`)
+	notCitizens  = regexp.MustCompile(`(?i)\b(?:no (?:US )?citizenship|which may include|any citizenship|citizenship (?:report|verification)|country of citizenship|proof of (?:their |your )?(?:country of|US citizenship or)|relatives|citizenship (?:is )?required: no)\b`)
+	nationalNot  = regexp.MustCompile(`(?i)\bnational (?:security|baseline|average|median|compensation)\b`)
+	equalChance  = regexp.MustCompile(`(?i)\b(?:positions with an?|regardless|without regard|discriminat\w*|irrespective|equal opportunity|may (?:be required|require)|restrictions|some (?:roles|positions)|certain (?:roles|positions))\b`)
 
 	sponsorWord  = regexp.MustCompile(`(?i)\bsponsor\w*\b`)
 	visaWord     = regexp.MustCompile(`(?i)\b(?:visas?|H-?1B|immigration|work authori[sz]ation|authori[sz]ed to work|employment authori[sz]ation|work permits?)\b`)
@@ -181,11 +183,11 @@ func ReadDetails(description string) *models.JobDetails {
 			}
 			eitherWay = eitherWay || clearanceChoice.MatchString(sentence)
 			details.Clearance = strongest(details.Clearance, clearanceIn(sentence, asked, extra))
-			if details.Citizen != "citizen" {
-				if citizen := citizenIn(sentence, extra); citizen != "" {
-					details.Citizen = citizen
-				}
+			citizen := citizenIn(sentence, extra)
+			if citizen == "person" && orAuthorized.MatchString(line) { // Often split from it by "8 U.S.C. §".
+				citizen = "export"
 			}
+			details.Citizen = strongest(details.Citizen, citizen)
 			switch visaIn(sentence) {
 			case "yes":
 				sponsors = true
@@ -326,7 +328,7 @@ func clearanceIn(sentence string, asked, extra bool) string {
 }
 
 func strongest(a, b string) string {
-	rank := map[string]int{"": 0, "helpful": 1, "obtain": 2, "active": 3}
+	rank := map[string]int{"": 0, "helpful": 1, "obtain": 2, "active": 3, "export": 1, "person": 2, "citizen": 3}
 	if rank[b] > rank[a] {
 		return b
 	}

@@ -76,7 +76,9 @@ Cards show the years of experience, security clearance, citizenship and visa
 sponsorship a description mentions, and its first few requirements, with
 filters for them. The scraper reads these with fixed rules in
 `internal/utils/details.go`, which say nothing when the wording is unclear, so
-check the posting before relying on them. Company boards send descriptions with
+check the posting before relying on them. Export-control wording that also accepts
+anyone who can get an export authorization is shown as such, and doesn't count as
+closed to visa holders. Company boards send descriptions with
 their listings; LinkedIn's are read from each job's page, together with pay.
 
 Skills come from a fixed list in `internal/utils/skills.go`, matched mainly in

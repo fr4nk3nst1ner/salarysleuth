@@ -303,7 +303,7 @@ function matchesFilters(j, f) {
 	if (f.clearance === 'hide' && needsClearance) return false;
 	if (f.clearance === 'only' && !needsClearance) return false;
 	if (f.visa === 'yes' && details.visa !== 'yes') return false;
-	if (f.visa === 'hide' && (details.visa === 'no' || details.citizen)) return false;
+	if (f.visa === 'hide' && (details.visa === 'no' || details.citizen === 'citizen' || details.citizen === 'person')) return false;
 	var hidden = (f.hide || '').split(',').some(function(word) {
 		word = word.trim().toLowerCase();
 		return word && title.indexOf(word) !== -1;
@@ -563,7 +563,7 @@ function renderDetails(jobs, main) {
 	var badges = [
 		details.years ? details.years + '+ years' : '',
 		{ active: 'Clearance required', obtain: 'Must be able to get a clearance', helpful: 'Clearance helps' }[details.clearance] || '',
-		{ citizen: 'US citizens only', person: 'US citizens and green card holders' }[details.citizen] || '',
+		{ citizen: 'US citizens only', person: 'US citizens and green card holders', export: 'US citizen, green card or export authorization' }[details.citizen] || '',
 		{ yes: 'Sponsors visas', no: 'No visa sponsorship' }[details.visa] || ''
 	].filter(Boolean).map(function(text) { return '<span class="badge badge-ask">' + escapeHtml(text) + '</span>'; }).join('');
 	var skills = details.skills || [], shown = 6;
