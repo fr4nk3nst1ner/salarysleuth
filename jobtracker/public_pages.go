@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Public pages are made ahead of time after each scan and served from memory,
@@ -216,6 +218,37 @@ type payGroup struct {
 	Name             string
 	Low, High        int
 	Roles, Employers int
+	Bar              payBar
+}
+
+func (g payGroup) RoleCount() string { return counted(g.Roles, "role", "roles") }
+
+// payBar is where a range sits on a scale that other ranges share, in percent.
+type payBar struct{ Start, Width int }
+
+// payScale is where the scale of these ranges ends, in round numbers.
+func payScale(top int) int {
+	const step = 50000
+	return (top + step - 1) / step * step
+}
+
+func barOn(scale int, pay payGroup) payBar {
+	start := pay.Low * 100 / scale
+	return payBar{start, max(2, pay.High*100/scale-start)}
+}
+
+// withBars draws the ranges of a page's levels on one scale.
+func withBars(levels []payGroup) []payGroup {
+	top := 0
+	for _, level := range levels {
+		top = max(top, level.High)
+	}
+	if top > 0 {
+		for i := range levels {
+			levels[i].Bar = barOn(payScale(top), levels[i])
+		}
+	}
+	return levels
 }
 
 // typicalPay gives every employer the same weight, so one with hundreds of
@@ -324,10 +357,40 @@ type pageLink struct {
 
 // companyRow is a company in the directory.
 type companyRow struct {
-	Name, Path, Areas  string
-	Open, New, Remote  int
-	Pay                payGroup
-	BarStart, BarWidth int // Of the pay, in percent of the page's scale.
+	Name, Path, Areas string
+	Open, New, Remote int
+	Pay               payGroup
+}
+
+func (r companyRow) OpenCount() string { return withCommas(r.Open) }
+
+// Initials stand in for a logo: "AI" for Anduril Industries.
+func (r companyRow) Initials() string { return initials(r.Name) }
+
+func initials(name string) (letters string) {
+	for _, word := range strings.Fields(name) {
+		for _, letter := range word {
+			if unicode.IsLetter(letter) || unicode.IsDigit(letter) {
+				letters += string(unicode.ToUpper(letter))
+				break
+			}
+		}
+		if utf8.RuneCountInString(letters) == 2 {
+			break
+		}
+	}
+	return letters
+}
+
+// Tone is a company's color, always the same one.
+func (r companyRow) Tone() int { return tone(r.Name) }
+
+func tone(name string) int {
+	sum := 0
+	for _, letter := range name {
+		sum += int(letter)
+	}
+	return sum % 6
 }
 
 func (r companyRow) HasPay() bool { return r.Pay.Roles >= minCompanyPay }
@@ -352,6 +415,10 @@ type pageData struct {
 }
 
 func (d pageData) Age(day string) string { return ageOf(day, time.Now()) }
+
+func (d pageData) Initials() string { return initials(d.Heading) }
+
+func (d pageData) Tone() int { return tone(d.Heading) }
 
 func (d pageData) CompanyPath(name string) string { return d.CompanyPaths[name] }
 
@@ -507,12 +574,10 @@ func addDirectory(rows []companyRow, add func(pageData)) {
 			top = max(top, row.Pay.High)
 		}
 	}
-	const step = 50000
-	top = (top + step - 1) / step * step
+	top = payScale(top)
 	for i := range rows {
 		if row := &rows[i]; row.HasPay() {
-			row.BarStart = row.Pay.Low * 100 / top
-			row.BarWidth = max(2, row.Pay.High*100/top-row.BarStart)
+			row.Pay.Bar = barOn(top, row.Pay)
 		}
 	}
 	stats := []pageLink{{Name: "companies", Note: withCommas(len(rows))}, {Name: "open roles", Note: withCommas(open)},
@@ -543,7 +608,7 @@ func companyPage(company *companyRoles, trend *companyTrend, now time.Time) page
 		Kind: "company", Path: company.Path, Indexed: len(roles) >= minIndexedRoles,
 		Title: name + " jobs and pay", Heading: name, Pay: pay,
 		Lead:   counted(len(roles), "open role", "open roles") + " on " + name + "'s own job board. " + scopeNote,
-		Levels: payByLevel(roles, 3, 1), Skills: topSkills(roles), Roles: roles[:min(len(roles), companyRolesList)], RoleCount: len(roles),
+		Levels: withBars(payByLevel(roles, 3, 1)), Skills: topSkills(roles), Roles: roles[:min(len(roles), companyRolesList)], RoleCount: len(roles),
 	}
 	page.Description = name + " has " + counted(len(roles), "open tech or security role", "open tech and security roles") + "."
 	if pay.Roles >= minCompanyPay {
@@ -570,18 +635,15 @@ func companyPage(company *companyRoles, trend *companyTrend, now time.Time) page
 			}
 		}
 	}
-	of := " of " + withCommas(len(roles))
-	page.Facts = append(page.Facts, withCommas(pay.Roles)+of+" post pay")
-	if recent > 0 {
-		page.Facts = append(page.Facts, withCommas(recent)+of+" were posted in the last "+strconv.Itoa(trendDays)+" days")
+	page.Stats = []pageLink{{Name: "open roles", Note: withCommas(len(roles))}, {Name: "posted in the last " + strconv.Itoa(trendDays) + " days", Note: withCommas(recent)},
+		{Name: "post pay", Note: strconv.Itoa(pay.Roles*100/len(roles)) + "%"}}
+	if remote > 0 {
+		page.Stats = append(page.Stats, pageLink{Name: "remote", Note: withCommas(remote)})
 	}
 	if trend != nil {
 		page.Facts = append(page.Facts, "In the last "+strconv.Itoa(trendDays)+" days, "+counted(trend.opened, "listing", "listings")+" opened and "+withCommas(trend.closed)+" closed")
 	}
-	if remote > 0 {
-		page.Facts = append(page.Facts, withCommas(remote)+of+" are remote")
-	}
-	of = " of " + counted(described, "description we read", "descriptions we read")
+	of := " of " + counted(described, "description we read", "descriptions we read")
 	if sponsors > 0 {
 		page.Facts = append(page.Facts, withCommas(sponsors)+of+" say the company sponsors visas")
 	}
@@ -677,7 +739,7 @@ func payPage(role payRole, roles []*openRole, state, path string, places, others
 	page := pageData{
 		Kind: "pay", Path: path, Indexed: true, Pay: pay, ShowCompany: true,
 		Title: role.Name + " pay in " + where, Heading: role.Name + " in " + where + ": posted pay",
-		Levels: payByLevel(roles, minPayRoles, minPayCompanies), Skills: topSkills(roles), Links: places, MoreLinks: others, RoleCount: len(roles),
+		Levels: withBars(payByLevel(roles, minPayRoles, minPayCompanies)), Skills: topSkills(roles), Links: places, MoreLinks: others, RoleCount: len(roles),
 	}
 	page.Description = "Job ads for " + lowerFirst(role.Name) + " in " + where + " typically post " + pay.Range() + " a year, from " + counted(pay.Roles, "role", "roles") + " at " + counted(pay.Employers, "employer", "employers") + "."
 	employers, shown := make(map[string][]*openRole), make(map[string]int)
