@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { source, shipped } = require('./page.cjs');
-new vm.Script(source.replace('{{ALL_JOBS}}','[]').replace('{{APP_CONFIG}}','{}').replace('{{STATE_NAMES}}','{}'));
+new vm.Script(source.replace('{{FIRST_LIST}}','{}').replace('{{APP_CONFIG}}','{}').replace('{{STATE_NAMES}}','{}'));
 const elements = new Map();
 function element() { return { textContent:'', innerHTML:'', className:'', appendChild(){}, classList:{add(){},remove(){}} }; }
 const context = {

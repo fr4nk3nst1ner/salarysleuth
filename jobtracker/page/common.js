@@ -22,6 +22,7 @@ function handleDashboardAction(event) {
 	if (!button) return;
 	var data = button.dataset;
 	switch (data.action) {
+		case 'load-list': loadMainList(0); break;
 		case 'preset': data.list ? openReadyList(data.list, data.query) : runPreset(data.query); break;
 		case 'show-new': document.getElementById('filter-new').checked = true; userApplyFilters(); break;
 		case 'save': toggleSaveJob(button); break;

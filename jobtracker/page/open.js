@@ -22,4 +22,5 @@ function resetFilters() {
 initFilters();
 openLink();
 applyFilters();
+loadMainList(2);
 window.addEventListener('hashchange', function() { openLink(); checkFitSort(); applyFilters(); });

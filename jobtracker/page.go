@@ -4,9 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"net/http"
-	"sort"
 	"strings"
-	"time"
 )
 
 // The page's HTML, styles and scripts live in page/ and are built into the
@@ -59,42 +57,20 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 		handlePublicStyle(w, r) // A page made before an update asks for the old one.
 		return
 	}
-	stored := storageSpan(r.Context(), "read saved jobs list")
-	store := loadJobStore()
-	stored()
 	cfg, _ := LoadConfig()
-
-	// Sort jobs by FirstSeen (newest first)
-	sort.Slice(store.Jobs, func(i, j int) bool {
-		return store.Jobs[i].FirstSeen.After(store.Jobs[j].FirstSeen)
-	})
-
-	// Tag all jobs
-	taggedJobs := addPageFacts(rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), true))
-
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	html := generateInteractiveHTML(taggedJobs, store.LastUpdated, cfg)
-	w.Write([]byte(html))
+	w.Write([]byte(generateInteractiveHTML(currentMainList(r, cfg), cfg)))
 }
 
-func generateInteractiveHTML(jobs []TaggedJob, lastUpdated time.Time, cfg *AppConfig) string {
-	if jobs == nil {
-		jobs = []TaggedJob{}
-	}
-	// Convert jobs to JSON for JavaScript
-	jobsJSON, _ := json.Marshal(jobs)
+func generateInteractiveHTML(list *pageList, cfg *AppConfig) string {
 	configJSON, _ := json.Marshal(sanitizeConfigForPublic(cfg))
 	statesJSON, _ := json.Marshal(stateCodes)
 
 	lastUpdatedStr := "Never"
-	if !lastUpdated.IsZero() {
-		lastUpdatedStr = lastUpdated.Format("January 2, 2006 at 3:04 PM")
+	if !list.updated.IsZero() {
+		lastUpdatedStr = list.updated.Format("January 2, 2006 at 3:04 PM")
 	}
 
-	jobsStr := string(jobsJSON)
-	configStr := string(configJSON)
-
 	// One pass, so text inside a job that looks like a placeholder stays text.
-	return strings.NewReplacer("{{LAST_UPDATED}}", lastUpdatedStr, "{{ALL_JOBS}}", jobsStr, "{{APP_CONFIG}}", configStr, "{{STATE_NAMES}}", string(statesJSON)).Replace(indexPageHTML)
+	return strings.NewReplacer("{{LAST_UPDATED}}", lastUpdatedStr, "{{FIRST_LIST}}", string(list.first), "{{LIST_ADDRESS}}", mainListAddress+"?v="+list.version, "{{APP_CONFIG}}", string(configJSON), "{{STATE_NAMES}}", string(statesJSON)).Replace(indexPageHTML)
 }
