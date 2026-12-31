@@ -41,21 +41,22 @@ function placeFits(taggedJob, place) {
 // How a job compares: only with what it says, and nothing it leaves open counts
 // against anyone. A stop is something the person can't meet at all.
 function fitOf(taggedJob, details, p) {
-	var met = 0, named = 0, missing = [], gaps = [], stops = [], score = 0;
+	var met = 0, named = 0, have = [], missing = [], gaps = [], stops = [], score = 0;
 	var check = function(ok, stop) {
 		named++;
 		if (ok) met++; else stops.push(stop);
 	};
 	var skills = details.skills || [];
 	if ((p.skills || []).length && skills.length) {
-		missing = skills.filter(function(skill) { return !p.skillSet['=' + plainSkill(skill)]; });
+		skills.forEach(function(skill) { (p.skillSet['=' + plainSkill(skill)] ? have : missing).push(skill); });
 		named += skills.length;
 		met += skills.length - missing.length;
 		score += 60 * (skills.length - missing.length + 0.5) / (skills.length + 1); // 7 of 8 says more than 1 of 1.
 	} else score += 20;
 	if (details.years && p.years !== undefined && p.years !== null) {
 		named++;
-		if (p.years >= details.years) { met++; score += 15; }
+		// Someone with far more experience than a job asks for probably wants a bigger one.
+		if (p.years >= details.years) { met++; score += 15 - Math.min(10, 2 * Math.max(0, p.years - details.years - 4)); }
 		else { gaps.push('Asks for ' + details.years + '+ years'); score -= Math.min(30, 10 * (details.years - p.years)); }
 	}
 	if (details.clearance === 'active' && p.clearance) check(p.clearance === 'active', 'Needs a clearance now');
@@ -85,7 +86,7 @@ function fitOf(taggedJob, details, p) {
 	var asked = (p.skills || []).length || p.years !== undefined && p.years !== null;
 	var judged = asked ? (p.skills || []).length && skills.length || details.years && p.years !== undefined && p.years !== null : named + suits;
 	return {
-		met: met, named: named, missing: missing, gaps: gaps, stops: stops, score: score - 1000 * stops.length,
+		met: met, named: named, have: have, missing: missing, gaps: gaps, stops: stops, score: score - 1000 * stops.length,
 		good: !!judged && !stops.length && !gaps.length && met * 2 >= named
 	};
 }
@@ -108,7 +109,9 @@ function fitOfRole(jobs, p) {
 function renderFit(fit) {
 	if (!fit) return '';
 	var parts = fit.stops.concat(fit.gaps);
-	if (fit.missing.length) parts.push('Missing: ' + fit.missing.slice(0, 4).join(', ') + (fit.missing.length > 4 ? ' and ' + (fit.missing.length - 4) + ' more' : ''));
+	var some = function(skills) { return skills.slice(0, 4).join(', ') + (skills.length > 4 ? ' and ' + (skills.length - 4) + ' more' : ''); };
+	if (fit.have.length) parts.push('You have: ' + some(fit.have));
+	if (fit.missing.length) parts.push('Missing: ' + some(fit.missing));
 	if (!fit.named && !parts.length) return '';
 	return '<p class="job-fit' + (fit.good ? ' good' : '') + '">' + (fit.place ? 'In ' + escapeHtml(fit.place) + ': ' : '') + (fit.named ? '<strong>You match ' + Number(fit.met) + ' of ' + Number(fit.named) + '</strong> ' + (fit.named === 1 ? 'thing' : 'things') + ' we could compare. ' : '') + escapeHtml(parts.join('. ')) + (parts.length ? '.' : '') + '</p>';
 }
@@ -121,7 +124,7 @@ function useProfile(data, chosen) {
 	if (!profile) document.getElementById('filter-fit').checked = false;
 	if (profile && (chosen || !new URLSearchParams(location.hash.slice(1)).get('sort') && keptSort() === 'fit')) sort.value = 'fit';
 	else if (!profile && (sort.value === 'fit' || sort.selectedIndex < 0)) sort.value = 'salary_high';
-	document.getElementById('profile-btn').textContent = profile ? 'Your profile' : 'Find what fits me';
+	document.getElementById('profile-btn').textContent = profile ? 'Your profile' : 'Match my resume';
 	if (profile && !chosen) { try { document.getElementById('filter-fit').checked = sessionStorage.getItem('good-fits') === '1'; } catch (err) {} }
 	if (!resultsCleared && allJobs.length) applyFilters();
 }
@@ -154,7 +157,7 @@ function loadProfile() {
 
 function useFoundProfile(use) {
 	if (use) fillProfileForm(foundProfile);
-	else { localProfile(null); document.getElementById('profile-btn').textContent = 'Find what fits me'; }
+	else { localProfile(null); document.getElementById('profile-btn').textContent = 'Match my resume'; }
 	foundProfile = null;
 	document.getElementById('profile-found').classList.add('hidden');
 	document.getElementById('profile-skills').focus();
@@ -179,6 +182,9 @@ function toggleProfile() {
 }
 
 function closeProfile() {
+	stopResumeReader();
+	document.getElementById('resume-text').value = '';
+	resumeStatus('');
 	document.getElementById('profile-panel').classList.add('hidden');
 	document.getElementById('profile-btn').setAttribute('aria-expanded', 'false');
 	document.getElementById('profile-btn').focus({ preventScroll: true });
@@ -208,6 +214,67 @@ function splitPlaces(text) {
 		});
 	});
 	return places;
+}
+
+// --- Filling in the profile from a resume ---
+
+var resumeReader = null; // At work on one, or null.
+
+function resumeStatus(text) { document.getElementById('resume-status').textContent = text; }
+
+function stopResumeReader() {
+	if (!resumeReader) return;
+	clearTimeout(resumeReader.timer);
+	resumeReader.worker.terminate();
+	resumeReader = null;
+}
+
+// The resume is read by a worker that can't reach the network or this page
+// (resume/reader.mjs). It is never sent to us, and what comes back is only text.
+function readResume(resume) {
+	stopResumeReader();
+	if (resume.file && resume.file.size > 10 * 1024 * 1024) { resumeStatus('That file is over 10 MB. Try a smaller one, or paste the text.'); return; }
+	var fail = function() { stopResumeReader(); resumeStatus('This file could not be read. Try pasting the text instead.'); };
+	try { resumeReader = { worker: new Worker('{{RESUME_READER}}', { type: 'module' }) }; } catch (err) { fail(); return; }
+	resumeStatus('Reading your resume...');
+	resumeReader.timer = setTimeout(fail, 30000); // A file made to keep it busy ends here.
+	resumeReader.worker.onerror = fail;
+	resumeReader.worker.onmessage = function(event) {
+		var reply = event.data || {};
+		if (!reply.found && !reply.problem) return; // PDF.js announcing itself.
+		stopResumeReader();
+		if (reply.problem) { resumeStatus(String(reply.problem).slice(0, 200)); return; }
+		document.getElementById('resume-text').value = '';
+		resumeStatus(addResume(reply.found));
+	};
+	resumeReader.worker.postMessage({ resume: resume });
+}
+
+function chooseResume(input) {
+	var file = input.files[0];
+	input.value = ''; // Choosing the same file again reads it again.
+	if (file) readResume({ file: file });
+}
+
+function pasteResume() {
+	var text = document.getElementById('resume-text').value.trim();
+	if (text) readResume({ text: text }); else resumeStatus('Paste the text of your resume first.');
+}
+
+// Adds what was found to the form, for the visitor to check, and says so.
+function addResume(found) {
+	var field = document.getElementById('profile-skills');
+	var skills = field.value.split(/[,;\n]/).map(function(skill) { return skill.trim(); }).filter(Boolean), have = {};
+	skills.forEach(function(skill) { have['=' + plainSkill(skill)] = true; });
+	var read = (Array.isArray(found.skills) ? found.skills : []).map(String), added = read.filter(function(skill) { return !have['=' + plainSkill(skill)]; });
+	field.value = skills.concat(added).slice(0, 60).join(', ');
+	var years = Number.isInteger(found.years) && found.years >= 0 && found.years <= 60 ? found.years : null;
+	if (years !== null) document.getElementById('profile-years').value = years;
+	if (!read.length && years === null) return 'We found no skills or job dates we know in it. You can fill in the form below instead.';
+	var parts = [];
+	if (read.length) parts.push(read.length + (read.length === 1 ? ' skill' : ' skills') + (added.length < read.length ? ' (' + added.length + ' new)' : ''));
+	if (years !== null) parts.push((years ? years + (years === 1 ? ' year' : ' years') : 'less than a year') + ' of experience' + (found.from === 'dates' ? ', counted from your job dates' : ''));
+	return 'Found ' + parts.join(' and ') + '. Check them below, then save.';
 }
 
 function readProfileForm() {

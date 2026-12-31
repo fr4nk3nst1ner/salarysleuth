@@ -1,0 +1,33 @@
+// The skills jobs are read for, copied from internal/utils/skills.go; a test compares them.
+export const skillNames = [
+	"Python", "JavaScript|java script|ES6", "TypeScript", "Java", "Kotlin", "Scala", "C++|cpp|c plus plus", "C#|c sharp", "Golang>Go", "PHP", "Perl", "Haskell", "Elixir", "Erlang",
+	"Clojure", "Objective-C|objective c", "Bash|bash scripting|shell scripting|shell scripts|unix shell", "PowerShell|power shell", "SQL|T-SQL|PL/SQL", "MATLAB", "Lua", "Solidity",
+	"Verilog|SystemVerilog", "VHDL", "HTML|HTML5", "CSS|CSS3", "GraphQL", "Fortran", "COBOL", "Rustlang>Rust", "React|ReactJS|React.js", "React Native", "Next.js|NextJS",
+	"Angular|AngularJS", "Vue|Vue.js|VueJS", "Svelte", "Node.js|NodeJS|Node JS", "Django", "FastAPI|fast api", "Ruby on Rails|rails", "Spring Boot", "ASP.NET|asp.net core",
+	".NET|dotnet|.net core|.net framework", "Laravel", "Tailwind|TailwindCSS|tailwind css", "WebAssembly|WASM", "WebGL", "SwiftUI", "Jetpack Compose", "Android", "iOS", "Flutter",
+	"gRPC", "Protobuf|protocol buffers", "REST APIs|restful apis|rest api|restful api|restful services|restful web services|restful", "PostgreSQL|postgres", "MySQL",
+	"SQL Server|MSSQL|microsoft sql server", "MongoDB|mongo", "Redis", "Cassandra", "DynamoDB", "Elasticsearch|elastic search", "OpenSearch", "ClickHouse", "Snowflake",
+	"BigQuery|big query", "Redshift", "Databricks", "Apache Spark|PySpark|spark sql|spark streaming", "Hadoop", "Apache Flink|Flink", "Kafka|apache kafka", "RabbitMQ",
+	"Airflow|apache airflow", "Dagster", "dbt", "Apache Iceberg|Iceberg", "Trino", "Hive", "Fivetran", "Tableau", "Power BI|powerbi", "Looker|LookML", "Pandas", "NumPy",
+	"scikit-learn|sklearn", "PyTorch", "TensorFlow", "JAX", "Hugging Face|huggingface", "LangChain", "Machine learning", "Deep learning", "Computer vision",
+	"NLP|natural language processing", "LLMs|LLM|large language models|large language model", "RAG|retrieval augmented generation", "Reinforcement learning", "MLOps|ML Ops", "CUDA",
+	"ETL|ELT", "Data modeling|data modelling", "Data warehousing", "A/B testing|ab testing|a b testing", "Statistics|statistical analysis|statistical modeling", "Causal inference",
+	"SAS", "SPSS", "AWS|amazon web services", "Azure|microsoft azure", "GCP|google cloud platform|google cloud", "Kubernetes|K8s", "Docker", "Terraform", "Pulumi",
+	"CloudFormation|cloud formation", "Ansible", "ArgoCD|argo cd", "Helm charts>Helm", "Jenkins", "GitHub Actions", "GitLab|gitlab ci", "CircleCI",
+	"CI/CD|continuous integration|ci cd pipelines", "Git", "Bazel", "Linux|unix|ubuntu|RHEL|red hat enterprise linux", "Windows Server", "VMware|vsphere", "OpenStack", "OpenShift",
+	"Istio", "Envoy", "Nginx", "Prometheus", "Grafana", "Datadog", "Splunk", "New Relic", "OpenTelemetry", "HashiCorp Vault", "Microservices|microservice", "Serverless",
+	"Distributed systems", "Slurm", "InfiniBand", "eBPF", "TCP/IP", "DNS", "BGP", "Networking protocols", "Infrastructure as code|IaC",
+	"Penetration testing|pentesting|pen testing|penetration tests", "Red teaming|red team operations|red team", "Threat modeling|threat modelling|threat models", "Threat hunting",
+	"Threat intelligence", "Incident response", "Digital forensics|DFIR", "Malware analysis", "Reverse engineering", "Vulnerability management", "Vulnerability research",
+	"Exploit development", "Fuzzing", "Cryptography", "SIEM", "SOAR", "EDR|XDR", "IAM|identity and access management", "Zero trust", "OWASP|owasp top 10|owasp top ten",
+	"MITRE ATT&CK|att&ck", "Burp Suite|burp", "Metasploit", "Cobalt Strike", "Nmap", "Wireshark", "Ghidra", "IDA Pro", "Nessus|tenable", "Qualys", "CrowdStrike",
+	"Microsoft Sentinel|azure sentinel", "Wiz", "SAST", "DAST", "YARA", "KQL", "Active Directory", "Okta", "SAML", "OAuth|OAuth2", "OIDC|openid connect", "PKI",
+	"NIST|nist csf|nist 800 53|nist 800 171", "ISO 27001", "SOC 2|soc2", "FedRAMP", "CMMC", "PCI DSS|PCI", "HIPAA", "GDPR", "OSCP", "CISSP", "Jamf", "Intune", "Jira", "Confluence",
+	"Figma", "Agile|scrum", "Roadmapping|product roadmaps|product roadmap|roadmaps", "User research|customer research", "Go-to-market|gtm strategy", "Amplitude", "Mixpanel",
+	"Google Analytics", "Salesforce|SFDC", "HubSpot", "Marketo", "SAP", "NetSuite", "Workday", "ServiceNow", "Product analytics", "Pricing strategy",
+	"Embedded systems|embedded software", "Embedded C", "RTOS", "FPGA|FPGAs", "ROS|ROS2|ros 2", "SolidWorks", "AutoCAD", "Altium", "LabVIEW", "Simulink", "CAN bus", "Unreal Engine",
+	"OpenGL", "Vulkan", "Microsoft Excel|ms excel|advanced excel", "Google Sheets", "QuickBooks", "Financial modeling|financial modelling", "GAAP", "CAD", "Six Sigma", "PMP",
+	"EHR|electronic health records",
+];
+
+export const wordSkills = {"Go": "Go", "GO": "Go", "R": "R", "C": "C", "Rust": "Rust", "Swift": "Swift", "Ruby": "Ruby", "Dart": "Dart", "Julia": "Julia", "Spark": "Apache Spark", "Spring": "Spring Boot", "Flask": "Flask", "Express": "Express", "Chef": "Chef", "Puppet": "Puppet", "Helm": "Helm", "Vault": "HashiCorp Vault", "Consul": "Consul", "Nomad": "Nomad", "Excel": "Microsoft Excel", "Unity": "Unity", "Sentinel": "Microsoft Sentinel", "Presto": "Presto", "Beam": "Apache Beam", "Segment": "Segment", "Ray": "Ray", "Argo": "ArgoCD", "Falco": "Falco", "Cypress": "Cypress", "Playwright": "Playwright", "Selenium": "Selenium"};

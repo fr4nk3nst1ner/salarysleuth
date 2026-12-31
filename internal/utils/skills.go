@@ -45,7 +45,7 @@ var (
 	skillWord     = regexp.MustCompile(`\.?[\p{L}\p{N}][\p{L}\p{N}+#&]*(?:\.[\p{L}\p{N}][\p{L}\p{N}+#]*)*`)
 	languageHint  = regexp.MustCompile(`(?i)\b(?:programming|languages?|coding|code in|scripting|written in|proficien\w+|fluen\w+|developer|frameworks?|required|a plus)\b`)
 	listBefore    = regexp.MustCompile(`(?i)^$|[,/(:;|•]\s*$|\b(?:and|or|of|in|with|as|using|like|e\.g\.,?|knows?|modern)\s*$`)
-	listAfter     = regexp.MustCompile(`(?i)^\s*(?:[,/):;|.]|$|\(|(?:and|or|programming|language|languages|developer|development|code|experience|for|scripting|preferred|required|is|are|skills)\b)`)
+	listAfter     = regexp.MustCompile(`(?i)^\s*(?:[,/):;|.•]|$|\(|(?:and|or|programming|language|languages|developer|development|code|experience|for|scripting|preferred|required|is|are|skills)\b)`)
 	softLine      = regexp.MustCompile(`(?i)\b(?:experience|experienced|proficien\w+|knowledge|familiar\w*|expertise|expert|skills?|fluen\w+|hands-on|understanding|background in)\b`)
 	employerPart  = regexp.MustCompile(`(?i)^(?:about|why|how|life at|join)\b`)
 	askedInText   = regexp.MustCompile(`(?i)\b(?:experience|proficien\w+|knowledge|familiar\w*|expertise|expert|skills?|fluen\w+|hands-on|understanding|background|stack)\b[^.]{0,60}\b(?:in|with|of|using|like|is|on)\b`)

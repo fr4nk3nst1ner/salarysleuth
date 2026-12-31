@@ -210,13 +210,24 @@ so it only covers the time since that began.
 
 ### What fits you
 
-*Find what fits me* takes years of experience, skills, clearance, work permission,
+*Match my resume* takes years of experience, skills, clearance, work permission,
 places and pay wanted. Each job is then compared in the browser with what its
-description names: cards say what matches and what is missing, *Best fit for me* sorts
+description names: cards say what matches and what is missing, *Best matches for you* sorts
 by it, and *Good fits only* keeps jobs where at least half matches and nothing rules
 the person out. What a job doesn't say never counts against anyone. Signed out, the
 profile stays in the browser; with an account it is stored in `profiles/`, only its
 owner can read it, and it is deleted with the account.
+
+A resume (PDF, Word or pasted text) can fill in the skills and years. It is read in the
+visitor's browser and never sent to the server, so there is no upload to attack. The
+reader (`resume/reader.mjs`) runs in a worker whose Content-Security-Policy allows no
+network access, and it is stopped after 30 seconds. Only skill names and a number of
+years come back, for the visitor to check before saving.
+
+`resume/pdf.min.mjs` and `pdf.worker.min.mjs` are Mozilla's
+[PDF.js](https://github.com/mozilla/pdf.js) 6.5.438 (Apache 2.0), copied unchanged from
+`legacy/build` in the `pdfjs-dist` npm package. To update them, copy both files from a
+newer package and put their new checksums in `resume_test.go`.
 
 ### Offers
 
