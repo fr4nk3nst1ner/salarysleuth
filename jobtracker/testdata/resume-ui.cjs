@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const zlib = require('node:zlib');
 const { source, shipped } = require('./page.cjs');
-const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);
+const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why || JSON.stringify(a) + ' is not ' + JSON.stringify(b));
 console.warn = () => {}; // PDF.js misses drawing tools here, which reading doesn't need.
 
 // A zip file with one file in it, as Word makes them.
@@ -56,6 +56,33 @@ function pdf(lines) {
 	same(years('Experience\nAcme 2030 - 2035, 1901 - 2020, call 512-2019-2020'), [], 'dates that make no sense');
 	same(years('no dates at all'), []);
 
+	// What comes after the jobs is not work, whatever it is called.
+	const job = 'Work Experience\nAcme, 2020 - 2023\n';
+	for (const heading of ['Educational Background', 'Academic Background', 'Education History', 'EDUCATION / CERTIFICATIONS', 'Education and Professional Training', 'Education: State University', 'Continuing Education', 'Extracurricular Activities', 'Side Projects', 'Community Involvement', 'Volunteer Experience', 'Professional Service', 'Awards & Honors']) same(years(job + heading + '\nSomething, 2005 - 2012'), [3, 'dates'], heading);
+	for (const heading of ['Clinical Experience', 'MILITARY SERVICE', 'Career History', 'Internships', 'Key Projects', 'Community Manager', 'Skills']) same(years(job + heading + '\nSomething, 2005 - 2012'), [10, 'dates'], heading);
+	same(years('Engineer, Acme, 2016 - 2024\nBS Computer Science, State University, 2008 - 2012'), [8, 'dates'], 'school without a heading');
+	same(years('Engineer, Acme, 2016 - 2024\nBachelor of Science\nState University\n2008 - 2012'), [8, 'dates'], 'school over three lines');
+	same(years('EXPERIENCE            EDUCATION\nAcme 2015 - 2020      State U 2008 - 2012'), [5, 'dates'], 'two columns');
+	same(years('Experience\nState University, researcher, 2015 - 2020'), [5, 'dates'], 'work at a school');
+	same(years('Experience\nAnalyst, Jan 2021 - Dec 2024\nAnalyzed claims data from 1995 to 2015'), [4, 'dates']);
+	same(years('Experience\nWorked at Acme from 2015 to 2020'), [5, 'dates']);
+	// Someone else's years.
+	for (const line of ['Led a team with a combined 40 years of experience.', 'Coached engineers with 25+ years of experience', 'Brought together 40 years of experience across the team']) {
+		same(years(line + '\n' + job), [3, 'dates'], line);
+		same(years(job + line), [3, 'dates'], line);
+	}
+	same(years(job + 'Acme, a firm with 75 years of experience in insurance'), [3, 'dates']);
+	same(years('Nurse manager with over 12 years of\nexperience who has led teams\n' + job), [12, 'words']);
+	// Other ways to write dates.
+	for (const range of ['2018-03 - 2022-02', '03/01/2018 - 02/28/2022', '28/03/2018 - 27/02/2022', "Mar '18 - Feb '22", 'Mar 2018 \u2011 Feb 2022', '03/18 - 02/22', 'March, 2018 through February, 2022']) same(years('Experience\nAcme, ' + range), [4, 'dates'], range);
+
+	// Words from other work that only look like skills.
+	const skills = async text => (await readResume({ text })).skills;
+	same(await skills('Cared for patients after PCI and with CAD on 12-hour workday shifts\nRecorded ROS. Trained in CBT and DBT\nInstalled hand rails\nHelped sales soar\nELT Teacher'), []);
+	same(await skills('Python, Kubernetes, Rails, ROS and dbt'), ['Python', 'Kubernetes', 'Ruby on Rails', 'ROS', 'dbt']);
+	same(await skills('Learning Python; no experience with Java'), ['Python']);
+	for (let length = 40; length < 80; length++) same(await skills('Notes\n' + 'x'.repeat(length) + ' scalable JavaScript cadence wizard\nGitHub Reactive'), ['JavaScript'], 'words cut in half');
+
 	// Each kind of file.
 	const text = ['Senior Engineer', 'Experience', 'Acme, Jan 2020 - Dec 2024', 'Python, Kubernetes, Burp Suite and Threat', 'modeling for payment systems'];
 	const wanted = { skills: ['Python', 'Kubernetes', 'Burp Suite', 'Threat modeling'], years: 5, from: 'dates' };
@@ -75,17 +102,27 @@ function pdf(lines) {
 	for (const claims of [{ offset: 0xfffffff0 }, { directory: 0xfffffff0 }, { directory: 0 }, { entries: 65535, directory: 0 }, { method: 99 }]) await refused(zipped('word/document.xml', 'x', claims), /could not be read/);
 	const started = Date.now();
 	await refused(word(' '.repeat(300 << 20)), /too large/);
-	for (const text of ['<'.repeat(3e5), '1 year '.repeat(5e4), '2016 - '.repeat(5e4), 'a-'.repeat(15e4), '9 years ' + 'a '.repeat(14e4), 'and '.repeat(7e4), 'Jan '.repeat(7e4), ' '.repeat(3e5) + 'x', ('go' + ' '.repeat(30)).repeat(9e3)]) await readResume({ text });
+	for (const text of ['<'.repeat(3e5), '1 year '.repeat(5e4), '2016 - '.repeat(5e4), 'a-'.repeat(15e4), '9 years ' + 'a '.repeat(14e4), 'and '.repeat(7e4), 'Jan '.repeat(7e4), ' '.repeat(3e5) + 'x', '5' + ' '.repeat(299990), 'Experience\n' + '2016 - 2017 '.repeat(2e4), 'Experience\n' + '2016 - 2017\n'.repeat(2e4), ('go' + ' '.repeat(30)).repeat(9e3)]) await readResume({ text });
 	assert(Date.now() - started < 15000, 'text made to be slow: ' + (Date.now() - started) + ' ms');
 
 	// What the page does with an answer, which it doesn't trust.
 	const fields = {};
-	const context = vm.createContext({ Object, Number, Array, String, document: { getElementById: id => fields[id] = fields[id] || { value: '' } } });
+	const context = vm.createContext({ Object, Number, Array, String, Math, profileDraft: false, document: { getElementById: id => fields[id] = fields[id] || { value: '' } } });
 	vm.runInContext(source.match(/^var skillAliases = .*$/m)[0], context);
 	for (const name of ['plainSkill', 'addResume']) vm.runInContext(shipped(name), context);
 	fields['profile-skills'] = { value: 'k8s, Cooking' };
+	fields['profile-years'] = { value: '' };
 	same(context.addResume({ skills: ['Python', 'Kubernetes'], years: 7, from: 'dates' }), 'Found 2 skills (1 new) and 7 years of experience, counted from your job dates. Check them below, then save.');
 	same([fields['profile-skills'].value, fields['profile-years'].value], ['k8s, Cooking, Python', 7], 'what they wrote stays');
+	same(context.profileDraft, true, 'kept if another panel opens');
+	fields['profile-years'].value = '15';
+	assert.match(context.addResume({ skills: ['Go'], years: 5, from: 'dates' }), /We kept the 15 you had for years\./);
+	same(fields['profile-years'].value, '15');
+	fields['profile-skills'].value = Array.from({ length: 59 }, (_, i) => 'skill ' + i).join(', ');
+	assert.match(context.addResume({ skills: ['Python', 'Go', 'Rust'] }), /holds 60 skills, so 2 did not fit/);
+	same(fields['profile-skills'].value.split(', ').length, 60);
+	fields['profile-skills'].value = 'Python';
+	fields['profile-years'].value = '';
 	assert.match(context.addResume({ skills: [], years: undefined }), /found no skills/);
 	assert.match(context.addResume({ skills: 'x', years: '<b>' }), /found no skills/);
 	assert.match(context.addResume({ skills: ['Python'], years: 0, from: 'words' }), /^Found 1 skill \(0 new\) and less than a year of experience\./);

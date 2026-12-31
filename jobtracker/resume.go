@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -15,6 +16,8 @@ import (
 var resumeFiles embed.FS
 
 const resumeReaderAddress = "/resume-reader/"
+
+var plainHost = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]+)?$`)
 
 // The address changes with the scripts, so browsers can keep them.
 var resumeReaderVersion = func() string {
@@ -39,8 +42,13 @@ func handleResumeReader(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// A worker follows the rules its script comes with. These let it load these
-	// scripts and nothing else, so nothing in a harmful file can send data out.
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'none'; worker-src 'none'")
+	// scripts and nothing else, so a harmful file can't send anything to others,
+	// or ask for this site's other pages.
+	scripts := "'self'"
+	if plainHost.MatchString(r.Host) {
+		scripts = r.Host + resumeReaderAddress
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src "+scripts+"; connect-src 'none'; worker-src 'none'")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	if version == resumeReaderVersion {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")

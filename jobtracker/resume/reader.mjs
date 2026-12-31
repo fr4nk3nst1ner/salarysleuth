@@ -1,6 +1,6 @@
 // Reads a resume in the visitor's browser, in a worker of its own. The server
-// sends it with rules that allow no network access, and a worker has no page or
-// cookies, so a harmful file has nothing to reach. Only skills from our own list
+// sends it with rules that allow no network access beyond loading these scripts,
+// and a worker has no page or cookies, so a harmful file has nothing to reach. Only skills from our own list
 // and a number of years come back, never the text.
 import { skillNames, wordSkills } from './skills.mjs';
 
@@ -119,7 +119,9 @@ for (const names of skillNames) {
 	}
 }
 
-export function skillsIn(line) {
+export const skillsIn = line => hitsIn(line).map(hit => hit.name);
+
+function hitsIn(line) {
 	const words = [...line.matchAll(skillWord)].map(found => ({ text: found[0], from: found.index, to: found.index + found[0].length }));
 	const joined = (from, to) => words.slice(from + 1, to).every((word, i) => [' ', '-', '/'].includes(line.slice(words[from + i].to, word.from)));
 	let sure = [], unsure = [];
@@ -129,52 +131,106 @@ export function skillsIn(line) {
 		for (let n = Math.min(longestSkill, words.length - i); n > 0 && !found; n--) {
 			const name = joined(i, i + n) && skillsByWords.get(words.slice(i, i + n).map(word => word.text.toLowerCase()).join(' '));
 			if (name) {
-				sure.push({ word: i, name });
+				sure.push({ word: i, name, from, text: line.slice(from, words[i + n - 1].to) });
 				i += n - 1;
 				found = true;
 			}
 		}
-		if (!found && Object.hasOwn(wordSkills, text) && listBefore.test(line.slice(Math.max(0, from - 40), from)) && listAfter.test(line.slice(to, to + 40))) unsure.push({ word: i, name: wordSkills[text] });
+		if (!found && Object.hasOwn(wordSkills, text) && listBefore.test(line.slice(Math.max(0, from - 40), from)) && listAfter.test(line.slice(to, to + 40))) unsure.push({ word: i, name: wordSkills[text], text });
 	}
 	if (unsure.length && (sure.length || unsure.length > 1 || languageHint.test(line))) sure = sure.concat(unsure).sort((a, b) => a.word - b.word);
-	return sure.map(hit => hit.name);
+	return sure;
 }
+
+// Written like this, these are skills. They are also words or short names from
+// other work ("CAD" is a heart disease too), so they need technical company.
+const doubtful = /^(?:SOAR|dbt|DBT|Workday|Rails|ROS|ROS2|CAD|PCI|ELT|Wiz|Hive|Looker|Envoy|RAG|JAX|Amplitude|Burp|Agile|Git)$/;
+const anyCase = new RegExp(doubtful.source, 'i');
+const denied = /\b(?:no|without|limited|little)\s+(?:[\w-]+\s+){0,2}(?:experience|knowledge|exposure|background)\b[^.;\n]*/gi;
 
 function skillsOf(text) {
-	const found = new Set(), lines = text.split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
-	const ordinary = new Set(Object.values(wordSkills));
+	const found = new Map(), ordinary = new Set(Object.values(wordSkills)); // Name to whether it is certain.
+	const lines = text.replace(denied, ' ').split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+	const add = hit => {
+		const odd = anyCase.test(hit.text);
+		if (!odd) found.set(hit.name, true);
+		else if (doubtful.test(hit.text) && !found.has(hit.name)) found.set(hit.name, false);
+	};
 	lines.forEach((line, i) => {
-		skillsIn(line).forEach(name => found.add(name));
+		hitsIn(line).forEach(add);
 		// A name of several words can start on one line and end on the next.
-		const words = 60, next = (lines[i + 1] || '').slice(0, words);
-		if (next) skillsIn(line.slice(-words) + ' ' + next).filter(name => !ordinary.has(name)).forEach(name => found.add(name));
+		const end = line.split(' ').slice(-longestSkill).join(' '), next = (lines[i + 1] || '').split(' ').slice(0, longestSkill).join(' ');
+		if (next) hitsIn(end + ' ' + next).filter(hit => hit.from < end.length && hit.from + hit.text.length > end.length && !ordinary.has(hit.name)).forEach(add);
 	});
-	return [...found];
+	const certain = [...found.values()].filter(Boolean).length;
+	return [...found].filter(([, sure]) => sure || certain > 1).map(([name]) => name);
 }
 
-// --- Years of work ---
+// --- Years of work. Too many would hide jobs, so what isn't clearly work is left out ---
 
-const month = '(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\\.?,?\\s+|(0?[1-9]|1[0-2])\\s?[/.]\\s?)?';
-const dates = new RegExp('(?<![\\d/.-])' + month + '((?:19|20)\\d\\d)\\s*(?:-|–|—|−|to|until|through)\\s*(?:' + month + '((?:19|20)\\d\\d)(?!\\d)|(present|current|now|today|ongoing))', 'gi');
-const workHeading = /^(?:(?:work|professional|relevant|related|career|industry|technical|selected|security|military|other|additional|previous|prior|earlier)\s+(?:(?:work|professional|industry)\s+)?)?(?:experience|employment|history|employment history|work history|career history|service)$|^(?:employment|work|career|professional background)$/i;
-const otherHeading = /^(?:(?:professional|technical|core|key|relevant|academic|personal|community|open source|selected|additional)\s+)?(?:education|skills|projects?|certifications?|certificates|licenses(?: (?:and|&) certifications?)?|certifications? (?:and|&) \w+|training|volunteer(?:ing)?(?: \w+)?|activities|leadership|publications|awards?|honors|interests|hobbies|references|summary|profile|objective|about(?: me)?|languages|competencies|expertise|tools|coursework|memberships?|affiliations|education (?:and|&) \w+|skills (?:and|&) \w+|talks|speaking|patents|research)$/i;
+const monthNames = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const year = '((?:19|20)\\d\\d)', month = '(?:(' + monthNames.join('|') + ')[a-z]{0,6}\\.?,?\\s+|(0?[1-9]|1[0-2])\\s?[/.]\\s?)?', until = '\\s*(?:-|to|until|through)\\s*', still = '(present|current|now|today|ongoing)';
+const dates = new RegExp('(?<![\\d/.-])' + month + year + until + '(?:' + month + year + '(?!\\d)|' + still + ')', 'gi');
+
+// Writes every date the way "dates" reads them: a month and four numbers.
+function plainDates(text) {
+	const monthOnly = '(0?[1-9]|1[0-2])', short = '[\'’](\\d\\d)(?!\\d)', century = two => (Number(two) > 50 ? '19' : '20') + two;
+	return text.replace(/[‐‑‒–—―−]/g, '-')
+		.replace(new RegExp('(?<!\\d)' + year + '-(0[1-9]|1[0-2])(' + until + ')(?:' + year + '-(0[1-9]|1[0-2])(?!\\d)|' + still + ')', 'gi'), (all, y1, m1, to, y2, m2, now) => m1 + '/' + y1 + to + (now || m2 + '/' + y2))
+		.replace(new RegExp('(?<!\\d)' + monthOnly + '/\\d{1,2}/' + year, 'g'), '$1/$2')
+		.replace(new RegExp('(?<!\\d)\\d{1,2}/' + monthOnly + '/' + year, 'g'), '$1/$2')
+		.replace(new RegExp('\\b(' + monthNames.join('|') + ')([a-z]{0,6}\\.?)\\s*' + short, 'gi'), (all, name, rest, two) => name + rest + ' ' + century(two))
+		.replace(new RegExp('(?<![\\d/])' + monthOnly + '/(\\d\\d)(' + until + ')(?:' + monthOnly + '/(\\d\\d)(?![\\d/])|' + still + ')', 'gi'), (all, m1, y1, to, m2, y2, now) => m1 + '/' + century(y1) + to + (now || m2 + '/' + century(y2)));
+}
+
+const otherPart = /^(?:education|educational|academics?|schooling|training|coursework|certifications?|certificates|licen[sc]es|licensure|volunteer|volunteering|community|charity|extracurriculars?|activities|leadership|projects|publications|presentations|talks|speaking|patents|awards|honou?rs|references|memberships?|affiliations|interests|hobbies|qualifications)$/;
+const alongside = /^(?:and|of|or|the|history|background|continuing|side|personal|professional|academic|other|additional|relevant|open|source|involvement|engagement|service|work|experience|development|credentials|studies|degrees|roles|positions)$/;
+const summaryPart = /^(?:(?:professional|career|executive|personal)\s+)?(?:summary|profile|objective|overview|about(?: me)?)$/;
+const workPart = /^(?:(?!of\b|with\b|in\b|no\b|years?\b|and\b)[\p{L}-]+ (?:(?:and|&) )?){0,3}(?:experience|employment|internships)(?: history| record)?$|^(?:(?:work|career|job|employment) history|employment|work|career|professional (?:background|history)|military service|positions held)$/u;
+
+// What a heading starts: 'work', 'mixed' (work and school), 'summary', 'other',
+// or '' for a line that is no heading, or one inside a job, like "Key Projects".
+function headingOf(line) {
+	const start = /^\W*education\s*:/i.test(line) ? 'education' : line;
+	const plain = start.replace(/[^\p{L}& -]+/gu, ' ').replace(/\s+/g, ' ').trim(), words = plain.toLowerCase().split(/[ &]+/).filter(Boolean);
+	if (!words.length || words.length > 6 || /\d/.test(start) || !/^(?:\p{Lu}|education$)/u.test(plain)) return '';
+	const lower = plain.toLowerCase();
+	if (words.some(word => otherPart.test(word)) && words.every(word => otherPart.test(word) || alongside.test(word))) {
+		return /\b(?:experience|employment|work history)\b/.test(lower) && /\beducation\b/.test(lower) ? 'mixed' : 'other';
+	}
+	if (/^professional (?:service|development)$/.test(lower)) return 'other';
+	return summaryPart.test(lower) ? 'summary' : workPart.test(lower) ? 'work' : '';
+}
+
+const school = /\b(?:b\.?\s?[as]|b\.?sc|bsn|b\.?eng|m\.?\s?[as]|m\.?sc|mba|ph\.?\s?d|bachelor\S*|master'?s|associate'?s|degree|diploma|ged|gpa|university|college|school|institute of technology|U)\b(?!\+)/i;
+const elsewhere = /\b(?:teams?|combined|collective|collectively|coached|mentored|hired|trained|recruited|supervised|firm|company|agency|whose|clients?|customers?)\b/i;
 const stated = /\b(\d{1,2})\s*\+?\s*(?:years?|yrs?)['’]?\s+(?:of\s+)?((?:[\w/&,-]+\s+){0,5}?)experience\b/gi;
 
 export function yearsOf(text, now = new Date()) {
-	const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 	const thisMonth = now.getFullYear() * 12 + now.getMonth();
-	const parts = [{ kind: 'top', text: '' }]; // Split at the headings.
-	for (const line of text.split('\n')) {
-		const plain = line.replace(/[^\p{L}& ]+/gu, ' ').replace(/\s+/g, ' ').trim();
-		const kind = plain.length > 45 || /\d/.test(line) ? '' : workHeading.test(plain) ? 'work' : otherHeading.test(plain) ? 'other' : '';
-		if (kind) parts.push({ kind, text: '' });
-		else parts[parts.length - 1].text += line + '\n';
+	const parts = [{ kind: 'top', lines: [] }]; // Split at the headings.
+	for (const line of plainDates(text.replace(/[^\S\n]{4,}/g, '   ').replace(/\n\s*\n/g, '\n')).split('\n')) {
+		const kind = headingOf(line);
+		if (kind) parts.push({ kind, lines: [] });
+		else parts[parts.length - 1].lines.push(line);
 	}
-	const headed = parts.some(part => part.kind === 'work'), worked = new Set();
-	for (const part of parts) {
-		if (part.kind !== (headed ? 'work' : 'top')) continue;
-		for (const [, nameFrom, numberFrom, yearFrom, nameTo, numberTo, yearTo] of part.text.matchAll(dates)) {
-			const monthOf = (name, number) => name ? months.indexOf(name.toLowerCase()) : number ? number - 1 : -1;
+	const headed = parts.some(part => part.kind === 'work' || part.kind === 'mixed'), worked = new Set();
+	for (const { kind, lines } of parts) {
+		if (headed ? kind !== 'work' && kind !== 'mixed' : kind !== 'top') continue;
+		const body = lines.join('\n'), dated = line => line.slice(0, 400).search(dates) >= 0;
+		const starts = [];
+		lines.reduce((at, line) => (starts.push(at), at + line.length + 1), 0);
+		let i = 0;
+		for (const found of body.matchAll(dates)) {
+			while (i + 1 < lines.length && starts[i + 1] <= found.index) i++;
+			// Two columns can share a line, with a wide gap between them.
+			const at = found.index - starts[i], line = lines[i].slice(Math.max(0, at - 200), at + 200), before = line.slice(0, Math.min(at, 200)), column = before.split(/\s{3,}|\t/).pop(), later = column !== before;
+			const around = [column + found[0]].concat(kind === 'work' ? [] : (/\p{L}{3}/u.test(line.replace(found[0], '')) ? [lines[i - 1]] : [lines[i - 1], lines[i + 1]]).filter(near => near && !dated(near)).map(near => near.slice(0, 400)));
+			if ((kind !== 'work' || later) && around.some(near => school.test(near))) continue;
+			// "Analyzed data from 1995 to 2015" is no job, but "worked there from" is.
+			if (/\b(?:from|between|during|covering|spanning)\s+$/i.test(before) && !/^\W*(?:i\s+)?(?:worked|employed|served)\b/i.test(before)) continue;
+			const [, nameFrom, numberFrom, yearFrom, nameTo, numberTo, yearTo] = found;
+			const monthOf = (name, number) => name ? monthNames.indexOf(name.toLowerCase()) : number ? number - 1 : -1;
 			const from = yearFrom * 12 + Math.max(0, monthOf(nameFrom, numberFrom));
 			// Without a month, 2016 to 2019 is taken as three years.
 			const to = yearTo ? yearTo * 12 + monthOf(nameTo, numberTo) + 1 : thisMonth + 1;
@@ -182,14 +238,19 @@ export function yearsOf(text, now = new Date()) {
 		}
 	}
 	let years = Math.floor(worked.size / 12), from = worked.size ? 'dates' : '';
-	for (const [, count, what] of text.matchAll(stated)) {
-		if (!/\b(?:combined|collective|team)\b/i.test(what) && Number(count) > years && Number(count) <= 60) { years = Number(count); from = 'words'; }
+	// People sum up their own years at the top. Further down, it is often someone else's.
+	const top = parts.filter(part => part.kind === 'top' || part.kind === 'summary').map(part => part.lines.slice(0, 15).join(' ')).join('. ');
+	for (const sentence of top.split(/[.!?;•]\s/)) {
+		for (const found of sentence.matchAll(stated)) {
+			const others = elsewhere.test(sentence.slice(0, found.index) + ' ' + found[2]) || /^\s+(?:across|among|between)\b/i.test(sentence.slice(found.index + found[0].length));
+			if (!others && Number(found[1]) > years && Number(found[1]) <= 60) { years = Number(found[1]); from = 'words'; }
+		}
 	}
 	return from ? { years, from } : {};
 }
 
 export async function readResume({ file, text }) {
-	text = (file ? await textOf(file) : String(text)).normalize('NFKC').replace(/\r\n?/g, '\n').slice(0, maxText);
+	text = (file ? await textOf(file) : String(text)).normalize('NFKC').replace(/\r\n?/g, '\n').slice(0, maxText).replace(/[^\S\n]{4,}/g, '   ');
 	const { years, from } = yearsOf(text);
 	return { skills: skillsOf(text), years, from };
 }

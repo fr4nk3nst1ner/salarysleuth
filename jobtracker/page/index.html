@@ -222,7 +222,7 @@
 				<p id="resume-status" role="status"></p>
 			</div>
 			<div id="profile-found" class="saved-job-actions hidden"><span>Someone filled in a profile in this browser before you signed in. Is it yours?</span><button type="button" class="btn-sm" onclick="useFoundProfile(true)">Yes, fill it in</button><button type="button" class="btn-sm btn-danger" onclick="useFoundProfile(false)">No, discard it</button></div>
-			<form class="offer-fields profile-form" onsubmit="saveProfile(); return false">
+			<form class="offer-fields profile-form" onsubmit="saveProfile(); return false" oninput="profileDraft = true">
 				<label class="wide">Skills, separated by commas<textarea id="profile-skills" class="field" rows="2" maxlength="4000" placeholder="Python, AWS, Kubernetes, Burp Suite"></textarea></label>
 				<label>Years of experience<input id="profile-years" class="field" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="7"></label>
 				<label>Pay you want a year, at least<input id="profile-pay" class="field" maxlength="20" autocomplete="off" placeholder="150k"></label>

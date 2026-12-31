@@ -27,7 +27,7 @@ func TestResumeReaderIsShutIn(t *testing.T) {
 		handleResumeReader(w, httptest.NewRequest("GET", path, nil))
 		return w
 	}
-	address := regexp.MustCompile(`new Worker\('([^']+)', \{ type: 'module' \}\)`).FindStringSubmatch(indexPageHTML)
+	address := regexp.MustCompile(`new Worker\('([^']+)', options\)`).FindStringSubmatch(indexPageHTML)
 	if address == nil {
 		t.Fatal("the page doesn't start the reader")
 	}
@@ -37,9 +37,15 @@ func TestResumeReaderIsShutIn(t *testing.T) {
 		if w.Code != 200 || w.Body.Len() == 0 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
 			t.Errorf("%s: %d %v", name, w.Code, w.Header())
 		}
-		if got := w.Header().Get("Content-Security-Policy"); got != "default-src 'none'; script-src 'self'; connect-src 'none'; worker-src 'none'" {
+		if got := w.Header().Get("Content-Security-Policy"); got != "default-src 'none'; script-src example.com/resume-reader/; connect-src 'none'; worker-src 'none'" {
 			t.Errorf("%s may do more: %q", name, got)
 		}
+	}
+	odd := httptest.NewRequest("GET", folder+"reader.mjs", nil)
+	odd.Host = "x.test *; script-src *"
+	w := httptest.NewRecorder()
+	if handleResumeReader(w, odd); !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'self';") {
+		t.Errorf("a strange address changed the rules: %q", w.Header().Get("Content-Security-Policy"))
 	}
 	if w := get("/resume-reader/older/reader.mjs"); w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Security-Policy") == "" {
 		t.Errorf("a page opened before an update: %d %v", w.Code, w.Header())

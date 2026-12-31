@@ -145,18 +145,28 @@ function localProfile(data) {
 
 var foundProfile = null; // Made in this browser before signing in, perhaps by someone else.
 
+var profileState = 'loading', profileWanted = false; // Wanted: open the form once it is here.
+var profileDraft = false; // The form holds changes that aren't saved.
+
 function loadProfile() {
 	foundProfile = null;
-	if (!isAuthenticated) { useProfile(localProfile()); return; }
+	profileState = 'loading';
+	if (!isAuthenticated) { useProfile(localProfile()); profileLoaded(); return; }
 	fetch('/api/profile', { credentials: 'same-origin' }).then(alertReply).then(function(data) {
 		useProfile(data.profile);
 		foundProfile = data.profile ? null : localProfile();
 		if (foundProfile) document.getElementById('profile-btn').textContent = 'Use the profile from this browser?';
-	}).catch(function(err) { alertFailed('Your profile is unavailable', err); });
+		profileLoaded();
+	}).catch(function(err) { profileState = 'failed'; profileWanted = false; alertFailed('Your profile is unavailable', err); });
+}
+
+function profileLoaded() {
+	profileState = 'ready';
+	if (profileWanted) { profileWanted = false; toggleProfile(); }
 }
 
 function useFoundProfile(use) {
-	if (use) fillProfileForm(foundProfile);
+	if (use) { fillProfileForm(foundProfile); profileDraft = true; }
 	else { localProfile(null); document.getElementById('profile-btn').textContent = 'Match my resume'; }
 	foundProfile = null;
 	document.getElementById('profile-found').classList.add('hidden');
@@ -172,7 +182,13 @@ function checkFitSort() {
 function toggleProfile() {
 	var panel = document.getElementById('profile-panel');
 	if (!panel.classList.contains('hidden')) { closeProfile(); return; }
-	fillProfileForm(profile || {});
+	if (profileState !== 'ready') { // An empty form could replace the saved profile.
+		profileWanted = true;
+		if (profileState === 'failed') loadProfile();
+		return;
+	}
+	// Another panel took its place, so what was typed is still there.
+	if (!profileDraft) fillProfileForm(profile || {});
 	document.getElementById('profile-found').classList.toggle('hidden', !foundProfile);
 	document.getElementById('profile-where').textContent = !isAuthenticated ? 'Saved in this browser only, and never sent to us. Sign in to keep it with your account.'
 		: 'Saved to your account when you press Save. Only you can see it.';
@@ -183,6 +199,7 @@ function toggleProfile() {
 
 function closeProfile() {
 	stopResumeReader();
+	profileDraft = false;
 	document.getElementById('resume-text').value = '';
 	resumeStatus('');
 	document.getElementById('profile-panel').classList.add('hidden');
@@ -234,8 +251,11 @@ function stopResumeReader() {
 function readResume(resume) {
 	stopResumeReader();
 	if (resume.file && resume.file.size > 10 * 1024 * 1024) { resumeStatus('That file is over 10 MB. Try a smaller one, or paste the text.'); return; }
-	var fail = function() { stopResumeReader(); resumeStatus('This file could not be read. Try pasting the text instead.'); };
-	try { resumeReader = { worker: new Worker('{{RESUME_READER}}', { type: 'module' }) }; } catch (err) { fail(); return; }
+	var fail = function() { stopResumeReader(); resumeStatus('Your resume could not be read. ' + (resume.file ? 'Try pasting the text, or fill' : 'Fill') + ' in the form below instead.'); };
+	var modern = false, options = { get type() { modern = true; return 'module'; } }; // Older browsers don't ask for the type.
+	try { resumeReader = { worker: new Worker('{{RESUME_READER}}', options) }; } catch (err) {}
+	if (!resumeReader) { fail(); return; }
+	if (!modern) { stopResumeReader(); resumeStatus('This browser is too old to read a resume. Fill in the form below instead.'); return; }
 	resumeStatus('Reading your resume...');
 	resumeReader.timer = setTimeout(fail, 30000); // A file made to keep it busy ends here.
 	resumeReader.worker.onerror = fail;
@@ -267,14 +287,17 @@ function addResume(found) {
 	var skills = field.value.split(/[,;\n]/).map(function(skill) { return skill.trim(); }).filter(Boolean), have = {};
 	skills.forEach(function(skill) { have['=' + plainSkill(skill)] = true; });
 	var read = (Array.isArray(found.skills) ? found.skills : []).map(String), added = read.filter(function(skill) { return !have['=' + plainSkill(skill)]; });
-	field.value = skills.concat(added).slice(0, 60).join(', ');
+	var left = Math.max(0, skills.length + added.length - 60);
+	field.value = skills.concat(added).slice(0, Math.max(60, skills.length)).join(', ');
 	var years = Number.isInteger(found.years) && found.years >= 0 && found.years <= 60 ? found.years : null;
-	if (years !== null) document.getElementById('profile-years').value = years;
+	var typed = document.getElementById('profile-years'), kept = years !== null && typed.value.trim() !== '' && typed.value.trim() !== String(years);
+	if (years !== null && !kept) typed.value = years;
+	profileDraft = true;
 	if (!read.length && years === null) return 'We found no skills or job dates we know in it. You can fill in the form below instead.';
 	var parts = [];
 	if (read.length) parts.push(read.length + (read.length === 1 ? ' skill' : ' skills') + (added.length < read.length ? ' (' + added.length + ' new)' : ''));
 	if (years !== null) parts.push((years ? years + (years === 1 ? ' year' : ' years') : 'less than a year') + ' of experience' + (found.from === 'dates' ? ', counted from your job dates' : ''));
-	return 'Found ' + parts.join(' and ') + '. Check them below, then save.';
+	return 'Found ' + parts.join(' and ') + '. ' + (kept ? 'We kept the ' + typed.value.trim() + ' you had for years. ' : '') + (left ? 'The list holds 60 skills, so ' + left + ' did not fit. ' : '') + 'Check them below, then save.';
 }
 
 function readProfileForm() {
