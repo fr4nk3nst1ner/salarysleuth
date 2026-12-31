@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -163,6 +165,53 @@ func readyListProblems(now time.Time) []string {
 	return problems
 }
 
+type readyListReply struct {
+	source pageListSource
+	made   time.Time
+	body   []byte // Nil when the list is empty.
+}
+
+var readyListReplies = struct {
+	sync.Mutex
+	lists map[string]readyListReply
+}{lists: make(map[string]readyListReply)}
+
+// reply is the list as the page gets it. It is made once for everyone, because a
+// long list takes much memory to make, and again only when it can have changed.
+func (l readyList) reply(r *http.Request, cfg *AppConfig) ([]byte, error) {
+	readyListReplies.Lock() // Visitors who come at once wait for one reply.
+	defer readyListReplies.Unlock()
+	source := pageListSource{file: l.file(), config: cfg, site: publicPages.Load()}
+	info, err := os.Stat(source.file) // Before reading, so a change meanwhile is noticed.
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	source.modified, source.size = info.ModTime(), info.Size()
+	if kept, ok := readyListReplies.lists[l.ID]; ok && kept.source == source && time.Since(kept.made) < mainListMaxAge {
+		return kept.body, nil
+	}
+	stored := storageSpan(r.Context(), "read ready list")
+	store, _, err := l.read()
+	stored()
+	if err != nil {
+		return nil, err
+	}
+	made := readyListReply{source: source, made: time.Now()}
+	if len(store.Jobs) > 0 {
+		made.body, err = json.Marshal(map[string]interface{}{
+			"name": l.Name, "query": l.Query, "last_updated": store.LastUpdated, "jobs": addPageFacts(rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), false)),
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	readyListReplies.lists[l.ID] = made
+	return made.body, nil
+}
+
 // handleReadyList is open to everyone, like the main page.
 func handleReadyList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -178,25 +227,21 @@ func handleReadyList(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/lists/"+list.ID {
 			continue
 		}
-		stored := storageSpan(r.Context(), "read ready list")
-		store, found, err := list.read()
-		stored()
+		cfg, err := LoadConfig()
+		if err != nil {
+			cfg = getDefaultConfig()
+		}
+		reply, err := list.reply(r, cfg)
 		if err != nil {
 			log.Printf("%s list: %v", list.Name, err)
 			jsonError(w, "This list is unavailable right now", http.StatusServiceUnavailable)
 			return
 		}
-		if !found || len(store.Jobs) == 0 {
+		if reply == nil {
 			break
 		}
-		cfg, err := LoadConfig()
-		if err != nil {
-			cfg = getDefaultConfig()
-		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"name": list.Name, "query": list.Query, "last_updated": store.LastUpdated, "jobs": addPageFacts(rankPay(dropRepeats(TagJobs(store.Jobs, cfg)), false)),
-		})
+		writeShared(w, reply)
 		return
 	}
 	jsonError(w, "No such list", http.StatusNotFound)

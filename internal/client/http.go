@@ -3,9 +3,11 @@ package client
 import (
 	"compress/gzip"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,7 +15,8 @@ import (
 )
 
 const (
-	timeout = 30 * time.Second
+	timeout  = 30 * time.Second
+	maxReply = 256 << 20 // Once unpacked. Large boards send 40 MB.
 )
 
 var userAgents = []string{
@@ -39,7 +42,29 @@ func CreateHTTPClient(proxyURL string) (*http.Client, error) {
 		}
 		transport.Proxy = http.ProxyURL(proxy)
 	}
-	return &http.Client{Transport: transport, Timeout: timeout}, nil
+	return &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: sameSiteOnly}, nil
+}
+
+// sameSiteOnly keeps a job site from sending requests elsewhere, such as to a
+// private address on this computer's network.
+func sameSiteOnly(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("too many redirects")
+	}
+	from, to := via[0].URL, req.URL
+	if from.Scheme == "https" && to.Scheme != "https" || siteOf(from.Hostname()) != siteOf(to.Hostname()) {
+		return errors.New("refused a redirect to another site")
+	}
+	return nil
+}
+
+// siteOf is example.com for www.example.com. The job sites all have such names.
+func siteOf(host string) string {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if labels := strings.Split(host, "."); len(labels) > 2 && net.ParseIP(host) == nil {
+		return strings.Join(labels[len(labels)-2:], ".")
+	}
+	return host
 }
 
 // GetRandomHeaders returns a set of randomized HTTP headers that closely mimic a real browser
@@ -94,5 +119,9 @@ func ReadResponseBody(resp *http.Response) ([]byte, error) {
 		return nil, fmt.Errorf("unsupported response content encoding")
 	}
 
-	return io.ReadAll(reader)
+	body, err := io.ReadAll(io.LimitReader(reader, maxReply+1))
+	if err == nil && len(body) > maxReply {
+		return nil, errors.New("reply is too large")
+	}
+	return body, err
 }
