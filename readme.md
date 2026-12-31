@@ -1,7 +1,10 @@
 # 💰 $alary $leuth 💰
+
+**Use it now: [jobs.hacks.xxx](https://jobs.hacks.xxx)**. Browse and search jobs with their posted pay, no account needed. Sign up free to save jobs, keep your search history and get alerts.
+
 Searches LinkedIn and company job boards for a keyword and shows the pay each job posts. The web tracker links each job to its company's page on Levels.fyi.
 
-For the web tracker, accounts, storage, scheduling, backups and upgrading, follow
+To run your own web tracker, with its accounts, storage, scheduling, backups and upgrading, follow
 the [tracker setup guide](jobtracker/README.md). Pull request checks are described
 in [checks](docs/checks.md).
 
