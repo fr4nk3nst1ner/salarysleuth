@@ -170,7 +170,7 @@ func TestSitemapAndRobots(t *testing.T) {
 	}
 	w = httptest.NewRecorder()
 	handleRobots(w, httptest.NewRequest("GET", "/robots.txt", nil))
-	if !strings.Contains(w.Body.String(), "Disallow: /api/") || !strings.Contains(w.Body.String(), "Sitemap: https://jobs.example.com/sitemap.xml") {
+	if !strings.Contains(w.Body.String(), "Allow: /api/main-list\nDisallow: /api/\n") || !strings.Contains(w.Body.String(), "Sitemap: https://jobs.example.com/sitemap.xml") {
 		t.Errorf("robots: %s", w.Body)
 	}
 }

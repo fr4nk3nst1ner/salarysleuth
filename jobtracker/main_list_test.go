@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,15 @@ func TestMainListIsKeptUntilItChanges(t *testing.T) {
 	old := appConfig
 	appConfig = getDefaultConfig()
 	t.Cleanup(func() { appConfig = old })
+	many := append(manyJobs(), Job{ID: "tags", Title: "Red Team Penetration Tester, Cloud Application Security Researcher (OSCP, OSCE, CISSP, GPEN)", Company: "Acme"})
+	if tags := TagJob(many[len(many)-1], appConfig).Tags; len(tags.Categories) < 3 || len(tags.Certifications) < 2 {
+		t.Fatalf("%v: a job with more tags is needed here", tags)
+	}
+	for range 20 {
+		if newPageList(JobStore{Jobs: slices.Clone(many)}, appConfig).version != newPageList(JobStore{Jobs: slices.Clone(many)}, appConfig).version {
+			t.Fatal("the same jobs gave two lists")
+		}
+	}
 	if err := saveJobStore(JobStore{Jobs: manyJobs()}); err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +108,12 @@ func TestMainListIsKeptUntilItChanges(t *testing.T) {
 	// Facts that change without a scan.
 	mainListCache.list.made = time.Now().Add(-mainListMaxAge)
 	before := mainListCache.list
-	if currentMainList(request, appConfig) == before {
+	again := currentMainList(request, appConfig)
+	if again == before {
 		t.Error("an old list was kept")
+	}
+	if again.version != before.version {
+		t.Error("the same jobs got another address, so browsers would fetch them again")
 	}
 
 	// A damaged file shows no jobs, and recovers.

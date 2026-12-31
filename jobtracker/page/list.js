@@ -60,9 +60,8 @@ function loadMainList(triesLeft) {
 			listPlaces();
 			seenBefore = startVisit(allJobs, Date.now(), cameBackItself);
 			if (viewingSearchResults || resultsCleared) return;
-			var place = placeToReturnTo();
-			applyFilters(place > 0);
-			if (place > 0) window.scrollBy(0, place - intoList());
+			applyFiltersInPlace();
+			if (filteredEarly) recordFilters();
 		})
 		.catch(function(err) {
 			if (listReady) throw err; // Not about loading.
@@ -75,6 +74,9 @@ function loadMainList(triesLeft) {
 // Until the whole list is here, only the unfiltered list can be shown.
 function showFirstJobs() {
 	updateFilterCount();
+	rememberFilters();
+	listSkills(allJobs);
+	document.getElementById('pay-summary').textContent = listFailed ? 'Only part of the list loaded.' : 'Loading jobs...';
 	var plain = !filterLink() && !profile && !document.getElementById('filter-new').checked;
 	document.getElementById('stat-total').textContent = firstList.total;
 	document.getElementById('stat-showing').textContent = plain ? firstList.showing : '\u2026';
@@ -90,22 +92,31 @@ function showFirstJobs() {
 var movedAlready = false;
 ['wheel', 'touchmove', 'keydown', 'pointerdown'].forEach(function(name) { window.addEventListener(name, function() { movedAlready = true; }, { passive: true }); });
 window.addEventListener('pagehide', function() {
-	try { sessionStorage.setItem('place', JSON.stringify({ link: location.hash, y: intoList() })); } catch (err) {}
+	try { sessionStorage.setItem('place', JSON.stringify({ link: location.hash, list: shownList(), y: intoList() })); } catch (err) {}
 });
 var leftAt = (function() {
 	try {
 		var left = JSON.parse(sessionStorage.getItem('place') || 'null');
 		var how = performance.getEntriesByType('navigation')[0];
-		return left && how && how.type !== 'navigate' && left.link === location.hash ? left.y : 0;
-	} catch (err) { return 0; }
+		return left && how && how.type !== 'navigate' && left.link === location.hash ? left : null;
+	} catch (err) { return null; }
 })();
+
+function shownList() { return viewingSearchResults ? readyList || 'search' : ''; }
 
 function intoList() { return Math.round(-document.getElementById('jobs-container').getBoundingClientRect().top); }
 
 function placeToReturnTo() {
-	var place = movedAlready ? 0 : leftAt;
-	leftAt = 0;
+	if (!leftAt || leftAt.list !== shownList()) return 0; // That list may still come.
+	var place = movedAlready ? 0 : leftAt.y;
+	leftAt = null;
 	return place;
+}
+
+function applyFiltersInPlace() {
+	var place = placeToReturnTo();
+	applyFilters(place > 0);
+	if (place > 0) window.scrollBy(0, place - intoList());
 }
 
 function applyFilters(drawAll) {
@@ -176,14 +187,20 @@ function toggleFilters() {
 
 var filterHistoryTimer = null;
 
+var filteredEarly = false; // Before the whole list was here to count.
+
 function userApplyFilters() {
 	applyFilters();
-	if (!viewingSearchResults && listReady) {
-		var showing = document.getElementById('stat-showing').textContent;
-		// Wait until typing stops, so history gets the filter and not every letter.
-		clearTimeout(filterHistoryTimer);
-		filterHistoryTimer = setTimeout(function() { saveFilterHistory(parseInt(showing) || 0); }, 1000);
-	}
+	if (viewingSearchResults) return;
+	if (listReady) recordFilters(); else filteredEarly = true;
+}
+
+function recordFilters() {
+	filteredEarly = false;
+	var showing = document.getElementById('stat-showing').textContent;
+	// Wait until typing stops, so history gets the filter and not every letter.
+	clearTimeout(filterHistoryTimer);
+	filterHistoryTimer = setTimeout(function() { saveFilterHistory(parseInt(showing) || 0); }, 1000);
 }
 
 function postedPay(job) {
@@ -236,6 +253,7 @@ function findSkill(text) {
 function addSkill(text) {
 	if (!text.trim()) return;
 	var name = findSkill(text), chosen = chosenSkills();
+	if (!name && !viewingSearchResults && !listReady) { showToast('info', 'Still loading', 'The rest of the jobs are not here yet. Try again in a moment.'); return; }
 	if (!name) { showToast('info', 'Skill not found', 'No job in this list names "' + text.trim() + '".'); return; }
 	document.getElementById('skill-input').value = '';
 	if (chosen.some(function(skill) { return skill.toLowerCase() === name.toLowerCase(); })) return;
