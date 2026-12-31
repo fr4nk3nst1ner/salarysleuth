@@ -269,7 +269,13 @@ func TestFiltersAgree(t *testing.T) {
 		{Title: "Security Guard", Company: "Umbrella", Location: "Washington, D.C.", Source: "linkedin"},
 		{Title: "Junior SOC Analyst", Company: "Hooli", Location: "Spokane, Washington", SalaryRange: "$60K", Source: "ashby"},
 		{Title: "Red Team Lead", Company: "東京", Location: "Tokyo, Japan", International: true, Source: "ashby"},
+		{Title: "Rocket Engineer", Company: "Orbit", Location: "Austin, TX", Source: "greenhouse", Details: &JobDetails{Citizen: "person"}},
+		{Title: "Launch Engineer", Company: "Orbit", Location: "Austin, TX", Source: "greenhouse", Details: &JobDetails{Citizen: "export"}},
 	}, cfg)
+	open := ListFilter{Visa: "hide"}
+	if n := len(jobs); open.matches(jobs[n-2]) || !open.matches(jobs[n-1]) {
+		t.Error("only a job closed to visa holders should be hidden, not one that takes an export authorization")
+	}
 	filters := []ListFilter{{}, {International: true, Excluded: true}, {Text: " ACME "}, {Text: "austin"}, {Text: "東京", International: true},
 		{Category: "penetration_testing"}, {Category: "none"}, {Level: "senior"}, {Level: "junior"}, {Certification: "oscp"}, {Source: "lever"},
 		{MinPay: 180000}, {MinPay: 200000}, {HasPay: true}, {Remote: true}, {Hide: "senior, ,Red team"}, {Hide: " , "},

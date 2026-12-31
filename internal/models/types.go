@@ -20,7 +20,7 @@ type SalaryInfo struct {
 type JobDetails struct {
 	Years     int      `json:"years,omitempty"`     // Of experience, at least.
 	Clearance string   `json:"clearance,omitempty"` // "active", "obtain" (must be able to get one) or "helpful"
-	Citizen   string   `json:"citizen,omitempty"`   // "citizen", or "person" if permanent residents qualify too
+	Citizen   string   `json:"citizen,omitempty"`   // "citizen", "person" if permanent residents qualify too, or "export" if others can with an export authorization
 	Visa      string   `json:"visa,omitempty"`      // "yes" if it sponsors, "no" if it doesn't
 	Needs     []string `json:"needs,omitempty"`     // The first few requirements, shortened.
 	Skills    []string `json:"skills,omitempty"`    // Named in the description, required ones first.

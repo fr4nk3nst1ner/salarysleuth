@@ -64,6 +64,11 @@ function fitOf(taggedJob, details, p) {
 		if (details.clearance === 'obtain') check(p.permission === 'citizen' || p.clearance === 'active', 'Needs someone who can get a clearance');
 		if (details.citizen === 'citizen') check(p.permission === 'citizen', 'US citizens only');
 		if (details.citizen === 'person') check(p.permission !== 'visa', 'US citizens and green card holders only');
+		if (details.citizen === 'export') {
+			named++;
+			if (p.permission !== 'visa') met++;
+			else { gaps.push('Would need an export authorization'); score -= 15; }
+		}
 		if (p.permission === 'visa' && details.visa) check(details.visa === 'yes', 'No visa sponsorship');
 	}
 	var places = p.places || [], suits = 0;
