@@ -36,8 +36,13 @@
 			</nav>
 		</div>
 	</header>
-	<main class="container public-page{{if eq .Kind "companies"}} public-wide{{end}}">
+	<main class="container public-page{{if or (eq .Kind "companies") (eq .Kind "company")}} public-wide{{end}}">
+		{{- if eq .Kind "company"}}
+		<p class="company-back"><a href="/companies">Companies hiring</a></p>
+		<div class="company-title"><span class="monogram tone-{{.Tone}}" aria-hidden="true">{{.Initials}}</span><h1>{{.Heading}}</h1></div>
+		{{- else}}
 		<h1>{{.Heading}}</h1>
+		{{- end}}
 		{{- if .Lead}}
 		<p class="tagline">{{.Lead}}</p>
 		{{- end}}
@@ -45,20 +50,30 @@
 		<p><a href="/">See all jobs</a> or <a href="/companies">companies</a>.</p>
 		{{- end}}
 
+		{{- if .Stats}}
+		<dl class="directory-stats">
+		{{- range .Stats}}
+			<div><dt>{{.Name}}</dt><dd>{{.Note}}</dd></div>
+		{{- end}}
+		</dl>
+		{{- end}}
+
+		{{- if eq .Kind "company"}}
+		<div class="company-columns">
+		<div class="company-side">
+		{{- end}}
+
 		{{- if ge .Pay.Roles 3}}
-		<section>
+		<section class="panel">
 			<h2>Typical posted pay</h2>
 			<p class="public-pay">{{.Pay.Range}} <span>a year</span></p>
 			<p>From {{.PaidRoles}}{{if .ShowCompany}} at {{.Pay.Employers}} employers{{end}}.</p>
 			{{- if .Levels}}
-			<table class="public-table">
-				<thead><tr><th>Level</th><th>Typical pay</th><th>Roles</th>{{if .ShowCompany}}<th>Employers</th>{{end}}</tr></thead>
-				<tbody>
-				{{- range .Levels}}
-					<tr><td>{{.Name}}</td><td>{{.Range}}</td><td>{{.Roles}}</td>{{if $.ShowCompany}}<td>{{.Employers}}</td>{{end}}</tr>
-				{{- end}}
-				</tbody>
-			</table>
+			<ul class="bars">
+			{{- range .Levels}}
+				<li><span>{{.Name}}</span><strong>{{.Range}}</strong><svg aria-hidden="true" width="100%" height="6"><rect class="track" width="100%" height="6" rx="3"/><rect class="range" x="{{.Bar.Start}}%" width="{{.Bar.Width}}%" height="6" rx="3"/></svg><small>{{.RoleCount}}{{if $.ShowCompany}} at {{.Employers}} employers{{end}}</small></li>
+			{{- end}}
+			</ul>
 			{{- end}}
 			<details class="public-how">
 				<summary>How we work this out</summary>
@@ -68,8 +83,8 @@
 		{{- end}}
 
 		{{- if .Facts}}
-		<section>
-			<h2>At a glance</h2>
+		<section class="panel">
+			<h2>Good to know</h2>
 			<ul class="public-facts">
 			{{- range .Facts}}
 				<li>{{.}}</li>
@@ -79,50 +94,58 @@
 		{{- end}}
 
 		{{- if .Skills}}
-		<section>
+		<section class="panel">
 			<h2>Most asked-for skills</h2>
-			<p class="public-links">
+			<ul class="skill-bars">
 			{{- range .Skills}}
-				<span class="badge">{{.Name}} {{.Percent}}%</span>
+				<li><span>{{.Name}}</span><b>{{.Percent}}%</b><svg aria-hidden="true" width="100%" height="4"><rect class="track" width="100%" height="4" rx="2"/><rect class="share" width="{{.Percent}}%" height="4" rx="2"/></svg></li>
 			{{- end}}
-			</p>
+			</ul>
 			<p class="public-note">Share of the roles whose description names any skill we look for.</p>
 		</section>
 		{{- end}}
 
-		{{- if .Areas}}
+		{{- if and .Areas .ShowCompany}}
 		<section>
-			<h2>{{if .ShowCompany}}Companies hiring{{else}}See these jobs with filters{{end}}</h2>
+			<h2>Companies hiring</h2>
 			{{template "links" .Areas}}
 		</section>
+		{{- else if .Areas}}
+		<section class="panel">
+			<h2>See these jobs with filters</h2>
+			<p class="public-links">
+			{{- range .Areas}}
+				<a class="preset" href="{{.Path}}">{{.Name}}</a>
+			{{- end}}
+			</p>
+		</section>
+		{{- end}}
+		{{- if eq .Kind "company"}}
+		</div>
 		{{- end}}
 
 		{{- if eq .Kind "companies"}}
-		<dl class="directory-stats">
-		{{- range .Stats}}
-			<div><dt>{{.Name}}</dt><dd>{{.Note}}</dd></div>
-		{{- end}}
-		</dl>
 		<nav class="directory-orders" aria-label="Sort companies">
 		{{- range .Links}}
 			<a class="preset{{if eq .Path $.Path}} active{{end}}" href="{{.Path}}"{{if eq .Path $.Path}} aria-current="page"{{end}}>{{.Name}}</a>
 		{{- end}}
 		</nav>
-		<table class="directory">
-			<thead><tr><th scope="col">Company</th><th scope="col" class="num">Open roles</th><th scope="col" class="num">New</th><th scope="col" class="num">Remote</th><th scope="col">Typical posted pay{{if .Scale}} <span>$0 to {{.Scale}}</span>{{end}}</th></tr></thead>
-			<tbody>
-			{{- range .Companies}}
-				<tr>
-					<th scope="row"><a href="{{.Path}}">{{.Name}}</a><span>{{.Areas}}</span></th>
-					<td class="num"><b>{{.Open}}</b><i> open</i></td>
-					<td class="num">{{if .New}}{{.New}}<i> new</i>{{else}}<span class="none">0<i> new</i></span>{{end}}</td>
-					<td class="num">{{if .Remote}}{{.Remote}}<i> remote</i>{{else}}<span class="none">0<i> remote</i></span>{{end}}</td>
-					<td class="pay">{{if .HasPay}}<strong>{{.Pay.Range}}</strong><svg aria-hidden="true" width="100%" height="6"><rect class="track" width="100%" height="6" rx="3"/><rect class="range" x="{{.BarStart}}%" width="{{.BarWidth}}%" height="6" rx="3"/></svg>{{else}}<span class="none">Too few to say</span>{{end}}</td>
-				</tr>
-			{{- end}}
-			</tbody>
-		</table>
-		<p class="public-note">New means posted in the last 30 days. Typical pay is the middle of the lowest and of the highest yearly base pay in a company's open US roles, shown when at least 3 of them post it in dollars. Companies with fewer than 5 open roles in these fields aren't listed, and other kinds of jobs aren't counted.</p>
+		<ul class="company-grid">
+		{{- range .Companies}}
+			<li>
+				<div class="company-title"><span class="monogram tone-{{.Tone}}" aria-hidden="true">{{.Initials}}</span><div><h2><a href="{{.Path}}">{{.Name}}</a></h2><p>{{.Areas}}</p></div></div>
+				<div class="company-pay">
+				{{- if .HasPay}}
+					<strong>{{.Pay.Range}}</strong><svg aria-hidden="true" width="100%" height="6"><rect class="track" width="100%" height="6" rx="3"/><rect class="range" x="{{.Pay.Bar.Start}}%" width="{{.Pay.Bar.Width}}%" height="6" rx="3"/></svg>
+				{{- else}}
+					<span>Too few roles post pay to say</span>
+				{{- end}}
+				</div>
+				<p class="company-counts"><span><b>{{.OpenCount}}</b> open</span>{{if .New}} <span class="new">{{.New}} new</span>{{end}}{{if .Remote}} <span>{{.Remote}} remote</span>{{end}}</p>
+			</li>
+		{{- end}}
+		</ul>
+		<p class="public-note">{{if .Scale}}Pay bars run from $0 to {{.Scale}}. {{end}}New means posted in the last 30 days. Typical pay is the middle of the lowest and of the highest yearly base pay in a company's open US roles, shown when at least 3 of them post it in dollars. Companies with fewer than 5 open roles in these fields aren't listed, and other kinds of jobs aren't counted.</p>
 		{{- else if .Links}}
 		<section>
 			{{- if eq .Kind "pay"}}
@@ -133,13 +156,13 @@
 		{{- end}}
 
 		{{- if .Roles}}
-		<section>
+		<section class="company-roles">
 			<h2>{{if .ShowCompany}}Newest roles that post pay{{else}}Open roles{{end}}</h2>
 			<ul class="public-roles">
 			{{- range .Roles}}
 				<li>
-					<a href="{{.Job.URL}}" rel="nofollow noopener">{{.Job.Title}}</a>
-					<span>{{if $.ShowCompany}}<a href="{{$.CompanyPath .Job.Company}}">{{.Job.Company}}</a> &middot; {{end}}{{.Place}}{{with $.Age .Job.Posted}} &middot; Posted {{.}}{{end}}</span>
+					<div><a href="{{.Job.URL}}" rel="nofollow noopener">{{.Job.Title}}</a>
+					<span>{{if $.ShowCompany}}<a href="{{$.CompanyPath .Job.Company}}">{{.Job.Company}}</a> &middot; {{end}}{{.Place}}{{with $.Age .Job.Posted}} &middot; Posted {{.}}{{end}}</span></div>
 					{{- with .Pay}}
 					<strong>{{.}}</strong>
 					{{- end}}
@@ -147,9 +170,12 @@
 			{{- end}}
 			</ul>
 			{{- if and (not .ShowCompany) (gt .RoleCount (len .Roles))}}
-			<p class="public-note">The newest {{len .Roles}} of {{.RoleCount}}. Use the lists above for the rest.</p>
+			<p class="public-note">The newest {{len .Roles}} of {{.RoleCount}}. The filtered lists have the rest.</p>
 			{{- end}}
 		</section>
+		{{- end}}
+		{{- if eq .Kind "company"}}
+		</div>
 		{{- end}}
 
 		{{- if .MoreLinks}}

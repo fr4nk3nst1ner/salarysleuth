@@ -171,9 +171,6 @@ select.field { cursor: pointer; appearance: none; padding-right: 2rem; text-over
 .public-page h2 { font-size: 1.15rem; font-weight: 600; margin-bottom: 0.6rem; }
 .public-pay { font-size: 1.6rem; font-weight: 700; color: var(--salary); }
 .public-pay span { font-size: 0.95rem; font-weight: 400; color: var(--text-secondary); }
-.public-table { width: 100%; border-collapse: collapse; margin-top: 0.9rem; font-size: 0.9rem; }
-.public-table th, .public-table td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--border-soft); }
-.public-table th { color: var(--text-muted); font-weight: 500; }
 .public-how, .public-note { margin-top: 0.75rem; font-size: 0.85rem; color: var(--text-secondary); }
 .public-how summary { cursor: pointer; }
 .public-facts { padding-left: 1.2rem; }
@@ -181,46 +178,88 @@ select.field { cursor: pointer; appearance: none; padding-right: 2rem; text-over
 .public-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 0.5rem 1.25rem; }
 .public-list span, .public-roles span { font-size: 0.82rem; color: var(--text-muted); }
 .public-roles { list-style: none; }
-.public-roles li { padding: 0.7rem 0; border-bottom: 1px solid var(--border-soft); overflow-wrap: anywhere; }
-.public-roles li > span { display: block; }
-.public-roles strong { font-size: 0.88rem; font-weight: 600; color: var(--salary); }
+.public-roles li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.2rem 1rem; padding: 0.85rem 1rem; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--bg-secondary); overflow-wrap: anywhere; }
+.public-roles li + li { margin-top: 0.6rem; }
+.public-roles li:hover { border-color: var(--accent-secondary); }
+.public-roles li > div { flex: 1 1 260px; min-width: 0; }
+.public-roles li > div > a { font-weight: 600; color: var(--text-primary); text-decoration: none; }
+.public-roles li > div > a:hover { color: var(--accent-primary); text-decoration: underline; }
+.public-roles span { display: block; }
+.public-roles strong { font-size: 0.9rem; font-weight: 600; color: var(--salary); font-variant-numeric: tabular-nums; }
 .container.public-wide { max-width: 1080px; }
 .directory-stats { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
 .directory-stats div { flex: 1; min-width: 150px; display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 0.85rem 1.1rem; background: var(--bg-secondary); border: 1px solid var(--border-soft); border-radius: 12px; }
 .directory-stats dt { font-size: 0.8rem; color: var(--text-secondary); }
 .directory-stats dd { font-size: 1.5rem; font-weight: 700; line-height: 1.3; letter-spacing: -0.02em; }
 .directory-orders { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.5rem 0 1rem; }
-.directory-orders a { display: inline-flex; align-items: center; text-decoration: none; }
-.directory { width: 100%; border-collapse: collapse; }
-.directory th, .directory td { padding: 0.7rem 0.75rem; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border-soft); }
-.directory thead th { font-size: 0.78rem; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
-.directory thead span { float: right; }
-.directory tbody tr:hover { background: var(--bg-secondary); }
-.directory tbody th { font-weight: 400; overflow-wrap: anywhere; }
-.directory tbody th a { font-weight: 600; color: var(--text-primary); text-decoration: none; }
-.directory tbody th a:hover { color: var(--accent-primary); text-decoration: underline; }
-.directory tbody th span { display: block; font-size: 0.78rem; color: var(--text-muted); }
-.directory .num { text-align: right; font-variant-numeric: tabular-nums; }
-.directory td.num { font-size: 0.92rem; }
-.directory i { display: none; font-style: normal; }
-.directory .none { color: var(--text-muted); }
-.directory .pay { width: 32%; font-size: 0.88rem; }
-.directory .pay strong { font-weight: 600; color: var(--salary); }
-.directory svg { display: block; margin-top: 0.3rem; }
-.directory .track { fill: var(--border-soft); }
-.directory .range { fill: var(--salary); }
+.directory-orders a, .public-links a { display: inline-flex; align-items: center; text-decoration: none; }
+.company-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 0.9rem; }
+.company-grid li { position: relative; display: flex; flex-direction: column; gap: 0.9rem; padding: 1.1rem; background: var(--bg-secondary); border: 1px solid var(--border-soft); border-radius: 14px; transition: border-color 0.15s, background 0.15s, transform 0.15s; }
+.company-grid li:hover { border-color: var(--accent-secondary); background: var(--bg-card); transform: translateY(-2px); }
+.company-grid h2 { margin: 0; font-size: 1.02rem; line-height: 1.35; overflow-wrap: anywhere; }
+.company-grid h2 a { color: var(--text-primary); text-decoration: none; }
+.company-grid h2 a::after { content: ''; position: absolute; inset: 0; border-radius: 14px; }
+.company-grid h2 a:focus-visible { outline: none; }
+.company-grid h2 a:focus-visible::after { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.company-title { display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
+.company-title > div { min-width: 0; }
+.company-title p { font-size: 0.78rem; line-height: 1.4; color: var(--text-muted); }
+.monogram { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; font-size: 0.95rem; font-weight: 700; letter-spacing: -0.02em; }
+.company-grid .company-title { align-items: flex-start; }
+.public-page > .company-title .monogram { width: 60px; height: 60px; border-radius: 16px; font-size: 1.35rem; }
+.tone-0 { background: rgba(131, 165, 152, 0.18); color: #a3c2b6; }
+.tone-1 { background: rgba(216, 166, 87, 0.16); color: #dfb878; }
+.tone-2 { background: rgba(211, 134, 155, 0.17); color: #dda3b3; }
+.tone-3 { background: rgba(142, 192, 124, 0.15); color: #a6cd98; }
+.tone-4 { background: rgba(254, 128, 25, 0.14); color: #f0a061; }
+.tone-5 { background: rgba(125, 158, 201, 0.18); color: #a5bfe0; }
+.company-pay { margin-top: auto; font-size: 0.85rem; color: var(--text-muted); }
+.company-pay strong { font-size: 1.12rem; font-weight: 650; letter-spacing: -0.01em; color: var(--salary); }
+.company-counts { display: flex; flex-wrap: wrap; gap: 0.4rem; font-size: 0.78rem; }
+.company-counts span { padding: 0.12rem 0.6rem; border-radius: 999px; background: var(--border-soft); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.company-counts b { color: var(--text-primary); }
+.company-counts .new { background: rgba(142, 192, 124, 0.15); color: #a6cd98; }
+.public-page svg { display: block; margin-top: 0.4rem; }
+.public-page .track { fill: var(--border-soft); }
+.company-grid li:hover .track { fill: var(--border-color); }
+.public-page .range { fill: var(--salary); }
+.public-page .share { fill: var(--accent-secondary); }
+.company-back { margin-bottom: 0.9rem; font-size: 0.85rem; }
+.company-back a { color: var(--text-secondary); text-decoration: none; }
+.company-back a::before { content: '\2190\00a0'; }
+.company-back a:hover { color: var(--accent-primary); }
+.public-page > .company-title + .tagline { margin-top: 0.8rem; }
+.panel { padding: 1.2rem; background: var(--bg-secondary); border: 1px solid var(--border-soft); border-radius: 14px; }
+.public-page .panel { margin-top: 1rem; }
+.bars, .skill-bars { list-style: none; display: grid; gap: 0.8rem; margin-top: 1rem; }
+.bars li, .skill-bars li { display: grid; grid-template-columns: 1fr auto; column-gap: 0.75rem; font-size: 0.88rem; }
+.bars svg, .bars small, .skill-bars svg { grid-column: 1 / -1; }
+.bars strong { font-weight: 600; color: var(--salary); }
+.bars small { margin-top: 0.25rem; font-size: 0.76rem; color: var(--text-muted); }
+.skill-bars { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 0.7rem 1.5rem; margin-top: 0; }
+.skill-bars b { font-weight: 500; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.company-columns { display: grid; align-items: start; column-gap: 1.75rem; }
+.company-columns > * { min-width: 0; }
+@media (min-width: 960px) {
+	.company-columns { grid-template-columns: minmax(0, 1fr) 350px; }
+	.company-side { grid-column: 2; grid-row: 1; }
+	.company-roles { grid-row: 1; }
+	.company-columns .company-roles { margin-top: 1.4rem; }
+}
+@media (max-width: 959px) { /* Pay, then the roles, then the rest. */
+	.company-columns { display: flex; flex-direction: column; align-items: stretch; }
+	.company-side { display: contents; }
+	.company-side > * { order: 2; }
+	.company-side > :first-child { order: 0; }
+	.company-roles { order: 1; }
+}
 @media (max-width: 640px) {
 	.directory-stats { gap: 0.5rem; }
 	.directory-stats div { min-width: 0; padding: 0.6rem 0.7rem; }
 	.directory-stats dd { font-size: 1.15rem; }
-	.directory thead { display: none; }
-	.directory tbody tr { display: flex; flex-wrap: wrap; gap: 0.1rem 0.9rem; padding: 0.85rem 0; border-bottom: 1px solid var(--border-soft); }
-	.directory tbody th, .directory td { padding: 0; border: 0; }
-	.directory tbody th, .directory .pay { width: 100%; }
-	.directory td.num { font-size: 0.85rem; color: var(--text-secondary); }
-	.directory .pay { margin-top: 0.3rem; }
-	.directory i { display: inline; }
+	.company-back + .company-title ~ .directory-stats div { flex-basis: 40%; }
 }
+@media (prefers-reduced-motion: reduce) { .company-grid li { transition: none; } .company-grid li:hover { transform: none; } }
 
 footer { text-align: center; padding: 1.5rem 0; margin-top: 2.5rem; border-top: 1px solid var(--border-soft); color: var(--text-muted); font-size: 0.8rem; }
 footer a { text-decoration: none; }

@@ -73,7 +73,7 @@ func TestPublicPages(t *testing.T) {
 	publicSiteFixture(t)
 	page := openPublic("/company/acme").Body.String()
 	for _, want := range []string{
-		"7 open roles on Acme", "6 of 7 post pay", "$150k to $200k", "Denver, CO and 1 other place",
+		"7 open roles on Acme", "<dt>post pay</dt><dd>85%</dd>", "From 6 roles.", "$150k to $200k", "Denver, CO and 1 other place",
 		`<link rel="canonical" href="https://jobs.example.com/company/acme">`, `href="/#list=software&amp;q=Acme`,
 	} {
 		if !strings.Contains(page, want) {
@@ -132,8 +132,8 @@ func TestCompanyDirectoryOrder(t *testing.T) {
 	addDirectory(rows, func(page pageData) {
 		for _, row := range page.Companies {
 			got[page.Path] += row.Name + " "
-			if row.HasPay() != (row.BarWidth > 0) || row.BarStart+row.BarWidth > 100 {
-				t.Errorf("bar of %s: %d + %d", row.Name, row.BarStart, row.BarWidth)
+			if row.HasPay() != (row.Pay.Bar.Width > 0) || row.Pay.Bar.Start+row.Pay.Bar.Width > 100 {
+				t.Errorf("bar of %s: %d + %d", row.Name, row.Pay.Bar.Start, row.Pay.Bar.Width)
 			}
 		}
 		if page.Scale != "$350k" { // Alpha posts too little pay to count.
@@ -223,5 +223,16 @@ func TestCompanySlugs(t *testing.T) {
 		if got := companySlug(name); got != want {
 			t.Errorf("%q: %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestCompanyInitials(t *testing.T) {
+	for name, want := range map[string]string{"Anduril Industries": "AI", "SpaceX": "S", "OCH Technologies, LLC": "OT", "3M": "3", "& Co": "C", "Élan (US) Inc": "ÉU", "": ""} {
+		if got := initials(name); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+	if tone("Acme") != tone("Acme") || tone("") != 0 || tone("日本") < 0 {
+		t.Error("a company's color must stay the same")
 	}
 }
