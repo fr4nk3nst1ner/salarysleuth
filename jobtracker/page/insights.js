@@ -84,6 +84,7 @@ function resumeInsights(jobs, p, keysOf) {
 		matches: good.map(function(role) { return role.group; }),
 		pay: typicalPay(good), usualPay: typicalPay(roles),
 		years: years.length, yearsMet: years.filter(function(role) { return role.asks.years <= p.years; }).length,
+		wants: naming.map(function(role) { return { good: role.fit.good, kinds: keysOf(role.shown), skills: role.asks.skills }; }),
 		naming: naming.length, skillsAsked: askedFor, skillsHad: have, yours: yours,
 		gaps: gaps.filter(function(gap) { return gap.opens > 0; }).slice(0, 6).map(function(gap) { return { name: gap.name, opens: gap.opens, asked: gap.roles.length, pay: typicalPay(gap.roles) }; }),
 		kinds: tally(keysOf).slice(0, 6).map(function(row) { return { key: row.key, good: row.good.length, all: row.all, pay: typicalPay(row.good) }; }),
@@ -154,9 +155,13 @@ function insightsFor(p) {
 function listsReady() { return viewingSearchResults || listReady; }
 
 // What the form says now, saved or not.
+var draftKept = {}; // The same one until the form changes, so the figures are worked out once.
+
 function shownProfile() {
 	if (!profileDraft) return profile;
-	return readyProfile(readProfileForm().profile || null);
+	var read = readProfileForm().profile || null, key = JSON.stringify(read);
+	if (draftKept.key !== key) draftKept = { key: key, profile: readyProfile(read) };
+	return draftKept.profile;
 }
 
 var insightsDrawn = '';
@@ -166,6 +171,7 @@ function showInsights() {
 	if (document.getElementById('profile-panel').classList.contains('hidden')) return;
 	var p = shownProfile();
 	box.classList.toggle('hidden', !p);
+	showTailoring();
 	if (!p) { box.innerHTML = ''; return; }
 	var html = (profileDraft ? '<div class="insight-draft"><span>A preview. Check your details below, and save to keep them and sort your jobs.</span><button type="button" class="btn-sm" onclick="saveProfile()">Save</button></div>' : '')
 		+ (listsReady() ? renderInsights(insightsFor(p), insightKind(), document.getElementById('results-title').textContent.replace(/ jobs$/i, ''), profileDraft || viewingSearchResults ? '' : renderChanges(matchChanges(), matchDays, seenBefore > 0)) : '<p class="auth-hint">Loading the jobs...</p>');

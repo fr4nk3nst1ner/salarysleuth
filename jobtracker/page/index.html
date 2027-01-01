@@ -225,6 +225,12 @@
 				<p id="resume-status" role="status"></p>
 			</div>
 			<div id="insights" class="hidden"></div>
+			<section id="tailor" class="hidden" aria-labelledby="tailor-title">
+				<h3 id="tailor-title">Tailor your resume</h3>
+				<p class="auth-hint">What to change so it suits a whole group of jobs, not just one. Worked out in your browser, so your resume isn't sent anywhere.</p>
+				<div id="tailor-choice" class="tailor-choice"><label for="tailor-for">Tailor it to</label><select id="tailor-for" class="field" onchange="showTailoring()"></select><button type="button" id="tailor-copy" class="btn-sm" onclick="copyTailoring()">Copy as a checklist</button></div>
+				<div id="tailor-advice"></div>
+			</section>
 			<div id="feedback-box" class="resume-box hidden">
 				<button type="button" id="feedback-btn" class="btn-sm" onclick="askFeedback()">Get AI feedback</button>
 				<span id="feedback-hint" class="auth-hint">This sends your resume's text, without email addresses, phone numbers and links, and up to 8 jobs that fit you to Ollama, an outside AI service. We don't keep it, and Ollama says it doesn't either.</span>
