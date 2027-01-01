@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const goodFeedback = "**Strong points**\n- Red teaming at <b>Acme</b>\n- Python\nGaps for these jobs:\n* No cloud work, see https://evil.example.com/x\n  which Globex asks for\nChanges to make\n1. Lead with testing\nBest fits\n- Acme, Pentester: close match"
+const goodFeedback = "**Strong points**\n- Red teaming at <b>Acme</b>\n- Python\nGaps for these jobs:\n* No cloud work, see https://evil.example.com/x\n  which Globex asks for\nChanges to make\n1. \"Led penetration tests\": move this up\nBest fits\n- Acme, Pentester: close match"
 
 // fakeOllama answers like the cloud API.
 func fakeOllama(t *testing.T, limit int, reply func(w http.ResponseWriter, body string)) *atomic.Int64 {
@@ -286,6 +286,29 @@ func TestOllamaSettings(t *testing.T) {
 		t.Setenv("OLLAMA_ADDRESS", test.address)
 		if startOllama(); (ollama != nil) != test.on {
 			t.Errorf("%+v: on %v", test, ollama != nil)
+		}
+	}
+}
+
+// The made-up ones are what a model really suggested.
+func TestFeedbackSuggestsNothingMadeUp(t *testing.T) {
+	resume := "Directed M&A cybersecurity due diligence, briefing executive leader\nship on risk exposure\nBuilt AI-dri\nven tooling in Python\nBBA, Computer Information Systems"
+	for point, kept := range map[string]bool{
+		`"Directed M&A cybersecurity due diligence": say how many companies, and move it up.`:      true,
+		`“briefing executive leadership on risk exposure” - add what they decided.`:                true,
+		`"Built AI-driven tooling in Python": add a number, such as hours saved.`:                  true,
+		`"Directed M&A … risk exposure": shorten it.`:                                              true,
+		`"Directed M&A cybersecurity due diligence": if you tested SOX controls there, say so.`:    true,
+		`"Directed M&A cybersecurity due diligence": add SOX 404 control testing.`:                 false,
+		`"Built AI-driven tooling in Python": mention Jenkins/GitHub Actions.`:                     false,
+		`"Directed M&A cybersecurity due diligence": change to "Led SOX control testing".`:         false,
+		`Insert "Participated in SOX 404 control testing during M&A due diligence at Salesforce."`: false,
+		`Include “Bachelor of Science in Computer Science” or equivalent if applicable.`:           false,
+		`Add a line on cloud audits.`: false,
+	} {
+		got := honestFeedback([]feedbackSection{{"Strong points", []string{"SOX work"}}, {"Changes to make", []string{point}}}, resume)
+		if (len(got) == 2) != kept || got[0].Heading != "Strong points" {
+			t.Errorf("%s: kept %v", point, len(got) == 2)
 		}
 	}
 }

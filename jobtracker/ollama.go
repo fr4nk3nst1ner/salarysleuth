@@ -23,10 +23,10 @@ import (
 
 const (
 	ollamaCloud      = "https://ollama.com"
-	ollamaModel      = "gpt-oss:120b"
+	ollamaModel      = "glm-5.4"        // gpt-oss:120b overlooked what a resume says.
 	ollamaWait       = 85 * time.Second // Less than the server's own limit, and Cloudflare's.
 	ollamaAtOnce     = 2                // Requests under way, for the whole site.
-	ollamaMostTokens = 3000             // Of an answer, thinking included.
+	ollamaMostTokens = 6000             // Of an answer, thinking included.
 	ollamaDaily      = 15               // Requests a day, for the whole site.
 )
 
@@ -267,7 +267,7 @@ func (c *ollamaClient) ask(ctx context.Context, feature, instructions, data stri
 		"options":  map[string]any{"temperature": 0.3, "num_predict": ollamaMostTokens},
 	}
 	if strings.HasPrefix(c.model, "gpt-oss") {
-		asked["think"] = "low" // It can't be turned off for this model.
+		asked["think"] = "medium" // It can't be turned off for this model.
 	}
 	body, err := json.Marshal(asked)
 	if err != nil {
