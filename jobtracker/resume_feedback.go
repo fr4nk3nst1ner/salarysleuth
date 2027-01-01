@@ -78,7 +78,7 @@ func handleResumeFeedback(w http.ResponseWriter, r *http.Request) {
 			Needs   []string `json:"needs"`
 		} `json:"jobs"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 96<<10)).Decode(&asked) != nil {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAuthenticatedBody)).Decode(&asked) != nil {
 		jsonError(w, "Invalid request", http.StatusBadRequest)
 		return
 	}
@@ -122,7 +122,7 @@ func handleResumeFeedback(w http.ResponseWriter, r *http.Request) {
 		mine = 20
 	}
 	undo, wait, _ := publicUsage.take(time.Now(), append(addressRules("feedback-from", clientAddress(r), 6, 24*time.Hour),
-		usageRule{"feedback:" + user.Username, mine, 24 * time.Hour}, usageRule{"all:feedback", 40, 24 * time.Hour}))
+		usageRule{"feedback:" + user.Username, mine, 24 * time.Hour}))
 	if wait > 0 {
 		w.Header().Set("Retry-After", fmt.Sprint(int(wait/time.Second)+1))
 		jsonError(w, fmt.Sprintf("That's all the feedback for now. Try again in %s.", waitText(wait)), http.StatusTooManyRequests)
@@ -154,36 +154,28 @@ func handleResumeFeedback(w http.ResponseWriter, r *http.Request) {
 }
 
 var (
-	writtenEmail = regexp.MustCompile(`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`)
-	webAddress   = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:(?:com|org|edu|gov|dev|me)\b(?:/\S*)?|(?:net|io|ai|co|app)/\S*)`)
-	phoneLike    = regexp.MustCompile(`\+?\(?\d[\d\s().-]{7,18}\d`)
-	onlyYears    = regexp.MustCompile(`^(?:\D*(?:19|20)\d\d)+\D*$`)
+	oddDash      = regexp.MustCompile(`[\x{2010}-\x{2015}\x{2212}]`)
+	writtenEmail = regexp.MustCompile(`[^\s@|,;<>()]+@[^\s@|,;<>()]+\.[^\s@|,;<>()]+`)
+	fullAddress  = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S+`)
+	bareAddress  = regexp.MustCompile(`(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,10}/\S*`)
+	phoneUS      = regexp.MustCompile(`(?:\+?1[ .-]?)?(?:\(\d{3}\)|\b\d{3})[ ./-]{0,3}\d{3}[ ./-]{0,3}\d{4}\b`)
+	phoneAbroad  = regexp.MustCompile(`\+\d[\d ().-]{7,18}\d`)
 )
 
 // withoutContacts takes out what says how to reach someone. The page does the
 // same before it sends a resume; this is for a page that didn't.
 func withoutContacts(text string) string {
-	text = writtenEmail.ReplaceAllString(text, "")
-	text = webAddress.ReplaceAllString(text, "")
-	return phoneLike.ReplaceAllStringFunc(text, func(found string) string {
-		digits := 0
-		for _, letter := range found {
-			if unicode.IsDigit(letter) {
-				digits++
-			}
-		}
-		if digits < 10 || digits > 15 || onlyYears.MatchString(found) {
-			return found
-		}
-		return ""
-	})
+	text = oddDash.ReplaceAllString(text, "-")
+	for _, contact := range []*regexp.Regexp{writtenEmail, fullAddress, bareAddress, phoneUS, phoneAbroad} {
+		text = contact.ReplaceAllString(text, "")
+	}
+	return text
 }
 
-// feedbackText is a resume as it is sent on: no contact details, no characters
-// that aren't text, and no more than most letters.
-func feedbackText(text string, most int) string {
+// plainText keeps what is text, in lines without extra space.
+func plainText(text string) string {
 	var lines []string
-	for _, line := range strings.Split(strings.ReplaceAll(withoutContacts(strings.ToValidUTF8(text, "")), "\r", "\n"), "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(strings.ToValidUTF8(text, ""), "\r", "\n"), "\n") {
 		line = strings.Join(strings.FieldsFunc(line, func(letter rune) bool {
 			return unicode.IsSpace(letter) || unicode.IsControl(letter) || unicode.Is(unicode.Cf, letter)
 		}), " ")
@@ -191,22 +183,27 @@ func feedbackText(text string, most int) string {
 			lines = append(lines, line)
 		}
 	}
-	return firstLetters(strings.Join(lines, "\n"), most)
+	return strings.Join(lines, "\n")
+}
+
+// feedbackText is a resume as it is sent on.
+func feedbackText(text string, most int) string {
+	return firstLetters(plainText(withoutContacts(plainText(text))), most)
 }
 
 func feedbackLine(text string, most int) string {
-	return firstLetters(strings.ReplaceAll(feedbackText(text, 4*most), "\n", " "), most)
+	return firstLetters(strings.ReplaceAll(plainText(text), "\n", " "), most)
 }
 
 var (
 	listMark   = regexp.MustCompile(`^(?:[-*•–]+|\d{1,2}[.)])\s*`)
-	formatMark = regexp.MustCompile("[*_`#]{1,3}")
+	formatMark = regexp.MustCompile("^#{1,6}\\s+|[*`]{1,3}")
 )
 
 // feedbackSections reads the model's text into the headings it was asked for.
 // Anything else in it, such as links or formatting, is left out.
 func feedbackSections(text string) (sections []feedbackSection) {
-	for _, line := range strings.Split(feedbackText(text, 8000), "\n") {
+	for _, line := range strings.Split(firstLetters(plainText(fullAddress.ReplaceAllString(text, "")), 8000), "\n") {
 		marked := listMark.MatchString(line)
 		line = strings.TrimSpace(formatMark.ReplaceAllString(listMark.ReplaceAllString(line, ""), ""))
 		heading := ""

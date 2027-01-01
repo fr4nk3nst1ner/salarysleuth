@@ -185,7 +185,7 @@ func TestResumeFeedbackLimits(t *testing.T) {
 	if code, _ := askFeedback(ben, body); code != 200 || usedOllama(t) != 1 {
 		t.Errorf("the next month: %d, %d used", code, usedOllama(t))
 	}
-	for _, damaged := range []string{"", "{}", `{"month":"2026-13","requests":1}`, `{"month":"2026-12","requests":-1}`} {
+	for _, damaged := range []string{"", "{}", `{"month":"2026-13","requests":1}`, `{"month":"2026-12","requests":-1}`, `{"month":"2026-12","requests":1,"day":"x"}`, `{"month":"2026-12","requests":1,"today":-5}`} {
 		os.WriteFile(ollamaUseFile(), []byte(damaged), 0o600)
 		publicUsage = newUsageLimiter()
 		before := calls.Load()
@@ -209,6 +209,56 @@ func TestFeedbackPerAddress(t *testing.T) {
 	}
 	if got != 6 {
 		t.Errorf("one address got %d, want 6", got)
+	}
+}
+
+// A restart forgets what each account used, but not what the site did.
+func TestOllamaDailyLimit(t *testing.T) {
+	publicFixture(t)
+	calls := fakeOllama(t, 50, func(w http.ResponseWriter, body string) { ollamaSays(w, "stop", goodFeedback) })
+	ask := func() (int, string) {
+		publicUsage = newUsageLimiter()
+		again := newOllama(ollama.address, "test", ollamaModel, 50)
+		again.now = ollama.now
+		ollama = again
+		return askFeedback(signedIn("public", "192.0.2.1"), feedbackBody(testResume, 1))
+	}
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	ollama.now = func() time.Time { return now }
+	for i := 0; i < ollamaDaily; i++ {
+		if code, reply := ask(); code != 200 {
+			t.Fatalf("request %d: %d %s", i+1, code, reply)
+		}
+	}
+	if code, reply := ask(); code != 503 || !strings.Contains(reply, "tomorrow") || calls.Load() != ollamaDaily {
+		t.Errorf("past the day: %d %s", code, reply)
+	}
+	now = now.AddDate(0, 0, 1)
+	if code, _ := ask(); code != 200 || usedOllama(t) != 1 {
+		t.Errorf("the next day, in a new month: %d, %d used", code, usedOllama(t))
+	}
+}
+
+func TestContactsAreTakenOut(t *testing.T) {
+	data, err := os.ReadFile("testdata/contacts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases [][2]string
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range cases {
+		if got := feedbackText(test[0], 12000); got != test[1] {
+			t.Errorf("%q: %q, want %q", test[0], got, test[1])
+		}
+	}
+	if got := feedbackLine("Booking.com", 100); got != "Booking.com" {
+		t.Errorf("company: %q", got)
+	}
+	got := fmt.Sprint(feedbackSections("## Gaps for these jobs\n- No C# or F# shown\n- **Booking.com** asks for snake_case"))
+	if got != "[{Gaps for these jobs [No C# or F# shown Booking.com asks for snake_case]}]" {
+		t.Errorf("sections: %s", got)
 	}
 }
 

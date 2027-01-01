@@ -24,13 +24,15 @@ import (
 const (
 	ollamaCloud      = "https://ollama.com"
 	ollamaModel      = "gpt-oss:120b"
-	ollamaWait       = 100 * time.Second // Less than the server's own limit.
-	ollamaAtOnce     = 2                 // Requests under way, for the whole site.
-	ollamaMostTokens = 3000              // Of an answer, thinking included.
+	ollamaWait       = 85 * time.Second // Less than the server's own limit, and Cloudflare's.
+	ollamaAtOnce     = 2                // Requests under way, for the whole site.
+	ollamaMostTokens = 3000             // Of an answer, thinking included.
+	ollamaDaily      = 15               // Requests a day, for the whole site.
 )
 
 var (
 	errOllamaLimit  = errors.New("this month's limit for Ollama is reached")
+	errOllamaDay    = errors.New("today's limit for Ollama is reached")
 	errOllamaBusy   = errors.New("Ollama is busy with other requests")
 	errOllamaAnswer = errors.New("Ollama gave no usable answer")
 )
@@ -49,10 +51,12 @@ type ollamaClient struct {
 
 var ollama *ollamaClient
 
-// ollamaUse is ollama_use.json: the requests sent this month.
+// ollamaUse is ollama_use.json: the requests sent this month, and on its last day.
 type ollamaUse struct {
 	Month    string `json:"month"`
 	Requests int    `json:"requests"`
+	Day      string `json:"day,omitempty"`
+	Today    int    `json:"today,omitempty"`
 }
 
 func ollamaUseFile() string { return filepath.Join(config.DataDir, "ollama_use.json") }
@@ -129,7 +133,14 @@ func (c *ollamaClient) reserve() error {
 	if use.Requests >= c.limit {
 		return errOllamaLimit
 	}
+	if day := c.now().UTC().Format(time.DateOnly); use.Day < day {
+		use.Day, use.Today = day, c.open
+	}
+	if use.Today >= ollamaDaily {
+		return errOllamaDay
+	}
 	use.Requests++
+	use.Today++
 	if err := saveOllamaUse(use); err != nil {
 		return err
 	}
@@ -147,7 +158,7 @@ func (c *ollamaClient) settle(counted bool) {
 	}
 	use, err := c.useLocked()
 	if err == nil {
-		use.Requests = max(0, use.Requests-1)
+		use.Requests, use.Today = max(0, use.Requests-1), max(0, use.Today-1)
 		err = saveOllamaUse(use)
 	}
 	if err != nil {
@@ -176,7 +187,7 @@ func (c *ollamaClient) useLocked() (ollamaUse, error) {
 	}
 	use, err := decodeOllamaUse(data)
 	if err == nil && use.Month < month {
-		use = ollamaUse{Month: month, Requests: c.open}
+		use = ollamaUse{Month: month, Requests: c.open, Day: use.Day, Today: use.Today}
 	}
 	return use, err
 }
@@ -185,14 +196,19 @@ func decodeOllamaUse(data []byte) (ollamaUse, error) {
 	var stored struct {
 		Month    string
 		Requests *int
+		Day      string
+		Today    int
 	}
-	if json.Unmarshal(data, &stored) != nil || stored.Requests == nil || *stored.Requests < 0 {
+	if json.Unmarshal(data, &stored) != nil || stored.Requests == nil || *stored.Requests < 0 || stored.Today < 0 {
 		return ollamaUse{}, errStoreDamaged
 	}
 	if _, err := time.Parse("2006-01", stored.Month); err != nil {
 		return ollamaUse{}, errStoreDamaged
 	}
-	return ollamaUse{Month: stored.Month, Requests: *stored.Requests}, nil
+	if _, err := time.Parse(time.DateOnly, stored.Day); err != nil && stored.Day != "" {
+		return ollamaUse{}, errStoreDamaged
+	}
+	return ollamaUse{Month: stored.Month, Requests: *stored.Requests, Day: stored.Day, Today: stored.Today}, nil
 }
 
 // keepOllamaUse carries the count over a restore, so an old backup doesn't
@@ -326,6 +342,8 @@ func ollamaFailed(w http.ResponseWriter, feature string, err error) {
 	switch {
 	case errors.Is(err, errOllamaLimit):
 		jsonError(w, "This has been used so much that it is paused until next month.", http.StatusServiceUnavailable)
+	case errors.Is(err, errOllamaDay):
+		jsonError(w, "All of today's feedback for this site has been given. Try again tomorrow.", http.StatusServiceUnavailable)
 	case errors.Is(err, errOllamaAnswer):
 		jsonError(w, "That didn't give a usable result. Please try again.", http.StatusBadGateway)
 	default:

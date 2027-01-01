@@ -232,10 +232,11 @@ numbers and links, and what those jobs ask for go to a model on
 [Ollama's cloud](https://docs.ollama.com/cloud), which says it keeps neither. Nothing is
 stored or logged here either, and LinkedIn's jobs are never sent. It needs an
 `OLLAMA_API_KEY` in `.env` and is hidden without one. To keep anyone from using up the
-account: 3 requests a day for each account (20 for an admin), 6 for each address, 40 for
+account: 3 requests a day for each account (20 for an admin), 6 for each address, 15 for
 the site, one at a time for each person and two for everyone, and at most
-`OLLAMA_MONTHLY_REQUESTS` a month (300 unless set). The month's count is kept in
-`ollama_use.json`, is added to before each request, and is shown on the admin page.
+`OLLAMA_MONTHLY_REQUESTS` a month (300 unless set). The site's counts are kept
+in `ollama_use.json`, are added to before each request, and the month's is shown on the
+admin page; the limits for an account and an address start again with the tracker.
 `OLLAMA_MODEL` picks another model.
 
 `resume/pdf.min.mjs` and `pdf.worker.min.mjs` are Mozilla's

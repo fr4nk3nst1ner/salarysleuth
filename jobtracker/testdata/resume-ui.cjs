@@ -92,6 +92,7 @@ function pdf(lines) {
 	// What is kept for feedback has no way to reach the person.
 	const kept = async text => (await readResume({ text })).text;
 	same(await kept('Ann Lee\nann.lee+jobs@mail.example.com | (469) 555-0199 | +1 469.555.0199\nlinkedin.com/in/annlee https://ann.dev/x www.ann.org github.io/ann\nAcme 2016 - 2019, 2020 - 2023\nASP.NET, Node.js, socket.io, 10.5.2'), 'Ann Lee\n| |\nAcme 2016 - 2019, 2020 - 2023\nASP.NET, Node.js, socket.io, 10.5.2');
+	for (const [text, left] of JSON.parse(fs.readFileSync('testdata/contacts.json', 'utf8'))) same(await kept(text), left);
 	same((await kept('word '.repeat(9000))).length, 12000);
 
 	// Each kind of file.
