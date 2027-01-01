@@ -21,6 +21,7 @@ const context = {
   console, viewingSearchResults: false, allJobs: [], latestSearchRunID: null, readyList: '', linkedSearch: '', listRequest: 0, salaryOnlyBeforeSearch: null,
   countUse() {}, toggleSearchFilters() {}, applyFilters() {}, showEmailAlertButton() {}, setInterval: () => 1,
 };
+context.showResumeStrip = context.showInsights = () => {};
 vm.createContext(context);
 for (const name of ['escapeHtml', 'postedPay', 'checkActiveSearch', 'closeSearchResults', 'runCustomSearch', 'searchRefused', 'revealPanel', 'rememberClosedSearch', 'wasSearchClosed', 'renderSourceHealth', 'scanPresentation', 'showSearchCompletion', 'pollSearchStatus', 'pollRefreshStatus']) {
   vm.runInContext(shipped(name), context);

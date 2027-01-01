@@ -208,13 +208,13 @@ A job on a company board says when it was posted again after being taken down
 place), and when its posted pay went up or down. This comes from the job history,
 so it only covers the time since that began.
 
-### What fits you
+### Resume: what fits you
 
-*Match my resume* takes years of experience, skills, clearance, work permission,
+*Resume* in the top bar, or `/resume`, takes years of experience, skills, clearance, work permission,
 places and pay wanted. Each job is then compared in the browser with what its
 description names: cards say what matches and what is missing, *Best matches for you* sorts
-by it, and *Good fits only* keeps jobs where at least half matches and nothing rules
-the person out. What a job doesn't say never counts against anyone. Signed out, the
+by it, and *Strong matches only* keeps jobs where the person has three quarters of what
+is named, at least three skills among it, and nothing rules them out. What a job doesn't say never counts against anyone. Signed out, the
 profile stays in the browser; with an account it is stored in `profiles/`, only its
 owner can read it, and it is deleted with the account.
 
@@ -225,12 +225,19 @@ network access, and it is stopped after 30 seconds. Skill names, a number of yea
 plain text come back. The skills and years are for the visitor to check before saving;
 the text stays in the page's memory until it is left.
 
+The same panel then says what the details mean for the list being shown: how many strong
+matches there are and what they pay, which skill would give the most new ones, how much
+each of the person's skills is asked for, and the specialties and companies that fit
+best. It is worked out in the browser (`page/insights.js`), and typical pay needs 5 jobs
+from 3 employers.
+
 *Get AI feedback* compares a resume with up to eight jobs from the list that fit best,
 and says what is strong, what is missing and what to change. It is for signed-in people,
 and only when they press the button: the resume's text, without email addresses, phone
 numbers and links, and what those jobs ask for go to a model on
 [Ollama's cloud](https://docs.ollama.com/cloud), which says it keeps neither. Nothing is
-stored or logged here either, and LinkedIn's jobs are never sent. It needs an
+stored or logged here either (the last answer stays in the person's browser until they
+delete it or log out), and LinkedIn's jobs are never sent. It needs an
 `OLLAMA_API_KEY` in `.env` and is hidden without one. To keep anyone from using up the
 account: 3 requests a day for each account (20 for an admin), 6 for each address, 15 for
 the site, one at a time for each person and two for everyone, and at most

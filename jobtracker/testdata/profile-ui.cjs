@@ -109,6 +109,14 @@ const drawn = context.renderFit(fit(job({ skills: [hostile], years: hostile }, {
 assert(!drawn.includes('<img'), drawn);
 assert.equal(context.renderFit(fit(job(), { years: 3 })), '', 'nothing to say');
 
+// A strong match: three quarters of what the job names, and three skills.
+const strong = (asks, skills, years) => fit(job({ skills: asks, years: 2 }), { skills, years }).good;
+same(strong(['Python', 'Go', 'AWS', 'Rust'], ['Python', 'Go', 'AWS', 'SQL'], 5), true, '4 of 5');
+same(strong(['Python', 'Go', 'AWS', 'Rust', 'C#'], ['Python', 'Go', 'AWS', 'SQL'], 5), false, '4 of 6');
+same(strong(['Python'], ['Python', 'Go', 'AWS', 'SQL'], 5), false, 'one common skill says little');
+same(strong(['Python', 'Go'], ['Python', 'Go'], 5), true, 'all they gave');
+same(fit(job({ years: 2 }), { years: 5 }).good, true, 'only years given');
+
 // Feedback is about the jobs that share the most, not those that name little.
 Object.assign(context, { readFilters: () => ({}), matchesFilters: () => true, groupJobs: jobs => jobs.map(j => ({ jobs: [j] })) });
 vm.runInContext(shipped('feedbackJobs'), context);

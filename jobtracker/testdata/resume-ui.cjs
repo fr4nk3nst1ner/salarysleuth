@@ -119,7 +119,7 @@ function pdf(lines) {
 
 	// What the page does with an answer, which it doesn't trust.
 	const fields = {};
-	const context = vm.createContext({ Object, Number, Array, String, Math, profileDraft: false, document: { getElementById: id => fields[id] = fields[id] || { value: '' } } });
+	const context = vm.createContext({ Object, Number, Array, String, Math, profileDraft: false, showInsights() {}, document: { getElementById: id => fields[id] = fields[id] || { value: '' } } });
 	vm.runInContext(source.match(/^var skillAliases = .*$/m)[0], context);
 	for (const name of ['plainSkill', 'addResume']) vm.runInContext(shipped(name), context);
 	fields['profile-skills'] = { value: 'k8s, Cooking' };

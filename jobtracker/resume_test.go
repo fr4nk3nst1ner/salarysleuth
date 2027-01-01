@@ -10,6 +10,14 @@ import (
 	"testing"
 )
 
+func TestResumeAddress(t *testing.T) {
+	reply := httptest.NewRecorder()
+	handleResumeLink(reply, httptest.NewRequest("GET", "/resume", nil))
+	if reply.Code != 302 || reply.Header().Get("Location") != "/#resume" {
+		t.Error(reply.Code, reply.Header().Get("Location"))
+	}
+}
+
 func TestResumeReading(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

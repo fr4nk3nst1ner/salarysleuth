@@ -58,3 +58,8 @@ func handleResumeReader(w http.ResponseWriter, r *http.Request) {
 	}
 	writeShared(w, data)
 }
+
+// handleResumeLink is /resume, an address people can remember for their resume.
+func handleResumeLink(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/#resume", http.StatusFound)
+}
