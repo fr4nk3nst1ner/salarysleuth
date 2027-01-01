@@ -6,12 +6,13 @@ import (
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/scraper"
 	"github.com/fr4nk3nst1ner/salarysleuth/internal/utils"
 	"strings"
+	"time"
 )
 
 type searchOptions struct {
 	description, city, title, proxy    string
 	remote, internships, topPay, debug bool
-	pages, days                        int
+	pages, days, recentDays            int
 	maxJobs                            int // 0 for defaultMaxJobs.
 	international                      bool
 }
@@ -69,7 +70,7 @@ func searchSource(source string, options searchOptions, progress *models.ScrapeP
 	var err error
 	switch source {
 	case "linkedin":
-		results, err = scrapeLinkedIn(options.description, options.city, options.title, options.remote, options.internships, options.topPay, options.pages, options.debug, options.proxy, progress, scraper.LinkedInOptions{International: options.international, Days: options.days})
+		results, err = scrapeLinkedIn(options.description, options.city, options.title, options.remote, options.internships, options.topPay, options.pages, options.debug, options.proxy, progress, scraper.LinkedInOptions{International: options.international, Days: options.days, Recent: options.recentDays, Turn: int(time.Now().Unix() / (24 * 60 * 60))})
 	case "greenhouse":
 		results, err = scrapeGreenhouse(options.description, options.pages, options.debug, options.proxy, progress, options.topPay)
 	case "lever":

@@ -43,6 +43,45 @@ func TestLinkedInReadsEveryJobOnce(t *testing.T) {
 	}
 }
 
+// New jobs come first for every term. Then the terms of the day are read in full,
+// though they start with pages of jobs already found.
+func TestLinkedInReadsTermsInTurn(t *testing.T) {
+	var asked []string
+	offlineSources(t, func(r *http.Request) (*http.Response, error) {
+		q := r.URL.Query()
+		start, _ := strconv.Atoi(q.Get("start"))
+		if start == 0 {
+			asked = append(asked, q.Get("keywords")+q.Get("f_TPR"))
+		}
+		total := 30
+		if q.Get("f_TPR") == "r2592000" {
+			total = 60
+		}
+		var page strings.Builder
+		for i := start; i < start+10 && i < total; i++ {
+			fmt.Fprintf(&page, `<div class="base-card"><h3 class="base-search-card__title">Nurse</h3><h4 class="base-search-card__subtitle">C</h4><a class="base-card__full-link" href="https://www.linkedin.com/jobs/view/%s-%d"></a></div>`, q.Get("keywords"), 1000000+i+1000*int(q.Get("keywords")[0]))
+		}
+		return fixtureResponse(200, page.String()), nil
+	})
+	full := map[string]int{}
+	for turn := 20000; turn < 20004; turn++ {
+		asked = nil
+		jobs, err := ScrapeLinkedIn("a|b|c|d|e", "", "", false, false, false, 20, false, "", &models.ScrapeProgress{}, LinkedInOptions{Days: 30, Recent: 3, Turn: turn})
+		if got := strings.Join(asked[:5], " "); err != nil || got != "ar259200 br259200 cr259200 dr259200 er259200" {
+			t.Fatal(got, err)
+		}
+		for _, search := range asked[5:] {
+			full[search]++
+		}
+		if want := 5*30 + 30*len(asked[5:]); len(jobs) != want {
+			t.Errorf("turn %d found %d jobs, not %d", turn, len(jobs), want)
+		}
+	}
+	if fmt.Sprint(full) != "map[ar2592000:1 br2592000:1 cr2592000:1 dr2592000:1 er2592000:1]" {
+		t.Errorf("read in full over four days: %v", full)
+	}
+}
+
 func TestLinkedInPostedPay(t *testing.T) {
 	refusals := 0
 	offlineSources(t, func(r *http.Request) (*http.Response, error) {

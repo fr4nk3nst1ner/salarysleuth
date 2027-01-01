@@ -87,13 +87,17 @@ func scanProblems(store JobStore, now time.Time) []string {
 		if source == "linkedin" {
 			name = "LinkedIn"
 		}
+		few, share := 2, "half"
+		if source == "linkedin" {
+			few, share = 4, "a quarter of" // It reads more on some days than on others.
+		}
 		switch {
 		case health.Status == "failed":
 			problems = append(problems, name+" could not be read.")
 		case health.Status == "partial" && health.LastAttempt.Sub(health.LastSuccess) > partialScanGrace:
 			problems = append(problems, name+" has been only partly read for days.")
-		case health.Usual >= countWorthChecking && health.Found < health.Usual/2:
-			problems = append(problems, name+" returned less than half its usual number of jobs.")
+		case health.Usual >= countWorthChecking && health.Found < health.Usual/few:
+			problems = append(problems, name+" returned less than "+share+" its usual number of jobs.")
 		}
 		var missing []string
 		for _, warning := range health.Warnings {

@@ -61,6 +61,7 @@ func main() {
 	international := flag.Bool("international", false, "Include jobs outside the United States")
 	maxJobs := flag.Int("max-jobs", defaultMaxJobs, "Most jobs to take from one source; more makes the search incomplete")
 	days := flag.Int("days", 0, "Only LinkedIn jobs posted in the last days (0 for any time)")
+	recentDays := flag.Int("recent-days", 0, "Search LinkedIn for jobs this recent, and for -days only with a quarter of the terms, in turn by day")
 	postedPay := flag.Bool("posted-pay", false, "Read LinkedIn job links from stdin and stream the pay each one posts as JSON")
 	flag.StringVar(&utils.DescriptionFolder, "descriptions", "", "Folder to keep the text of each job description in")
 	internshipsOnly := flag.Bool("internships", false, "Only show internship positions")
@@ -165,7 +166,7 @@ func main() {
 			fmt.Printf("\nSearching source: %s\n", src)
 		}
 
-		results, err = searchSource(src, searchOptions{description: *description, city: *city, title: *titleKeyword, proxy: *proxyURL, remote: *remoteOnly, internships: *internshipsOnly, topPay: *topPayOnly, debug: *debug, pages: *pages, days: *days, maxJobs: *maxJobs, international: *international}, progress)
+		results, err = searchSource(src, searchOptions{description: *description, city: *city, title: *titleKeyword, proxy: *proxyURL, remote: *remoteOnly, internships: *internshipsOnly, topPay: *topPayOnly, debug: *debug, pages: *pages, days: *days, recentDays: *recentDays, maxJobs: *maxJobs, international: *international}, progress)
 		trace.Flush()
 
 		for _, warning := range progress.Warnings {
