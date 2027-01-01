@@ -286,7 +286,7 @@ function readResume(resume) {
 		if (reply.problem) { resumeStatus(String(reply.problem).slice(0, 200)); return; }
 		document.getElementById('resume-text').value = '';
 		resumeStatus(addResume(reply.found));
-		keepResumeText(reply.found.text);
+		keepResumeText(reply.found.text, reply.found.mentions);
 	};
 	resumeReader.worker.postMessage({ resume: resume });
 }
@@ -328,7 +328,8 @@ function addResume(found) {
 var feedbackOn = false; // Whether this site can ask for it.
 var resumeText = '', feedbackAsked = 0; // The text stays in memory, and only until the page is left.
 
-function keepResumeText(text) {
+function keepResumeText(text, mentions) {
+	if (text !== resumeText || mentions) { resumeMentions = readMentions(mentions); showTailoring(); }
 	resumeText = typeof text === 'string' ? text : '';
 	feedbackAsked++; // An answer still on its way is about another resume.
 	document.getElementById('feedback-box').classList.toggle('hidden', !feedbackOn || !resumeText);

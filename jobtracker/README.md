@@ -235,6 +235,13 @@ browser and those that have left the list. For someone signed in, the day's numb
 matches is kept with their profile (`POST /api/profile/matches`, one count a day for a year,
 deleted with it) and drawn as a chart.
 
+*Tailor your resume* (`page/tailor.js`) says what to change for a whole group of jobs: the
+person's strong matches, the whole list, or one specialty or level in it. From where the resume
+names each skill, it says what to put first, what is listed but never shown at work, where the
+usual name is missing, and what these jobs ask for that isn't there. It quotes lines that are
+in the resume and never writes new ones. It works for any list or search, signed in or not,
+and nothing is sent: the resume's text stays in the page's memory until it is left.
+
 *Get AI feedback* compares a resume with up to eight jobs from the list that fit best,
 and says what is strong, what is missing and what to change. It is for signed-in people,
 and only when they press the button: the resume's text, without email addresses, phone

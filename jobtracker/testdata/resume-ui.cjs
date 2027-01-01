@@ -98,11 +98,30 @@ function pdf(lines) {
 	// Each kind of file.
 	const text = ['Senior Engineer', 'Experience', 'Acme, Jan 2020 - Dec 2024', 'Python, Kubernetes, Burp Suite and Threat', 'modeling for payment systems'];
 	const wanted = { skills: ['Python', 'Kubernetes', 'Burp Suite', 'Threat modeling'], years: 5, from: 'dates', text: text.join('\n') };
-	same(await readResume({ text: text.join('\r\n') }), wanted);
+	const line = 'Python, Kubernetes, Burp Suite and Threat modeling for payment systems';
+	const where = (await readResume({ text: text.join('\n') })).mentions;
+	same(where.map(m => [m.name, m.written, m.used, m.line]), ['Python', 'Kubernetes', 'Burp Suite', 'Threat modeling'].map(name => [name, [name], true, line]));
+	same((await readResume({ text: text.join('\r\n') })), { ...wanted, mentions: where });
+	wanted.mentions = where;
 	same(await read(text.join('\n')), wanted);
 	same(await read(pdf(text)), wanted);
 	same(await read(word(text.map(line => `<w:p w:rsidR="1"><w:r><w:t xml:space="preserve">${line.slice(0, 5)}</w:t></w:r><w:r><w:t>${line.slice(5)}</w:t></w:r></w:p>`).join(''))), wanted, 'words split into pieces');
 	same((await read(word('<w:p><w:r><w:t>MITRE ATT&amp;CK</w:t><w:tab/><w:t>C&#35;, Java &#x110000;</w:t><w:delText>PHP</w:delText></w:r></w:p>'))).skills, ['MITRE ATT&CK', 'C#', 'Java']);
+
+	// Where each skill is. "Only listed" has to be right, since it tells people to act.
+	const places = async (text, file) => Object.fromEntries((await readResume(file ? { file } : { text })).mentions.map(m => [m.name, [m.used, m.line]]));
+	const resume = ['Ann Lee', 'Summary', 'Tester who knows Terraform', 'TECHNICAL SKILLS', 'Languages: Python, Go, Java', 'Tools: k8s, Burp Suite', 'Experience', 'Acme, Jan 2020 - Present', '• Wrote custom Python and Go tooling that cut review', 'time by 40% for ann@example.com', '• Ran Kubernetes clusters', 'Education', 'State University, coursework in Java'];
+	same(await places(resume.join('\n')), {
+		Terraform: [false, ''], Python: [true, 'Wrote custom Python and Go tooling that cut review time by 40% for'], Go: [true, 'Wrote custom Python and Go tooling that cut review time by 40% for'],
+		Java: [false, ''], Kubernetes: [true, 'Ran Kubernetes clusters'], 'Burp Suite': [false, ''],
+	});
+	same((await readResume({ text: resume.join('\n') })).mentions.find(m => m.name === 'Kubernetes').written, ['k8s', 'Kubernetes']);
+	same(await places('Experience\nAcme, 2020 - 2023\nRan AWS\nEnvironment: Python, Java\nSkills\nRust, Python'), { AWS: [true, 'Ran AWS'], Python: [true, 'Environment: Python, Java'], Java: [true, 'Environment: Python, Java'], Rust: [false, ''] });
+	same(await places('Skills: Python, Java\nRan AWS at Acme'), { Python: [null, ''], Java: [null, ''], AWS: [null, ''] }, 'no heading says where the jobs are');
+	same(await places('Experience\nUsed Python\nUsed Python to save 30 hours a week\nUsed Python again'), { Python: [true, 'Used Python to save 30 hours a week'] }, 'a line with a result is better');
+	same(await places('Experience\nAble to Go to sites\nSkills\nPython, Go'), { Python: [false, ''], Go: [false, ''] });
+	same((await places('Experience\n• ' + 'Python work '.repeat(60))).Python[1].length <= 221, true, 'a long line is cut');
+	same(await places('', new File([word('<w:p><w:r><w:t>Experience</w:t></w:r></w:p><w:p><w:r><w:t>Ran AWS</w:t></w:r></w:p><w:p><w:r><w:t>and Python</w:t></w:r></w:p>')], 'a.docx')), { AWS: [true, 'Ran AWS'], Python: [true, 'and Python'] }, 'a paragraph in Word is a whole line');
 
 	// Files that are something else, broken, or made to do harm.
 	await refused(pdf(['']), /picture of the text/);
@@ -114,7 +133,7 @@ function pdf(lines) {
 	for (const claims of [{ offset: 0xfffffff0 }, { directory: 0xfffffff0 }, { directory: 0 }, { entries: 65535, directory: 0 }, { method: 99 }]) await refused(zipped('word/document.xml', 'x', claims), /could not be read/);
 	const started = Date.now();
 	await refused(word(' '.repeat(300 << 20)), /too large/);
-	for (const text of ['<'.repeat(3e5), '1 year '.repeat(5e4), '2016 - '.repeat(5e4), 'a-'.repeat(15e4), '9 years ' + 'a '.repeat(14e4), 'and '.repeat(7e4), 'Jan '.repeat(7e4), ' '.repeat(3e5) + 'x', '5' + ' '.repeat(299990), 'Experience\n' + '2016 - 2017 '.repeat(2e4), 'Experience\n' + '2016 - 2017\n'.repeat(2e4), ('go' + ' '.repeat(30)).repeat(9e3)]) await readResume({ text });
+	for (const text of ['<'.repeat(3e5), '1 year '.repeat(5e4), '2016 - '.repeat(5e4), 'a-'.repeat(15e4), '9 years ' + 'a '.repeat(14e4), 'and '.repeat(7e4), 'Jan '.repeat(7e4), ' '.repeat(3e5) + 'x', '5' + ' '.repeat(299990), 'Experience\n' + '2016 - 2017 '.repeat(2e4), 'Experience\n' + '2016 - 2017\n'.repeat(2e4), ('go' + ' '.repeat(30)).repeat(9e3), 'Experience\n' + 'Python, Go, Java and AWS\n'.repeat(12e3), 'Experience\nPython, Go\n' + 'Go '.repeat(9e4)]) await readResume({ text });
 	assert(Date.now() - started < 15000, 'text made to be slow: ' + (Date.now() - started) + ' ms');
 
 	// What the page does with an answer, which it doesn't trust.

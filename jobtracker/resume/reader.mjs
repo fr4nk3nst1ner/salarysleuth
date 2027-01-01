@@ -1,7 +1,7 @@
 // Reads a resume in the visitor's browser, in a worker of its own. The server
 // sends it with rules that allow no network access beyond loading these scripts,
 // and a worker has no page or cookies, so a harmful file has nothing to reach.
-// Skills from our own list, a number of years and plain text come back.
+// Skills from our own list, where they are, a number of years and plain text come back.
 import { skillNames, wordSkills } from './skills.mjs';
 
 const maxText = 300000, maxUnpacked = 20 << 20, maxPages = 30;
@@ -136,7 +136,7 @@ function hitsIn(line) {
 				found = true;
 			}
 		}
-		if (!found && Object.hasOwn(wordSkills, text) && listBefore.test(line.slice(Math.max(0, from - 40), from)) && listAfter.test(line.slice(to, to + 40))) unsure.push({ word: i, name: wordSkills[text], text });
+		if (!found && Object.hasOwn(wordSkills, text) && listBefore.test(line.slice(Math.max(0, from - 40), from)) && listAfter.test(line.slice(to, to + 40))) unsure.push({ word: i, name: wordSkills[text], from, text });
 	}
 	if (unsure.length && (sure.length || unsure.length > 1 || languageHint.test(line))) sure = sure.concat(unsure).sort((a, b) => a.word - b.word);
 	return sure;
@@ -167,6 +167,66 @@ function skillsOf(text) {
 	});
 	const certain = [...found.values()].filter(Boolean).length;
 	return [...found].filter(([, sure]) => sure || certain > 1).map(([name]) => name);
+}
+
+// --- Where each skill is, for advice on the resume itself ---
+
+const skillHeading = /^(?:skills?|skillset|technologies|tools|toolset|competenc(?:y|ies)|expertise|proficienc(?:y|ies))$/;
+const besideSkills = /^(?:technical|core|key|professional|relevant|additional|other|hard|soft|computer|it|security|software|programming|languages|frameworks|platforms|areas|tech|stack|set|and|of|summary)$/;
+const notUse = /\b(?:educat\w+|academics?|schooling|training|coursework|certificat\w+|licen\w+|memberships?|affiliations|interests|hobbies|qualifications|references|awards|honou?rs|credentials|degrees)\b/i;
+const bullet = /^(?:[^\p{L}\p{N}\s"'“‘($#.+]|o(?= ))\s*/u;
+
+function listsSkills(line) {
+	const words = line.split(':')[0].toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+	return words.length < 7 && /^\W*\p{Lu}/u.test(line) && words.some(word => skillHeading.test(word)) && words.every(word => skillHeading.test(word) || besideSkills.test(word))
+		&& (line.includes(':') ? words.some(word => /^skills?/.test(word)) : !/[.,]$/.test(line));
+}
+
+// The whole point a line belongs to. Points start with a mark, and without one a
+// line runs on if it fills the page, or the next one starts small.
+function pointAt(lines, i) {
+	let from = i, to = i;
+	const longest = lines.reduce((most, line) => Math.max(most, line.length), 0);
+	const runsOn = at => /^\p{Ll}/u.test(lines[at + 1]) || longest >= 60 && longest <= 140 && lines[at].length > longest * 0.8;
+	const ends = line => /[.!?]$/.test(line), apart = line => !line || headingOf(line) || listsSkills(line) || /\b(?:19|20)\d\d\b/.test(line);
+	const joins = at => !ends(lines[at]) && !bullet.test(lines[at + 1]) && !apart(lines[at]) && !apart(lines[at + 1]) && runsOn(at);
+	while (from > 0 && i - from < 3 && joins(from - 1)) from--;
+	while (to + 1 < lines.length && to - from < 4 && joins(to)) to++;
+	return lines.slice(from, to + 1).join(' ').replace(bullet, '');
+}
+
+// Each skill's ways of writing, how far down it first is (0 to 1), and the line
+// that shows it at work. "used" is null when no heading says where the jobs are.
+export function mentionsOf(text, skills, wraps = true) {
+	const lines = text.split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+	const known = new Map(skills.map(name => [name, { name, written: [], at: 1, used: false, line: '' }]));
+	let working = false, headed = false;
+	lines.forEach((line, i) => {
+		const kind = headingOf(line);
+		if (listsSkills(line)) working = false;
+		else if (kind) {
+			working = kind === 'work' || kind === 'mixed' || kind === 'other' && !notUse.test(line);
+			headed = headed || kind === 'work' || kind === 'mixed';
+		}
+		const dated = /\b(?:19|20)\d\d\b/.test(line), next = (lines[i + 1] || '').split(' ').slice(0, longestSkill).join(' ');
+		const says = line.replace(denied, all => ' '.repeat(all.length)), hits = hitsIn(says + (next ? ' ' + next : ''));
+		// "Python and Go tooling": enough, now that the resume is known to name Go.
+		for (const [text, name] of Object.entries(wordSkills)) {
+			if (known.has(name)) for (const { 0: word, index } of says.matchAll(skillWord)) if (word === text && index > 0 && !/^ to\b/.test(says.slice(index + text.length)) && !hits.some(hit => hit.name === name)) hits.push({ name, text, from: index });
+		}
+		for (const hit of hits) {
+			const found = known.get(hit.name);
+			if (!found || hit.from >= line.length || dated && employers.test(hit.text)) continue;
+			if (found.written.length < 5 && !found.written.includes(hit.text)) found.written.push(hit.text);
+			found.at = Math.min(found.at, i / lines.length);
+			if (!working || kind) continue;
+			const point = withoutContacts(wraps ? pointAt(lines, i) : line.replace(bullet, ''));
+			// A line with a number in it usually says what came of the work.
+			if (!found.used || /\d/.test(point) && !/\d/.test(found.line)) found.line = point.length > 220 ? point.slice(0, 220).replace(/\s\S*$/, '') + '…' : point;
+			found.used = true;
+		}
+	});
+	return [...known.values()].filter(found => found.written.length).map(found => headed ? found : { ...found, used: null, line: '' });
 }
 
 // --- Years of work. Too many would hide jobs, so what isn't clearly work is left out ---
@@ -266,9 +326,11 @@ export function withoutContacts(text) {
 }
 
 export async function readResume({ file, text }) {
+	const wraps = !file || !/\.docx$/i.test(file.name || ''); // In Word, a line is a whole paragraph.
 	text = (file ? await textOf(file) : String(text)).normalize('NFKC').replace(/\r\n?/g, '\n').slice(0, maxText).replace(/[^\S\n]{4,}/g, '   ');
 	const { years, from } = yearsOf(text);
-	return { skills: skillsOf(text), years, from, text: withoutContacts(text) };
+	const skills = skillsOf(text);
+	return { skills, years, from, text: withoutContacts(text), mentions: mentionsOf(text, skills, wraps) };
 }
 
 if (typeof WorkerGlobalScope !== 'undefined') {
