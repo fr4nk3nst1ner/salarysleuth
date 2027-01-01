@@ -194,9 +194,9 @@ func scanSource(ctx context.Context, query string, pages int, source string) (re
 
 const (
 	sourceTimeout  = 6 * time.Minute
-	refreshTimeout = 25 * time.Minute // Several searches, one page at a time.
+	refreshTimeout = 45 * time.Minute // Most of it is waiting after LinkedIn refuses a page.
 	refreshDays    = 30
-	refreshRecent  = 3 // Each LinkedIn search goes back refreshDays every fourth day only.
+	refreshRecent  = 2 // The scan is daily. Each LinkedIn search goes back refreshDays every fourth day only.
 	// LinkedIn never lists everything in one scan, so a job stays this long
 	// after it was last seen.
 	keepUnseenLinkedIn = 14 * 24 * time.Hour

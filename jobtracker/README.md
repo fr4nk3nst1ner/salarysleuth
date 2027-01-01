@@ -144,7 +144,7 @@ It also reads every security job from about 75 companies on Greenhouse, 22 on
 Lever and 103 on Ashby; the lists are in `internal/scraper`.
 The main list keeps every security job except business and guard roles, by the
 `exclude` rules in `config.yaml`; add words there for a narrower list.
-Every day it reads LinkedIn jobs from the last 3 days for every search, and then
+Every day it reads LinkedIn jobs from the last 2 days for every search, and then
 jobs from the last 30 days for a quarter of the searches, in turn. It reads up to `SCRAPE_PAGES` pages of 10
 for each search in the United States and a quarter as many worldwide. LinkedIn never lists everything in one scan, so its
 jobs stay for 14 days after they were last seen.
@@ -154,7 +154,7 @@ jobs elsewhere in the list and to search worldwide too.
 
 **Posted pay:** LinkedIn shows most pay only on each job's own page. The tracker
 reads those pages one at a time, about one every 1 to 2 seconds, and only once
-per job. A daily scan can take up to 30 minutes, mostly for LinkedIn. After it,
+per job. A daily scan can take up to an hour, mostly for LinkedIn. After it,
 the web server reads up to 15 more pages every few minutes until none are left. A search
 shows its jobs first and adds pay for up to 90 seconds. Public searches can read
 600 of those pages an hour in total.
