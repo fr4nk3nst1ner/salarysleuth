@@ -913,3 +913,40 @@ footer a { text-decoration: none; }
 .offer-message textarea { width: 100%; height: auto; min-height: 15rem; margin-top: 0.35rem; padding: 0.75rem; font: inherit; line-height: 1.5; resize: vertical; }
 .offer-message .auth-hint { text-align: left; }
 .profile-form textarea, .resume-box textarea { height: auto; min-height: 4.5rem; max-height: 16rem; field-sizing: content; }
+
+/* --- Resume: the way in, and what it says --- */
+.nav-main { color: var(--accent-primary); font-weight: 600; }
+.nav-main[aria-expanded=true] { background: var(--bg-card); }
+.resume-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem 1rem; min-height: 60px; margin-bottom: 1rem; padding: 0.7rem 1rem; border: 1px solid var(--accent-secondary); border-radius: 12px; background: var(--accent-glow); font-size: 0.9rem; }
+.resume-strip p { flex: 1 1 260px; color: var(--text-secondary); }
+.resume-strip strong { color: var(--text-primary); font-weight: 600; }
+.resume-strip div { display: flex; align-items: center; gap: 0.25rem; }
+#profile-details { margin-top: 1rem; }
+#profile-details > summary { cursor: pointer; font-weight: 600; margin-bottom: 0.75rem; }
+#insights { margin: 1.25rem 0; }
+.insight-scope, .insight-draft { font-size: 0.82rem; color: var(--text-muted); }
+.insight-draft { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem; color: var(--accent-primary); }
+.insight-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; margin: 0.9rem 0 1.5rem; }
+.insight-tiles div { display: flex; flex-direction: column; padding: 0.9rem 1rem; border-radius: 10px; background: var(--bg-card); }
+.insight-tiles strong { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; }
+.insight-tiles span { font-size: 0.84rem; color: var(--text-secondary); }
+.insight-tiles small { margin-top: 0.2rem; font-size: 0.76rem; color: var(--text-muted); }
+.insight-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 1.75rem 2.25rem; }
+.insight-parts h3 { font-size: 0.98rem; font-weight: 600; }
+.insight-parts .job-tags { margin-top: 0.75rem; }
+.insight-rows { list-style: none; display: grid; gap: 0.7rem; margin-top: 0.8rem; }
+.insight-rows li { display: grid; grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) 4.6rem; align-items: center; column-gap: 0.75rem; font-size: 0.86rem; }
+.insight-rows.with-action li { grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) 4.6rem auto; }
+.insight-name { overflow-wrap: anywhere; }
+.insight-name .link-btn { text-align: left; font-size: inherit; }
+.insight-bar { height: 8px; }
+.insight-bar b { display: block; height: 8px; border-radius: 0 4px 4px 0; background: var(--accent-primary); }
+.insight-value { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.insight-rows small { grid-column: 1 / 4; font-size: 0.76rem; color: var(--text-muted); }
+.insight-rows .btn-sm { grid-column: 4; grid-row: 1; }
+@media (max-width: 768px) {
+	.insight-tiles { grid-template-columns: 1fr 1fr; }
+	.insight-tiles strong { font-size: 1.1rem; }
+	.insight-rows li { grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) 4.4rem; column-gap: 0.5rem; }
+	.insight-rows.with-action li { grid-template-columns: minmax(0, 6rem) minmax(0, 1fr) 4rem auto; }
+}

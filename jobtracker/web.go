@@ -33,6 +33,7 @@ func startWebServer() {
 	http.HandleFunc("/companies/", handlePublicPage)
 	http.HandleFunc("/pay", handlePublicPage)
 	http.HandleFunc("/pay/", handlePublicPage)
+	http.HandleFunc("/resume", handleResumeLink)
 	http.HandleFunc(publicStylePath, handlePublicStyle)
 	http.HandleFunc("/feed.xml", handleFeed)
 	http.HandleFunc("/robots.txt", handleRobots)

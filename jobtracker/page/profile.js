@@ -85,9 +85,12 @@ function fitOf(taggedJob, details, p) {
 	// Someone who gives skills or years wants to know about those first.
 	var asked = (p.skills || []).length || p.years !== undefined && p.years !== null;
 	var judged = asked ? (p.skills || []).length && skills.length || details.years && p.years !== undefined && p.years !== null : named + suits;
+	// Three skills in common, or all of them for someone who gives fewer. Without
+	// this, a job that names one common skill would match as well as any.
+	var mine = Object.keys(p.skillSet || {}).length, enough = have.length >= Math.min(3, mine);
 	return {
 		met: met, named: named, have: have, missing: missing, gaps: gaps, stops: stops, score: score - 1000 * stops.length,
-		good: !!judged && !stops.length && !gaps.length && met * 2 >= named
+		good: !!judged && !stops.length && !gaps.length && enough && met * 4 >= named * 3
 	};
 }
 
@@ -124,9 +127,9 @@ function useProfile(data, chosen) {
 	if (!profile) document.getElementById('filter-fit').checked = false;
 	if (profile && (chosen || !new URLSearchParams(location.hash.slice(1)).get('sort') && keptSort() === 'fit')) sort.value = 'fit';
 	else if (!profile && (sort.value === 'fit' || sort.selectedIndex < 0)) sort.value = 'salary_high';
-	document.getElementById('profile-btn').textContent = profile ? 'Your profile' : 'Match my resume';
 	if (profile && !chosen) { try { document.getElementById('filter-fit').checked = sessionStorage.getItem('good-fits') === '1'; } catch (err) {} }
 	if (!resultsCleared && allJobs.length) applyFilters();
+	else showResumeStrip();
 }
 
 function keptSort() { try { return localStorage.getItem('sort'); } catch (err) { return ''; } }
@@ -145,7 +148,7 @@ function localProfile(data) {
 
 var foundProfile = null; // Made in this browser before signing in, perhaps by someone else.
 
-var profileState = 'loading', profileWanted = false; // Wanted: open the form once it is here.
+var profileState = 'loading', profileWanted = cameForResume; // Wanted: open the panel once it is here.
 var profileDraft = false; // The form holds changes that aren't saved.
 
 function loadProfile() {
@@ -156,20 +159,22 @@ function loadProfile() {
 	fetch('/api/profile', { credentials: 'same-origin' }).then(alertReply).then(function(data) {
 		useProfile(data.profile);
 		foundProfile = data.profile ? null : localProfile();
-		if (foundProfile) document.getElementById('profile-btn').textContent = 'Use the profile from this browser?';
 		profileLoaded();
-	}).catch(function(err) { profileState = 'failed'; profileWanted = false; alertFailed('Your profile is unavailable', err); });
+	}).catch(function(err) { profileState = 'failed'; profileWanted = false; showResumeStrip(); alertFailed('Your profile is unavailable', err); });
 }
 
 function profileLoaded() {
 	profileState = 'ready';
+	showResumeStrip();
 	if (profileWanted) { profileWanted = false; toggleProfile(); }
 }
 
 function useFoundProfile(use) {
 	if (use) { fillProfileForm(foundProfile); profileDraft = true; }
-	else { localProfile(null); document.getElementById('profile-btn').textContent = 'Match my resume'; }
+	else localProfile(null);
 	foundProfile = null;
+	showResumeStrip();
+	showInsights();
 	document.getElementById('profile-found').classList.add('hidden');
 	document.getElementById('profile-skills').focus();
 }
@@ -195,7 +200,17 @@ function toggleProfile() {
 		: 'Saved to your account when you press Save. Only you can see it.';
 	document.getElementById('profile-delete').classList.toggle('hidden', !profile);
 	document.getElementById('profile-btn').setAttribute('aria-expanded', 'true');
+	document.getElementById('profile-intro').classList.toggle('hidden', !!profile);
+	document.getElementById('resume-choose').textContent = profile ? 'Choose a newer resume' : 'Choose your resume';
+	document.getElementById('profile-details').open = !profile || profileDraft;
+	if (!resumeText) showKeptFeedback();
 	revealPanel(panel);
+	showInsights();
+}
+
+function openResume() {
+	if (document.getElementById('profile-panel').classList.contains('hidden')) toggleProfile();
+	else revealPanel(document.getElementById('profile-panel'));
 }
 
 function closeProfile() {
@@ -297,6 +312,8 @@ function addResume(found) {
 	var typed = document.getElementById('profile-years'), kept = years !== null && typed.value.trim() !== '' && typed.value.trim() !== String(years);
 	if (years !== null && !kept) typed.value = years;
 	profileDraft = true;
+	document.getElementById('profile-details').open = true;
+	showInsights();
 	if (!read.length && years === null) return 'We found no skills or job dates we know in it. You can fill in the form below instead.';
 	var parts = [];
 	if (read.length) parts.push(read.length + (read.length === 1 ? ' skill' : ' skills') + (added.length < read.length ? ' (' + added.length + ' new)' : ''));
@@ -316,6 +333,32 @@ function keepResumeText(text) {
 	document.getElementById('feedback-status').textContent = '';
 	document.getElementById('feedback-answer').textContent = '';
 	document.getElementById('feedback-btn').disabled = false;
+	['feedback-btn', 'feedback-hint'].forEach(function(id) { document.getElementById(id).classList.toggle('hidden', !resumeText); });
+	document.getElementById('feedback-forget').classList.add('hidden');
+}
+
+// The last feedback stays in this browser, for the account that asked for it.
+function keptFeedback(data) {
+	try {
+		if (data) localStorage.setItem('resume-feedback', JSON.stringify(data));
+		else if (data === null) localStorage.removeItem('resume-feedback');
+		var kept = JSON.parse(localStorage.getItem('resume-feedback') || 'null');
+		return kept && kept.who === currentUser && Array.isArray(kept.sections) ? kept : null;
+	} catch (err) { return null; }
+}
+
+function showKeptFeedback() {
+	var kept = feedbackOn && isAuthenticated ? keptFeedback() : null;
+	if (!kept) return;
+	document.getElementById('feedback-box').classList.remove('hidden');
+	document.getElementById('feedback-answer').innerHTML = renderFeedback(kept.sections);
+	document.getElementById('feedback-status').textContent = 'Your AI feedback from ' + new Date(kept.when).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' }) + ', kept in this browser only. Written by an AI, which can be wrong. Compared with: ' + String(kept.jobs) + '. For new feedback, choose your resume again.';
+	document.getElementById('feedback-forget').classList.remove('hidden');
+}
+
+function forgetFeedback() {
+	keptFeedback(null);
+	keepResumeText(resumeText);
 }
 
 // The jobs in the list being shown that fit best, by what the form says now.
@@ -359,8 +402,10 @@ function askFeedback() {
 	}).then(alertReply).then(function(reply) {
 		if (asked !== feedbackAsked) return;
 		button.disabled = false;
+		var names = jobs.map(function(job) { return job.title + ' at ' + job.company; }).join('; ');
 		answer.innerHTML = renderFeedback(reply.sections || []);
-		say('Written by an AI, which can be wrong. Only use what is true for you. Compared with: ' + jobs.map(function(job) { return job.title + ' at ' + job.company; }).join('; ') + '.');
+		say('Written by an AI, which can be wrong. Only use what is true for you. Compared with: ' + names + '. Kept in this browser until you delete it or log out.');
+		if (keptFeedback({ who: currentUser, when: Date.now(), sections: reply.sections || [], jobs: names })) document.getElementById('feedback-forget').classList.remove('hidden');
 	}).catch(function(err) {
 		if (asked !== feedbackAsked) return;
 		button.disabled = false;
@@ -410,6 +455,7 @@ function saveProfile() {
 function deleteProfile() {
 	var done = function() {
 		localProfile(null);
+		forgetFeedback();
 		closeProfile();
 		useProfile(null);
 		showToast('info', 'Profile deleted', 'Jobs are in their usual order again.');

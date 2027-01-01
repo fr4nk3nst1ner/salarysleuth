@@ -20,7 +20,11 @@ function resetFilters() {
 }
 
 initFilters();
+var cameForResume = location.hash === '#resume'; // From /resume. The filters replace the address below.
 openLink();
 applyFilters();
 loadMainList(2);
-window.addEventListener('hashchange', function() { openLink(); checkFitSort(); applyFilters(); });
+window.addEventListener('hashchange', function() {
+	if (location.hash === '#resume') { openResume(); return; }
+	openLink(); checkFitSort(); applyFilters();
+});

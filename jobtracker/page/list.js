@@ -171,6 +171,8 @@ function applyFilters(drawAll) {
 	rememberFilters();
 	renderJobs(groups, drawAll === true);
 	renderPay(baseJobs, filter);
+	showResumeStrip();
+	showInsights();
 	document.getElementById('stat-showing').textContent = groups.length;
 }
 

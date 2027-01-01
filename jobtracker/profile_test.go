@@ -14,8 +14,10 @@ func TestJobFit(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	if output, err := exec.Command(node, "testdata/profile-ui.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, output)
+	for _, script := range []string{"profile-ui", "insights-ui"} {
+		if output, err := exec.Command(node, "testdata/"+script+".cjs").CombinedOutput(); err != nil {
+			t.Errorf("%s: %v\n%s", script, err, output)
+		}
 	}
 }
 

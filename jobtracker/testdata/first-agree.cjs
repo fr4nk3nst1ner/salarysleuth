@@ -17,7 +17,7 @@ const context = vm.createContext({
   setTimeout: run => timers.push(run), viewingSearchResults: false, listReady: false, listFailed: false, profile: null, currentSearchQuery: '',
   firstList: first, allJobs: first.jobs, filterLink: () => '', renderJobCard: group => '<' + group.jobs.map(j => j.job.id).join() + '>',
   firstCards: Number(source.match(/firstCards = (\d+)/)[1]), moreCards: Number(source.match(/moreCards = (\d+)/)[1]), lastCard: null, firstDrawn: '', drawing: 0,
-  intoList: () => depth, listSkills() {}, updateFilterCount() {}, showNewCount() {}, rememberFilters() {}, renderPay() {},
+  intoList: () => depth, listSkills() {}, updateFilterCount() {}, showNewCount() {}, rememberFilters() {}, renderPay() {}, showResumeStrip() {}, showInsights() {},
 });
 for (const name of ['applyFilters', 'showFirstJobs', 'readFilters', 'matchesFilters', 'postedPay', 'groupJobs', 'dayOf', 'renderJobs']) vm.runInContext(shipped(name), context);
 elements['filter-sort'] = { value: 'salary_high' };

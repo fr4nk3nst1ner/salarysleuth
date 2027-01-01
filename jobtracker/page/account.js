@@ -101,6 +101,7 @@ function updateAuthUI() {
 function login() { window.location.href = '/login'; }
 
 function logout() {
+	forgetFeedback();
 	window.location.href = '/logout';
 }
 
@@ -125,7 +126,7 @@ function changeAccount(action) {
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ action: action, password: document.getElementById('account-password').value, new_password: document.getElementById('account-new').value })
 	}).then(alertReply).then(function(data) {
-		if (action === 'delete') { window.location.href = '/'; return; }
+		if (action === 'delete') { forgetFeedback(); window.location.href = '/'; return; }
 		document.getElementById('account-password').value = document.getElementById('account-new').value = '';
 		if (data.recovery_code) {
 			document.getElementById('account-recovery').textContent = 'Save this code somewhere safe. It is shown once, and any earlier code has stopped working.';

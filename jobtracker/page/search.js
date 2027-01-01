@@ -84,6 +84,7 @@ function openReadyList(id, query) {
 			document.getElementById('filter-exact-match').checked = false;
 			showSearchResults(data.jobs, data.query);
 			document.getElementById('results-title').textContent = data.name + ' jobs';
+			showInsights(); // It names the list.
 			var updated = document.getElementById('results-updated');
 			updated.textContent = ' \u00b7 Updated ' + new Date(data.last_updated).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 			updated.style.display = '';
@@ -136,6 +137,8 @@ function runCustomSearch() {
 	currentSearchResults = [];
 	currentSearchQuery = query;
 	lastPartialShown = '';
+	showResumeStrip();
+	showInsights();
 	document.getElementById('close-search-results').classList.remove('hidden');
 	document.getElementById('filter-exact-match-group').style.display = '';
 	toggleSearchFilters(true);

@@ -36,6 +36,12 @@ function handleDashboardAction(event) {
 		case 'skill': addSkill(data.id); break;
 		case 'drop-skill': dropSkill(data.id); break;
 		case 'pay-filter': filterByPayRow(data.id); break;
+		case 'open-resume': openResume(); break;
+		case 'show-fits': showFits(); break;
+		case 'fit-kind': showFits(insightKind().field, data.id); break;
+		case 'fit-company': showFits('search-input', data.id); break;
+		case 'fit-skill': showFitSkill(data.id); break;
+		case 'have-skill': haveSkill(data.id); break;
 		case 'pay-by': showPayBy(data.id); break;
 		case 'delete-user': deleteUser(data.id); break;
 		case 'reset-user': resetUser(data.id); break;
