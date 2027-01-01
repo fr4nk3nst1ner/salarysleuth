@@ -2,7 +2,7 @@
 
 // Raise this when what counts as a strong match changes, so that the change isn't
 // taken for one in the jobs.
-var matchRule = 2;
+var matchRule = 3;
 var matchDays = []; // The account's daily counts, oldest first, from profile_matches.go.
 var matchesSent = '';
 

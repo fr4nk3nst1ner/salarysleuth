@@ -276,8 +276,8 @@ function plainDates(text) {
 		.replace(new RegExp('(?<![\\d/])' + monthOnly + '/(\\d\\d)(' + until + ')(?:' + monthOnly + '/(\\d\\d)(?![\\d/])|' + still + ')', 'gi'), (all, m1, y1, to, m2, y2, now) => m1 + '/' + century(y1) + to + (now || m2 + '/' + century(y2)));
 }
 
-const otherPart = /^(?:education|educational|academics?|schooling|training|coursework|certifications?|certificates|licen[sc]es|licensure|volunteer|volunteering|community|charity|extracurriculars?|activities|leadership|projects|publications|presentations|talks|speaking|patents|awards|honou?rs|references|memberships?|affiliations|interests|hobbies|qualifications)$/;
-const alongside = /^(?:and|of|or|the|history|background|continuing|side|personal|professional|academic|other|additional|relevant|open|source|involvement|engagement|service|work|experience|development|credentials|studies|degrees|roles|positions)$/;
+const otherPart = /^(?:education|educational|academics?|schooling|training|coursework|certifications?|certificates|credentials|licen[sc]es|licensure|volunteer|volunteering|community|charity|extracurriculars?|activities|leadership|projects|publications|presentations|talks|speaking|patents|awards|honou?rs|references|memberships?|affiliations|interests|hobbies|qualifications)$/;
+const alongside = /^(?:and|of|or|the|history|background|continuing|side|personal|professional|academic|other|additional|relevant|open|source|involvement|engagement|service|work|experience|development|studies|degrees|roles|positions)$/;
 const summaryPart = /^(?:(?:professional|career|executive|personal)\s+)?(?:summary|profile|objective|overview|about(?: me)?)$/;
 const workPart = /^(?:(?!of\b|with\b|in\b|no\b|years?\b|and\b)[\p{L}-]+ (?:(?:and|&) )?){0,3}(?:experience|employment|internships)(?: history| record)?$|^(?:(?:work|career|job|employment) history|employment|work|career|professional (?:background|history)|military service|positions held)$/u;
 

@@ -10,5 +10,10 @@
 	["Spring, Boot camp graduate", []],
 	["Penetration-testing of T-SQL, PL/SQL", ["Penetration testing", "SQL", "SQL"]],
 	["Rust • Swift • Ruby", ["Rust", "Swift", "Ruby"]],
-	["constructor toString __proto__", []]
+	["constructor toString __proto__", []],
+	["Registered Nurse, BLS and ACLS certified", ["RN license", "BLS", "ACLS"]],
+	["Word, Excel, PowerPoint and QuickBooks", ["Microsoft Word", "Microsoft Excel", "PowerPoint", "QuickBooks"]],
+	["GD&T, FP&A and M&A", ["GD&T", "FP&A", "M&A"]],
+	["E-commerce, point-of-sale and ICD-10", ["E-commerce", "POS systems", "ICD-10"]],
+	["NX-OS, MIG and ABM", []]
 ]
