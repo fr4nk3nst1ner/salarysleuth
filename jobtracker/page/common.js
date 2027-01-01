@@ -38,6 +38,7 @@ function handleDashboardAction(event) {
 		case 'pay-filter': filterByPayRow(data.id); break;
 		case 'open-resume': openResume(); break;
 		case 'show-fits': showFits(); break;
+		case 'new-fits': showFits('', '', true); break;
 		case 'fit-kind': showFits(insightKind().field, data.id); break;
 		case 'fit-company': showFits('search-input', data.id); break;
 		case 'fit-skill': showFitSkill(data.id); break;

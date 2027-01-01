@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const { source, shipped } = require('./page.cjs');
 const context = vm.createContext({ Object, Math, String, Number, stateNames: { texas: 'TX', colorado: 'CO', 'new york': 'NY', washington: 'WA', 'district of columbia': 'DC', california: 'CA', nevada: 'NV', oregon: 'OR' } });
 vm.runInContext(source.match(/^var skillAliases = .*$/m)[0], context);
-for (const name of ['escapeHtml', 'postedPay', 'mainListing', 'stateCode', 'placeFits', 'splitPlaces', 'plainSkill', 'readyProfile', 'fitOf', 'fitOfRole', 'renderFit']) vm.runInContext(shipped(name), context);
+for (const name of ['escapeHtml', 'postedPay', 'describedListing', 'mainListing', 'stateCode', 'placeFits', 'splitPlaces', 'plainSkill', 'readyProfile', 'fitOf', 'fitOfRole', 'renderFit']) vm.runInContext(shipped(name), context);
 const job = (details = {}, tags = {}, extra = {}) => ({ job: { id: '1', location: 'Austin, TX', details, ...extra }, tags: { states: ['TX'], ...tags } });
 const fit = (j, p) => context.fitOfRole([j], context.readyProfile(p));
 const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);
@@ -124,3 +124,9 @@ const cloudSkills = ['Python', 'Go', 'AWS', 'GCP', 'Azure', 'Kubernetes', 'Terra
 const posting = (title, company, skills, source) => job({ skills, years: 10 }, {}, { title, company, source });
 const asked = context.feedbackJobs([posting('Auditor', 'Acme', ['Terraform', 'AWS', 'Go']), posting('Red Team', 'Globex', cloudSkills.concat('Okta')), posting('Hidden', 'Initech', cloudSkills, 'linkedin')], context.readyProfile({ skills: cloudSkills, years: 13 }));
 same(asked.map(j => j.title), ['Red Team', 'Auditor'], 'and none from LinkedIn');
+
+// Whichever order the listings come in, a role fits the same.
+const mixed = [job({ skills: ['Python', 'AWS', 'Go'] }, {}, { id: '1', location: 'Austin, TX' }), job({ skills: ['Java', 'Ruby', 'Perl'] }, {}, { id: '2', location: 'Austin, TX' }), { job: { id: '3', location: 'Remote' }, tags: { is_remote: true } }];
+const anyOrder = context.readyProfile({ skills: ['python', 'aws', 'go'], remote: true });
+const ways = [[0, 1, 2], [1, 0, 2], [2, 1, 0], [1, 2, 0]].map(way => { const f = context.fitOfRole(way.map(i => mixed[i]), anyOrder); return [f.score, f.good]; });
+ways.forEach(way => same(way, ways[0], 'the order of the listings changed the match'));

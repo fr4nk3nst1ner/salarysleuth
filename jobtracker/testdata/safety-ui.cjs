@@ -20,7 +20,7 @@ vm.createContext(context);
 vm.runInContext(shipped('escapeHtml'),context);
 const hostile = `"'><img src=x onerror=globalThis.compromised=true>&`;
 assert.equal(context.escapeHtml(hostile),'&quot;&#39;&gt;&lt;img src=x onerror=globalThis.compromised=true&gt;&amp;','quotes must be escaped in attributes as well as text');
-for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','renderDetails','renderPast','renderFit','payContext','dayOf','timeAgo','isNewGroup','renderJobCard','shortPay','readAmount','offerTotals','dollars','offerText','offerNote','messageForm','offerForm','positionText','renderOffers','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
+for(const name of ['postedPay','safeJobURL','jobLinkAttributes','mainListing','saveLabel','renderPlaces','describedListing','renderDetails','renderPast','renderFit','payContext','dayOf','timeAgo','isNewGroup','renderJobCard','shortPay','readAmount','offerTotals','dollars','offerText','offerNote','messageForm','offerForm','positionText','renderOffers','renderSavedJobsList','renderHistoryEntry','renderTokens','renderUsage','renderUsers','renderSchedules','showToast','handleDashboardAction']) {
  vm.runInContext(shipped(name),context);
 }
 for(const bad of ['javascript:alert(1)','data:text/html,bad','//evil.test','/relative','java\nscript:alert(1)',' https://user:password@example.test']) {

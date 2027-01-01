@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const { source, shipped } = require('./page.cjs');
 const context = vm.createContext({ stateNames: {}, minPayRoles: 5, minPayCompanies: 3 });
 vm.runInContext(source.match(/^var skillAliases = .*$/m)[0], context);
-for (const name of ['escapeHtml', 'postedPay', 'mainListing', 'stateCode', 'placeFits', 'plainSkill', 'readyProfile', 'fitOf', 'fitOfRole', 'groupJobs', 'median', 'dollarPay', 'payRows', 'shortPay', 'typicalPay', 'resumeInsights', 'payText', 'percent', 'plural', 'insightRow', 'renderInsights']) vm.runInContext(shipped(name), context);
+for (const name of ['escapeHtml', 'postedPay', 'describedListing', 'mainListing', 'stateCode', 'placeFits', 'plainSkill', 'readyProfile', 'fitOf', 'fitOfRole', 'groupJobs', 'median', 'dollarPay', 'payRows', 'shortPay', 'typicalPay', 'resumeInsights', 'payText', 'percent', 'plural', 'insightRow', 'renderInsights']) vm.runInContext(shipped(name), context);
 const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);
 let id = 0;
 const job = (company, title, details, kind, pay) => ({ job: { id: String(++id), company, title, location: 'Austin, TX', details, source: 'greenhouse', salary_range: pay ? '$' + pay + 'k' : '' }, tags: { states: ['TX'], categories: [kind], pay_low: pay ? pay * 1000 : 0, pay_high: pay ? pay * 1000 + 50000 : 0 } });

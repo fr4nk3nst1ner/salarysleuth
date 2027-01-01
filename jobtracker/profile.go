@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -25,8 +26,10 @@ type Profile struct {
 }
 
 type storedProfile struct {
-	AccountCreatedAt time.Time `json:"account_created_at"` // A new account with an old name starts over.
-	Profile          *Profile  `json:"profile"`
+	AccountCreatedAt time.Time  `json:"account_created_at"` // A new account with an old name starts over.
+	Profile          *Profile   `json:"profile"`
+	Matches          []matchDay `json:"matches,omitempty"`
+	Edited           bool       `json:"edited,omitempty"` // Since the last of them.
 }
 
 const (
@@ -41,19 +44,27 @@ func userProfileFile(username string) string {
 	return filepath.Join(config.DataDir, "profiles", username+".json")
 }
 
-func readProfileUnsafe(username string) (*Profile, error) {
+func readStoredProfileUnsafe(username string) (storedProfile, error) {
 	created, exists := accountIdentityUnsafe(username)
 	if !exists {
-		return nil, errNoEmailAccount
+		return storedProfile{}, errNoEmailAccount
 	}
 	var stored storedProfile
 	if _, err := readStore(userProfileFile(username), "profile", &stored); err != nil {
-		return nil, err
+		return storedProfile{}, err
 	}
 	if !stored.AccountCreatedAt.Equal(created) {
-		return nil, nil
+		return storedProfile{AccountCreatedAt: created}, nil
 	}
-	return stored.Profile, nil
+	return stored, nil
+}
+
+func writeProfileUnsafe(username string, stored storedProfile) error {
+	data, err := json.MarshalIndent(stored, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeStore(userProfileFile(username), data)
 }
 
 // cleaned drops empty and repeated entries and shortens the rest.
@@ -82,7 +93,7 @@ func (p *Profile) problem() string {
 // handleProfile reads, saves and deletes the visitor's own profile.
 func handleProfile(w http.ResponseWriter, r *http.Request) {
 	username := requestUser(r).Username
-	reply := func(profile *Profile, err error) {
+	reply := func(stored storedProfile, err error) {
 		if errors.Is(err, errNoEmailAccount) {
 			jsonError(w, "Account no longer active", http.StatusUnauthorized)
 			return
@@ -93,17 +104,17 @@ func handleProfile(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		json.NewEncoder(w).Encode(map[string]*Profile{"profile": profile})
+		json.NewEncoder(w).Encode(map[string]any{"profile": stored.Profile, "matches": stored.Matches})
 	}
 	var profile *Profile
 	switch r.Method {
 	case http.MethodGet:
 		userStoreMu.RLock()
 		profilesMu.Lock()
-		profile, err := readProfileUnsafe(username)
+		stored, err := readStoredProfileUnsafe(username)
 		profilesMu.Unlock()
 		userStoreMu.RUnlock()
-		reply(profile, err)
+		reply(stored, err)
 		return
 	case http.MethodPut:
 		if err := json.NewDecoder(r.Body).Decode(&profile); err != nil || profile == nil {
@@ -126,7 +137,7 @@ func handleProfile(w http.ResponseWriter, r *http.Request) {
 	defer userStoreMu.RUnlock()
 	created, exists := accountIdentityUnsafe(username)
 	if !exists {
-		reply(nil, errNoEmailAccount)
+		reply(storedProfile{}, errNoEmailAccount)
 		return
 	}
 	profilesMu.Lock()
@@ -136,17 +147,21 @@ func handleProfile(w http.ResponseWriter, r *http.Request) {
 		if os.IsNotExist(err) {
 			err = nil
 		}
-		reply(nil, err)
+		reply(storedProfile{}, err)
 		return
 	}
-	data, err := json.MarshalIndent(storedProfile{created, profile}, "", "  ")
-	if err == nil {
-		err = writeStore(userProfileFile(username), data)
+	// The daily counts stay. A file that can't be read is replaced, without them.
+	stored, err := readStoredProfileUnsafe(username)
+	if err != nil {
+		stored = storedProfile{}
 	}
+	stored.Edited = stored.Edited || stored.Profile != nil && !reflect.DeepEqual(stored.Profile, profile)
+	stored.AccountCreatedAt, stored.Profile = created, profile
+	err = writeProfileUnsafe(username, stored)
 	if err == nil {
 		countUse(r, requestUser(r), countProfiles, "")
 	}
-	reply(profile, err)
+	reply(stored, err)
 }
 
 // cleanedPlaces keeps the comma of "Austin, TX".

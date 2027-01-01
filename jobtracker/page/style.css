@@ -950,3 +950,14 @@ footer a { text-decoration: none; }
 	.insight-rows li { grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) 4.4rem; column-gap: 0.5rem; }
 	.insight-rows.with-action li { grid-template-columns: minmax(0, 6rem) minmax(0, 1fr) 4rem auto; }
 }
+.match-changes p { font-size: 0.88rem; margin-top: 0.6rem; }
+.match-names { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.84rem; color: var(--text-secondary); }
+.match-names li { margin-bottom: 0.2rem; overflow-wrap: anywhere; }
+.match-chart { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 0.75rem; margin-top: 1rem; font-size: 0.76rem; color: var(--text-muted); }
+.match-scale { height: calc(90px + 1rem); margin: -0.5rem 0; line-height: 1rem; display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-variant-numeric: tabular-nums; }
+.match-plot { position: relative; height: 90px; margin-right: 6px; border-bottom: 1px solid var(--border-soft); }
+.match-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.match-plot path { fill: none; stroke: var(--accent-primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.match-plot i { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent-primary); box-shadow: 0 0 0 2px var(--bg-secondary); }
+.match-plot i.changed { background: var(--bg-secondary); border: 2px solid var(--accent-primary); }
+.match-dates { grid-column: 2; display: flex; justify-content: space-between; }

@@ -173,6 +173,7 @@ function applyFilters(drawAll) {
 	renderPay(baseJobs, filter);
 	showResumeStrip();
 	showInsights();
+	recordMatches();
 	document.getElementById('stat-showing').textContent = groups.length;
 }
 
@@ -324,7 +325,7 @@ function groupJobs(jobs) {
 		if (key === '|') key = 'id|' + j.job.id;
 		var group = Object.prototype.hasOwnProperty.call(byRole, key) ? byRole[key] : null;
 		if (!group) {
-			group = byRole[key] = { jobs: [], firstSeen: Infinity, posted: 0 };
+			group = byRole[key] = { key: key, jobs: [], firstSeen: Infinity, posted: 0 };
 			groups.push(group);
 		}
 		group.jobs.push(j);
@@ -333,6 +334,15 @@ function groupJobs(jobs) {
 		if (posted && (!group.posted || posted < group.posted)) group.posted = posted;
 	});
 	return groups;
+}
+
+// The listing whose description stands in for those without one. The same one in
+// whatever order the listings come.
+function describedListing(jobs) {
+	return jobs.reduce(function(best, j) {
+		if (!j.job.details || !Object.keys(j.job.details).length) return best;
+		return !best || String(j.job.id) < String(best.job.id) ? j : best;
+	}, null);
 }
 
 // The listing a card shows: one with pay, and the company's own page over LinkedIn.
@@ -381,6 +391,7 @@ function listPlaces() {
 }
 
 // Newest job this browser had seen before this visit; 0 on a first visit.
+var visitBegan = 0; // When this visit started.
 var cameBackItself = reloadedItself();
 var seenBefore = startVisit([], Date.now(), cameBackItself); // Again with the whole list, once it is here.
 
@@ -396,12 +407,14 @@ function reloadedItself() {
 function startVisit(jobs, now, automatic) {
 	try {
 		var visit = JSON.parse(localStorage.getItem('visit') || 'null') || {};
+		visitBegan = visit.began || 0;
 		if (automatic) return visit.since || 0;
 		// Coming back within half an hour is still the same visit.
 		var isNew = now - (visit.at || 0) > 30 * 60000;
 		var since = isNew ? visit.latest || 0 : visit.since || 0;
 		var latest = jobs.reduce(function(max, j) { return Math.max(max, new Date(j.job.first_seen).getTime() || 0); }, visit.latest || 0);
-		localStorage.setItem('visit', JSON.stringify({ at: now, since: since, latest: latest }));
+		if (isNew) visitBegan = now;
+		localStorage.setItem('visit', JSON.stringify({ at: now, began: visitBegan, since: since, latest: latest }));
 		if (isNew) countUse('visits', lastActive ? '' : cameFrom()); // A tab left open came from nowhere.
 		return since;
 	} catch (err) { return 0; }
@@ -412,8 +425,11 @@ var lastActive = Date.now();
 function noteActivity() {
 	if (!listReady || Date.now() - lastActive < 60000) return;
 	lastActive = Date.now();
-	var since = startVisit(allJobs, lastActive);
-	if (since === seenBefore) return;
+	var began = visitBegan, since = startVisit(allJobs, lastActive);
+	if (since === seenBefore) {
+		if (began !== visitBegan) { showResumeStrip(); showInsights(); } // Jobs may have left.
+		return;
+	}
 	seenBefore = since;
 	if (!viewingSearchResults && !resultsCleared) applyFilters();
 }
@@ -560,7 +576,7 @@ function renderPlaces(jobs) {
 
 // What the description asks for, as badges and a short list.
 function renderDetails(jobs, main) {
-	var listing = main.job.details ? main : jobs.find(function(j) { return j.job.details; });
+	var listing = main.job.details ? main : describedListing(jobs);
 	var details = listing ? listing.job.details : {};
 	var badges = [
 		details.years ? details.years + '+ years' : '',

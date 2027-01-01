@@ -98,10 +98,10 @@ function fitOf(taggedJob, details, p) {
 // another one's, as the card does. The place is named when it isn't the card's.
 function fitOfRole(jobs, p) {
 	var says = function(j) { return j.job.details && Object.keys(j.job.details).length; };
-	var described = jobs.find(says), shown = mainListing(jobs), best = null;
+	var described = describedListing(jobs), shown = mainListing(jobs), best = null;
 	[shown].concat(jobs).forEach(function(j) {
 		var fit = fitOf(j, says(j) ? j.job.details : described ? described.job.details : {}, p);
-		if (!best || fit.score > best.score) {
+		if (!best || fit.score > best.score || fit.score === best.score && fit.good && !best.good) {
 			best = fit;
 			best.place = j.job.location !== shown.job.location ? j.job.location : '';
 		}
@@ -157,6 +157,7 @@ function loadProfile() {
 	keepResumeText(''); // It may be someone else now.
 	if (!isAuthenticated) { useProfile(localProfile()); profileLoaded(); return; }
 	fetch('/api/profile', { credentials: 'same-origin' }).then(alertReply).then(function(data) {
+		matchDays = data.matches || [];
 		useProfile(data.profile);
 		foundProfile = data.profile ? null : localProfile();
 		profileLoaded();
@@ -166,6 +167,7 @@ function loadProfile() {
 function profileLoaded() {
 	profileState = 'ready';
 	showResumeStrip();
+	recordMatches();
 	if (profileWanted) { profileWanted = false; toggleProfile(); }
 }
 
@@ -448,7 +450,7 @@ function saveProfile() {
 		method: 'PUT', credentials: 'same-origin',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(read.profile)
-	}).then(alertReply).then(function(data) { localProfile(null); done(data.profile); })
+	}).then(alertReply).then(function(data) { localProfile(null); matchDays = data.matches || []; matchesSent = 'edited'; done(data.profile); })
 		.catch(function(err) { alertFailed('Profile not saved', err); });
 }
 
@@ -456,6 +458,7 @@ function deleteProfile() {
 	var done = function() {
 		localProfile(null);
 		forgetFeedback();
+		forgetMatches();
 		closeProfile();
 		useProfile(null);
 		showToast('info', 'Profile deleted', 'Jobs are in their usual order again.');

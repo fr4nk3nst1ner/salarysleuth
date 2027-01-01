@@ -17,6 +17,7 @@ var pageScripts = []string{
 	"list.js",
 	"pay.js",
 	"insights.js",
+	"changes.js",
 	"common.js",
 	"open.js",
 	"toast.js",
