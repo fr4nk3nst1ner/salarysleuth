@@ -899,7 +899,11 @@ footer a { text-decoration: none; }
 .resume-box details, .resume-box p { flex-basis: 100%; margin: 0; font-size: 0.85rem; }
 .resume-box summary { cursor: pointer; color: var(--text-secondary); }
 .resume-box textarea { width: 100%; margin: 0.5rem 0; padding: 0.6rem 0.75rem; font: inherit; border: 1px solid var(--border-color); background: var(--bg-card); resize: vertical; }
-.resume-box p:empty { display: none; }
+.resume-box p:empty, #feedback-answer:empty { display: none; }
+#feedback-answer { flex-basis: 100%; font-size: 0.9rem; }
+#feedback-answer h3 { margin: 0.9rem 0 0.3rem; font-size: 0.95rem; }
+#feedback-answer ul { padding-left: 1.2rem; }
+#feedback-answer li { margin-bottom: 0.35rem; overflow-wrap: anywhere; }
 .resume-file { position: relative; overflow: hidden; }
 .resume-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 .resume-file:has(input:focus-visible) { outline: 2px solid var(--accent-primary); outline-offset: 2px; }

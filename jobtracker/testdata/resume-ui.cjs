@@ -89,9 +89,14 @@ function pdf(lines) {
 	same(await skills('Learning Python; no experience with Java'), ['Python']);
 	for (let length = 40; length < 80; length++) same(await skills('Notes\n' + 'x'.repeat(length) + ' scalable JavaScript cadence wizard\nGitHub Reactive'), ['JavaScript'], 'words cut in half');
 
+	// What is kept for feedback has no way to reach the person.
+	const kept = async text => (await readResume({ text })).text;
+	same(await kept('Ann Lee\nann.lee+jobs@mail.example.com | (469) 555-0199 | +1 469.555.0199\nlinkedin.com/in/annlee https://ann.dev/x www.ann.org github.io/ann\nAcme 2016 - 2019, 2020 - 2023\nASP.NET, Node.js, socket.io, 10.5.2'), 'Ann Lee\n| |\nAcme 2016 - 2019, 2020 - 2023\nASP.NET, Node.js, socket.io, 10.5.2');
+	same((await kept('word '.repeat(9000))).length, 12000);
+
 	// Each kind of file.
 	const text = ['Senior Engineer', 'Experience', 'Acme, Jan 2020 - Dec 2024', 'Python, Kubernetes, Burp Suite and Threat', 'modeling for payment systems'];
-	const wanted = { skills: ['Python', 'Kubernetes', 'Burp Suite', 'Threat modeling'], years: 5, from: 'dates' };
+	const wanted = { skills: ['Python', 'Kubernetes', 'Burp Suite', 'Threat modeling'], years: 5, from: 'dates', text: text.join('\n') };
 	same(await readResume({ text: text.join('\r\n') }), wanted);
 	same(await read(text.join('\n')), wanted);
 	same(await read(pdf(text)), wanted);

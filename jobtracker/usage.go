@@ -221,7 +221,7 @@ func handleAdminUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{"today": time.Now().Format(time.DateOnly), "days": totals.Days, "claude": claudeStatus()})
+	json.NewEncoder(w).Encode(map[string]interface{}{"today": time.Now().Format(time.DateOnly), "days": totals.Days, "claude": claudeStatus(), "ollama": ollamaStatus()})
 }
 
 // keepUsage carries the totals over a restore, since they can't be made again.

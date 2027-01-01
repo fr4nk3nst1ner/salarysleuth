@@ -405,6 +405,7 @@ func handleAuthCheck(w http.ResponseWriter, r *http.Request) {
 			"authenticated": true,
 			"username":      "anonymous",
 			"role":          "admin",
+			"feedback":      ollama != nil,
 		})
 		return
 	}
@@ -415,6 +416,7 @@ func handleAuthCheck(w http.ResponseWriter, r *http.Request) {
 			"authenticated": false,
 			"public_search": publicSearchEnabled(),
 			"open_signup":   openSignupEnabled(),
+			"feedback":      ollama != nil,
 		})
 		return
 	}
@@ -426,6 +428,7 @@ func handleAuthCheck(w http.ResponseWriter, r *http.Request) {
 		"alerts":        !user.selfRegistered(),
 		"email_alerts":  alertsEnabled(),
 		"claude":        claude != nil,
+		"feedback":      ollama != nil,
 	})
 }
 

@@ -253,10 +253,21 @@ export function yearsOf(text, now = new Date()) {
 	return from ? { years, from } : {};
 }
 
+// The text for feedback, if someone asks for it, without what says how to reach
+// them. resume_feedback.go does the same again.
+export function withoutContacts(text) {
+	return text.slice(0, 20000).replace(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+/g, '')
+		.replace(/\b(?:https?:\/\/|www\.)\S+|\b[\w-]{1,63}(?:\.[\w-]{1,63}){0,4}\.(?:(?:com|org|edu|gov|dev|me)\b(?:\/\S*)?|(?:net|io|ai|co|app)\/\S*)/gi, '')
+		.replace(/\+?\(?\d[\d\s().-]{7,18}\d/g, found => {
+			const digits = found.replace(/\D/g, '').length;
+			return digits < 10 || digits > 15 || /^(?:\D*(?:19|20)\d\d)+\D*$/.test(found) ? found : '';
+		}).replace(/[^\S\n]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 12000);
+}
+
 export async function readResume({ file, text }) {
 	text = (file ? await textOf(file) : String(text)).normalize('NFKC').replace(/\r\n?/g, '\n').slice(0, maxText).replace(/[^\S\n]{4,}/g, '   ');
 	const { years, from } = yearsOf(text);
-	return { skills: skillsOf(text), years, from };
+	return { skills: skillsOf(text), years, from, text: withoutContacts(text) };
 }
 
 if (typeof WorkerGlobalScope !== 'undefined') {

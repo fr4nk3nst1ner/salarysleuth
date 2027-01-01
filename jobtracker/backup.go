@@ -160,6 +160,8 @@ func checkData(files map[string][]byte) error {
 			err = decodeStore(data, "days", &usageTotals{})
 		case name == "claude_spend.json":
 			_, err = decodeClaudeSpend(data)
+		case name == "ollama_use.json":
+			_, err = decodeOllamaUse(data)
 		case name == "push_key.json":
 			_, err = decodePushKey(data)
 		case !strings.HasSuffix(base, ".json"):
@@ -426,7 +428,7 @@ func restoreBackup(file string, now time.Time) (string, map[string][]byte, error
 		}
 	}
 
-	if err := errors.Join(keepJobEvents(root, staging), keepUsage(root, staging), keepClaudeSpend(root, staging)); err != nil {
+	if err := errors.Join(keepJobEvents(root, staging), keepUsage(root, staging), keepClaudeSpend(root, staging), keepOllamaUse(root, staging)); err != nil {
 		return "", nil, fmt.Errorf("nothing was changed: %w", err)
 	}
 

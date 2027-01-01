@@ -151,6 +151,7 @@ var profileDraft = false; // The form holds changes that aren't saved.
 function loadProfile() {
 	foundProfile = null;
 	profileState = 'loading';
+	keepResumeText(''); // It may be someone else now.
 	if (!isAuthenticated) { useProfile(localProfile()); profileLoaded(); return; }
 	fetch('/api/profile', { credentials: 'same-origin' }).then(alertReply).then(function(data) {
 		useProfile(data.profile);
@@ -247,9 +248,11 @@ function stopResumeReader() {
 }
 
 // The resume is read by a worker that can't reach the network or this page
-// (resume/reader.mjs). It is never sent to us, and what comes back is only text.
+// (resume/reader.mjs). The file is never sent, and what comes back is only text,
+// which leaves this page only when someone asks for feedback.
 function readResume(resume) {
 	stopResumeReader();
+	keepResumeText('');
 	if (resume.file && resume.file.size > 10 * 1024 * 1024) { resumeStatus('That file is over 10 MB. Try a smaller one, or paste the text.'); return; }
 	var fail = function() { stopResumeReader(); resumeStatus('Your resume could not be read. ' + (resume.file ? 'Try pasting the text, or fill' : 'Fill') + ' in the form below instead.'); };
 	var modern = false, options = { get type() { modern = true; return 'module'; } }; // Older browsers don't ask for the type.
@@ -266,6 +269,7 @@ function readResume(resume) {
 		if (reply.problem) { resumeStatus(String(reply.problem).slice(0, 200)); return; }
 		document.getElementById('resume-text').value = '';
 		resumeStatus(addResume(reply.found));
+		keepResumeText(reply.found.text);
 	};
 	resumeReader.worker.postMessage({ resume: resume });
 }
@@ -298,6 +302,74 @@ function addResume(found) {
 	if (read.length) parts.push(read.length + (read.length === 1 ? ' skill' : ' skills') + (added.length < read.length ? ' (' + added.length + ' new)' : ''));
 	if (years !== null) parts.push((years ? years + (years === 1 ? ' year' : ' years') : 'less than a year') + ' of experience' + (found.from === 'dates' ? ', counted from your job dates' : ''));
 	return 'Found ' + parts.join(' and ') + '. ' + (kept ? 'We kept the ' + typed.value.trim() + ' you had for years. ' : '') + (left ? 'The list holds 60 skills, so ' + left + ' did not fit. ' : '') + 'Check them below, then save.';
+}
+
+// --- Feedback on a resume, from a model on Ollama ---
+
+var feedbackOn = false; // Whether this site can ask for it.
+var resumeText = '', feedbackAsked = 0; // The text stays in memory, and only until the page is left.
+
+function keepResumeText(text) {
+	resumeText = typeof text === 'string' ? text : '';
+	feedbackAsked++; // An answer still on its way is about another resume.
+	document.getElementById('feedback-box').classList.toggle('hidden', !feedbackOn || !resumeText);
+	document.getElementById('feedback-status').textContent = '';
+	document.getElementById('feedback-answer').textContent = '';
+	document.getElementById('feedback-btn').disabled = false;
+}
+
+// The jobs in the list being shown that fit best, by what the form says now.
+// LinkedIn's aren't sent on, and a job that says nothing can't be compared.
+function feedbackJobs(jobs, p) {
+	var filter = readFilters();
+	var groups = groupJobs(jobs.filter(function(j) {
+		var asks = j.job.details || {};
+		return j.job.source !== 'linkedin' && ((asks.skills || []).length || (asks.needs || []).length) && matchesFilters(j, filter);
+	}));
+	groups.forEach(function(group) { group.fit = fitOfRole(group.jobs, p); });
+	groups.sort(function(a, b) { return b.fit.score - a.fit.score; });
+	var companies = {};
+	return groups.filter(function(group) { // Not all from one company.
+		var name = '=' + group.jobs[0].job.company;
+		companies[name] = (companies[name] || 0) + 1;
+		return companies[name] <= 2;
+	}).slice(0, 8).map(function(group) {
+		var job = group.jobs[0].job;
+		return { company: job.company, title: job.title, years: job.details.years || 0, skills: (job.details.skills || []).slice(0, 15), needs: (job.details.needs || []).slice(0, 5) };
+	});
+}
+
+function askFeedback() {
+	var say = function(text) { document.getElementById('feedback-status').textContent = text; };
+	if (!resumeText) return;
+	if (!isAuthenticated) { say('Sign in to get feedback, then choose your resume again.'); return; }
+	var read = readProfileForm();
+	if (read.problem) { say(read.problem); return; }
+	var jobs = feedbackJobs(viewingSearchResults ? currentSearchResults : allJobs, readyProfile(read.profile));
+	if (!jobs.length) { say('No job in this list says enough to compare with. Try other filters or another list.'); return; }
+	var button = document.getElementById('feedback-btn'), answer = document.getElementById('feedback-answer'), asked = ++feedbackAsked;
+	button.disabled = true;
+	answer.textContent = '';
+	say('Comparing your resume with ' + jobs.length + (jobs.length === 1 ? ' job' : ' jobs') + '. This can take a minute or two...');
+	fetch('/api/resume/feedback', {
+		method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ resume: resumeText, jobs: jobs })
+	}).then(alertReply).then(function(reply) {
+		if (asked !== feedbackAsked) return;
+		button.disabled = false;
+		answer.innerHTML = renderFeedback(reply.sections || []);
+		say('Written by an AI, which can be wrong. Only use what is true for you. Compared with: ' + jobs.map(function(job) { return job.title + ' at ' + job.company; }).join('; ') + '.');
+	}).catch(function(err) {
+		if (asked !== feedbackAsked) return;
+		button.disabled = false;
+		say(err && err.message || 'Feedback is unavailable right now.');
+	});
+}
+
+function renderFeedback(sections) {
+	return sections.map(function(section) {
+		return '<h3>' + escapeHtml(section.heading) + '</h3><ul>' + (section.points || []).map(function(point) { return '<li>' + escapeHtml(point) + '</li>'; }).join('') + '</ul>';
+	}).join('');
 }
 
 function readProfileForm() {

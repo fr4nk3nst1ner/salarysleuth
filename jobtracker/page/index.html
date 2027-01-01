@@ -217,9 +217,15 @@
 			<p class="auth-hint">Start from your resume, or fill in what you like. Each job is compared with it, using only what its description says, and the best matches come first.</p>
 			<div class="resume-box">
 				<label class="btn-sm resume-file">Choose your resume<input type="file" accept=".pdf,.docx,.txt" onchange="chooseResume(this)"></label>
-				<span class="auth-hint">PDF, Word (.docx) or text. It is read in your browser and never sent to us.</span>
+				<span class="auth-hint">PDF, Word (.docx) or text. It is read in your browser, and the file never leaves it.</span>
 				<details><summary>Paste the text instead</summary><textarea id="resume-text" class="field" rows="5" maxlength="300000" aria-label="Text of your resume"></textarea><button type="button" class="btn-sm" onclick="pasteResume()">Read it</button></details>
 				<p id="resume-status" role="status"></p>
+			</div>
+			<div id="feedback-box" class="resume-box hidden">
+				<button type="button" id="feedback-btn" class="btn-sm" onclick="askFeedback()">Get AI feedback</button>
+				<span class="auth-hint">This sends your resume's text, without email addresses, phone numbers and links, and up to 8 jobs that fit you to Ollama, an outside AI service. We don't keep it, and Ollama says it doesn't either.</span>
+				<p id="feedback-status" role="status"></p>
+				<div id="feedback-answer"></div>
 			</div>
 			<div id="profile-found" class="saved-job-actions hidden"><span>Someone filled in a profile in this browser before you signed in. Is it yours?</span><button type="button" class="btn-sm" onclick="useFoundProfile(true)">Yes, fill it in</button><button type="button" class="btn-sm btn-danger" onclick="useFoundProfile(false)">No, discard it</button></div>
 			<form class="offer-fields profile-form" onsubmit="saveProfile(); return false" oninput="profileDraft = true">
@@ -384,6 +390,7 @@
 				<p class="auth-hint">Daily totals only. Admins and known bots aren't counted.</p>
 				<div id="usage-list"><p class="auth-hint">Loading...</p></div>
 				<p id="claude-spend" class="auth-hint"></p>
+				<p id="ollama-use" class="auth-hint"></p>
 			</div>
 			<div class="admin-section">
 				<h3>Generate Registration Token</h3>

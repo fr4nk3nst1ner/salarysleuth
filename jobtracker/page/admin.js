@@ -43,7 +43,7 @@ function loadAdminData() {
 	loadSourceHealth();
 	fetch('/api/admin/usage', { credentials: 'same-origin' })
 		.then(alertReply)
-		.then(function(usage) { renderUsage(usage.days || {}, usage.today); renderClaude(usage.claude); })
+		.then(function(usage) { renderUsage(usage.days || {}, usage.today); renderClaude(usage.claude); renderOllama(usage.ollama); })
 		.catch(function(err) { showLoadFailure('usage-list', err); });
 	fetch('/api/admin/tokens', { credentials: 'same-origin' })
 		.then(alertReply)
@@ -61,6 +61,11 @@ var usageColumns = [['visits', 'Visits'], ['pages', 'Company and pay pages'], ['
 function renderClaude(claude) {
 	document.getElementById('claude-spend').textContent = !claude ? '' : claude.problem ? claude.problem
 		: 'Claude this month: $' + Number(claude.spent).toFixed(2) + ' of $' + Number(claude.limit).toFixed(2) + ', ' + Number(claude.calls) + (claude.calls === 1 ? ' request.' : ' requests.');
+}
+
+function renderOllama(use) {
+	document.getElementById('ollama-use').textContent = !use ? '' : use.problem ? use.problem
+		: 'Resume feedback this month: ' + Number(use.requests) + ' of ' + Number(use.limit) + ' requests to Ollama.';
 }
 
 function renderUsage(days, today) { // The server's day, as in the totals.
