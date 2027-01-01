@@ -229,7 +229,10 @@ The same panel then says what the details mean for the list being shown: how man
 matches there are and what they pay, which skill would give the most new ones, how much
 each of the person's skills is asked for, and the specialties and companies that fit
 best. It is worked out in the browser (`page/insights.js`), and typical pay needs 5 jobs
-from 3 employers.
+from 3 employers. It also names the strong matches that are new since the last visit in that
+browser and those that have left the list. For someone signed in, the day's number of strong
+matches is kept with their profile (`POST /api/profile/matches`, one count a day for a year,
+deleted with it) and drawn as a chart.
 
 *Get AI feedback* compares a resume with up to eight jobs from the list that fit best,
 and says what is strong, what is missing and what to change. It is for signed-in people,

@@ -16,7 +16,7 @@ function typicalPay(roles) {
 function resumeInsights(jobs, p, keysOf) {
 	var has = Object.prototype.hasOwnProperty;
 	var roles = groupJobs(jobs).map(function(group) {
-		var described = group.jobs.find(function(j) { return Object.keys(j.job.details || {}).length; });
+		var described = describedListing(group.jobs);
 		return { group: group, asks: described ? described.job.details : {}, fit: fitOfRole(group.jobs, p), shown: mainListing(group.jobs) };
 	});
 	var good = roles.filter(function(role) { return role.fit.good; });
@@ -81,6 +81,7 @@ function resumeInsights(jobs, p, keysOf) {
 	var years = p.years === undefined || p.years === null ? [] : roles.filter(function(role) { return role.asks.years > 0; });
 	return {
 		roles: roles.length, compared: roles.filter(function(role) { return role.fit.named; }).length, good: good.length,
+		matches: good.map(function(role) { return role.group; }),
 		pay: typicalPay(good), usualPay: typicalPay(roles),
 		years: years.length, yearsMet: years.filter(function(role) { return role.asks.years <= p.years; }).length,
 		naming: naming.length, skillsAsked: askedFor, skillsHad: have, yours: yours,
@@ -99,14 +100,14 @@ function insightRow(label, width, value, note) {
 		+ (note ? '<small>' + escapeHtml(note) + '</small>' : '') + '</li>';
 }
 
-function renderInsights(found, kind, listName) {
+function renderInsights(found, kind, listName, changes) {
 	var tile = function(value, label, note) { return '<div><strong>' + escapeHtml(value) + '</strong><span>' + escapeHtml(label) + '</span>' + (note ? '<small>' + escapeHtml(note) + '</small>' : '') + '</div>'; };
 	if (!found.compared) return '<p class="auth-hint">No job in this list says enough to compare with your details. Add skills or years of experience, or open another list.</p>';
 	var tiles = tile(found.good.toLocaleString('en-US'), found.good === 1 ? 'strong match' : 'strong matches', 'of ' + found.compared.toLocaleString('en-US') + ' we could compare');
 	if (found.pay) tiles += tile(payText(found.pay), 'typical pay of your strong matches', found.usualPay ? 'all jobs here: ' + payText(found.usualPay) : '');
 	if (found.skillsAsked && found.yours.length) tiles += tile(percent(found.skillsHad, found.skillsAsked), 'of the skills they ask for, you have', 'across ' + plural(found.naming, 'job', 'jobs'));
 	if (found.years) tiles += tile(percent(found.yearsMet, found.years), 'ask for no more years than you have', 'of ' + plural(found.years, 'job that says', 'jobs that say'));
-	var parts = '';
+	var parts = changes || '';
 	if (found.gaps.length && found.yours.length) {
 		var most = found.gaps[0].opens;
 		parts += '<section><h3>Skills that would open more jobs</h3><p class="auth-hint">How many more strong matches this one skill would give you. If you already have it, add it.</p><ul class="insight-rows with-action">' + found.gaps.map(function(gap) {
@@ -167,7 +168,7 @@ function showInsights() {
 	box.classList.toggle('hidden', !p);
 	if (!p) { box.innerHTML = ''; return; }
 	var html = (profileDraft ? '<div class="insight-draft"><span>A preview. Check your details below, and save to keep them and sort your jobs.</span><button type="button" class="btn-sm" onclick="saveProfile()">Save</button></div>' : '')
-		+ (listsReady() ? renderInsights(insightsFor(p), insightKind(), document.getElementById('results-title').textContent.replace(/ jobs$/i, '')) : '<p class="auth-hint">Loading the jobs...</p>');
+		+ (listsReady() ? renderInsights(insightsFor(p), insightKind(), document.getElementById('results-title').textContent.replace(/ jobs$/i, ''), profileDraft || viewingSearchResults ? '' : renderChanges(matchChanges(), matchDays, seenBefore > 0)) : '<p class="auth-hint">Loading the jobs...</p>');
 	if (html === insightsDrawn && box.innerHTML) return; // Keeps the place of someone using the keyboard.
 	insightsDrawn = html;
 	box.innerHTML = html;
@@ -190,20 +191,22 @@ function showResumeStrip() {
 	else if (profile && !listsReady()) { text = '<strong>Comparing the jobs with your resume...</strong>'; button = 'Open my resume'; }
 	else if (profile && viewingSearchResults && !currentSearchResults.length) { text = '<strong>No jobs in this list to compare with your resume yet.</strong>'; button = 'Open my resume'; }
 	else if (profile) {
-		var found = insightsFor(profile);
-		text = '<strong>' + plural(found.good, 'job in this list is a strong match', 'jobs in this list are strong matches') + ' for you.</strong>' + (found.pay ? ' They typically pay ' + payText(found.pay) + '.' : '');
+		var found = insightsFor(profile), fresh = matchChanges().fresh.length;
+		text = '<strong>' + plural(found.good, 'job in this list is a strong match', 'jobs in this list are strong matches') + ' for you' + (fresh ? ', ' + fresh + ' new since your last visit' : '') + '.</strong>' + (found.pay ? ' They typically pay ' + payText(found.pay) + '.' : '');
 		button = 'My resume and insights';
-		if (found.good) more = '<button type="button" class="btn-reset" data-action="show-fits">Show them</button>';
+		if (found.good) more = '<button type="button" class="btn-reset" data-action="show-fits">' + (fresh ? 'Show all' : 'Show them') + '</button>';
+		if (fresh) more = '<button type="button" class="btn-reset" data-action="new-fits">Show new</button>' + more;
 	}
 	strip.innerHTML = '<p>' + text + '</p><div>' + more + '<button type="button" class="btn-sm" data-action="open-resume">' + button + '</button></div>';
 }
 
 // Leaves the panel for the jobs behind a figure.
-function showFits(field, value) {
+function showFits(field, value, onlyNew) {
 	if (profileDraft || !profile) { showToast('info', 'Save your details first', 'Then the list can show these jobs.'); return; }
 	if (!document.getElementById('profile-panel').classList.contains('hidden')) closeProfile();
 	resetFilters(); // The figures leave the filters out, so the list has to as well.
 	document.getElementById('filter-fit').checked = true;
+	document.getElementById('filter-new').checked = !!onlyNew;
 	if (field) document.getElementById(field).value = value;
 	userApplyFilters();
 	document.querySelector('.results-bar').scrollIntoView({ block: 'start' });
