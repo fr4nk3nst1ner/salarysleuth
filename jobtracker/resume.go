@@ -43,12 +43,13 @@ func handleResumeReader(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// A worker follows the rules its script comes with. These let it load these
 	// scripts and nothing else, so a harmful file can't send anything to others,
-	// or ask for this site's other pages.
+	// or ask for this site's other pages. Safari holds the reader itself to
+	// worker-src, so that can't be 'none'.
 	scripts := "'self'"
 	if plainHost.MatchString(r.Host) {
 		scripts = r.Host + resumeReaderAddress
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src "+scripts+"; connect-src 'none'; worker-src 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src "+scripts+"; connect-src 'none'; worker-src "+scripts)
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	if version == resumeReaderVersion {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
