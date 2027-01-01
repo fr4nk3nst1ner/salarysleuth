@@ -327,7 +327,9 @@ function feedbackJobs(jobs, p) {
 		return j.job.source !== 'linkedin' && ((asks.skills || []).length || (asks.needs || []).length) && matchesFilters(j, filter);
 	}));
 	groups.forEach(function(group) { group.fit = fitOfRole(group.jobs, p); });
-	groups.sort(function(a, b) { return b.fit.score - a.fit.score; });
+	// A job that names three common skills says less than one that shares ten.
+	var shared = function(group) { return group.fit.score + 3 * Math.min(10, group.fit.have.length); };
+	groups.sort(function(a, b) { return shared(b) - shared(a); });
 	var companies = {};
 	return groups.filter(function(group) { // Not all from one company.
 		var name = '=' + group.jobs[0].job.company;

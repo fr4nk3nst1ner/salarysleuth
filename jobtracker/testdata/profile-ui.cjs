@@ -108,3 +108,11 @@ const hostile = `"'><img src=x>`;
 const drawn = context.renderFit(fit(job({ skills: [hostile], years: hostile }, {}, { location: hostile }), { skills: ['x'], years: 1 }));
 assert(!drawn.includes('<img'), drawn);
 assert.equal(context.renderFit(fit(job(), { years: 3 })), '', 'nothing to say');
+
+// Feedback is about the jobs that share the most, not those that name little.
+Object.assign(context, { readFilters: () => ({}), matchesFilters: () => true, groupJobs: jobs => jobs.map(j => ({ jobs: [j] })) });
+vm.runInContext(shipped('feedbackJobs'), context);
+const cloudSkills = ['Python', 'Go', 'AWS', 'GCP', 'Azure', 'Kubernetes', 'Terraform', 'SAML', 'IAM', 'SIEM'];
+const posting = (title, company, skills, source) => job({ skills, years: 10 }, {}, { title, company, source });
+const asked = context.feedbackJobs([posting('Auditor', 'Acme', ['Terraform', 'AWS', 'Go']), posting('Red Team', 'Globex', cloudSkills.concat('Okta')), posting('Hidden', 'Initech', cloudSkills, 'linkedin')], context.readyProfile({ skills: cloudSkills, years: 13 }));
+same(asked.map(j => j.title), ['Red Team', 'Auditor'], 'and none from LinkedIn');
