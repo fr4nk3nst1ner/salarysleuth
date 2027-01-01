@@ -459,6 +459,7 @@ function deleteProfile() {
 	var done = function() {
 		localProfile(null);
 		forgetFeedback();
+		keepResumeText('');
 		forgetMatches();
 		closeProfile();
 		useProfile(null);

@@ -8,7 +8,7 @@ var resumeMentions = null; // From resume/reader.mjs, until the page is left.
 function readMentions(list) {
 	if (!Array.isArray(list)) return null;
 	return list.slice(0, 300).filter(function(m) { return m && typeof m.name === 'string' && Array.isArray(m.written); }).map(function(m) {
-		return { name: m.name.slice(0, 60), written: m.written.slice(0, 5).map(function(text) { return String(text).slice(0, 60); }), at: Number(m.at) || 0, used: m.used === null ? null : !!m.used, line: String(m.line || '').slice(0, 230) };
+		return { name: m.name.slice(0, 60), written: m.written.slice(0, 5).map(function(text) { return String(text).slice(0, 60); }), at: Number(m.at) || 0, used: m.used === null ? null : !!m.used, line: String(m.line || '').slice(0, 230), unsure: !!m.unsure };
 	});
 }
 
@@ -44,7 +44,7 @@ function tailoring(jobs, mentions, p) {
 		var key = '=' + plainSkill(m.name);
 		inResume[key] = true;
 		return Object.assign({ key: key, count: count(key) }, m, certificates.test(m.name) ? { used: null, line: '' } : {});
-	}).sort(byDemand);
+	}).filter(function(m) { return !m.unsure; }).sort(byDemand);
 	var wanted = found.filter(function(m) { return m.count >= often; });
 	// "LLM" and "LLMs" are as good as each other, and "k8s" and "Kubernetes" are not.
 	var plain = function(text) { return text.toLowerCase().replace(/[^\p{L}\p{N}+#]/gu, ''); };
@@ -91,7 +91,7 @@ function tailorParts(advice) {
 		part('Use the usual name too', 'Some employers search resumes by word. Add the usual name where it is true for you.', advice.words, function(m) { return { note: 'You wrote: ' + m.written.join(', ') }; }),
 		part('In your details, not in your resume', 'You told us you have these, but we didn\'t find them in your resume.', advice.mine),
 		part('Asked for, and not in your resume', 'Add one only if you have really done it. You will be asked about it.', advice.missing),
-		{ title: 'Could take less space', hint: 'None of these jobs name them. Shorten these if you need the room.', points: advice.quiet.map(function(m) { return { name: m.name }; }) }
+		{ title: 'Could take less space', hint: 'We didn\'t see these among the main skills these jobs ask for. Shorten them if you need the room.', points: advice.quiet.map(function(m) { return { name: m.name }; }) }
 	].filter(function(part) { return part.points.length; });
 }
 

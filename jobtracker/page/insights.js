@@ -155,9 +155,13 @@ function insightsFor(p) {
 function listsReady() { return viewingSearchResults || listReady; }
 
 // What the form says now, saved or not.
+var draftKept = {}; // The same one until the form changes, so the figures are worked out once.
+
 function shownProfile() {
 	if (!profileDraft) return profile;
-	return readyProfile(readProfileForm().profile || null);
+	var read = readProfileForm().profile || null, key = JSON.stringify(read);
+	if (draftKept.key !== key) draftKept = { key: key, profile: readyProfile(read) };
+	return draftKept.profile;
 }
 
 var insightsDrawn = '';

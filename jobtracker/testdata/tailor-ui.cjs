@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { source, shipped } = require('./page.cjs');
 const nodes = {};
-const node = id => nodes[id] = nodes[id] || { value: '', innerHTML: '', dataset: {}, hidden: id === 'profile-panel', classList: { toggle: (name, on) => { nodes[id].hidden = on; }, contains: () => nodes[id].hidden } };
+const node = id => nodes[id] = nodes[id] || { value: '', innerHTML: '', dataset: {}, hidden: id === 'profile-panel', classList: { add: () => { nodes[id].hidden = true; }, toggle: (name, on) => { nodes[id].hidden = on; }, contains: () => nodes[id].hidden } };
 const context = vm.createContext({ document: { getElementById: node }, resumeMentions: null, tailorShown: null, tailorDrawn: '', profile: null, listsReady: () => true });
 vm.runInContext(source.match(/^var skillAliases = .*$/m)[0], context);
 vm.runInContext(source.match(/^var certificates = .*$/m)[0], context);
@@ -34,6 +34,9 @@ same(names(context.tailoring(jobs, [mention('Kubernetes', { written: ['k8s', 'Ku
 const held = context.tailoring([0, 1].map(() => ({ kinds: [], skills: ['OSCP'] })), [mention('OSCP', { used: false, line: '' })], null);
 same([names(held.lead), names(held.listed)], [['OSCP'], []], 'a certificate is not used in a job');
 assert.match(context.tailorParts(held)[0].points[0].note, /^A certificate/);
+
+const maybe = context.tailoring(jobs, [mention('Java', { used: null, unsure: true })], context.readyProfile({ skills: ['Java'] }));
+same([names(maybe.lead), names(maybe.mine), names(maybe.missing)], [[], [], ['Python', 'Kubernetes', 'Go']], 'a word that may be Java: neither there nor missing');
 
 // Any kind of job, and only groups large enough to say something.
 const kind = { name: key => key.toUpperCase() };
@@ -78,3 +81,12 @@ same(context.resumeMentions.length, 3);
 same(context.readMentions('x'), null);
 context.showTailoring();
 for (const html of [nodes['tailor-for'].innerHTML, nodes['tailor-advice'].innerHTML]) assert(html.includes('&lt;img') && !html.includes('<img'), html);
+
+// Another person, a deleted profile or logging out leaves nothing of a resume.
+for (const name of ['loadProfile', 'deleteProfile', 'logout', 'readResume']) assert(shipped(name).includes("keepResumeText('')"), name);
+Object.assign(context, { resumeText: 'x', feedbackOn: false, feedbackAsked: 0 });
+vm.runInContext(shipped('keepResumeText'), context);
+context.keepResumeText('x');
+assert(context.resumeMentions, 'deleting only the feedback keeps it');
+context.keepResumeText('');
+assert(context.resumeMentions === null && context.tailorShown === null && /Choose your resume above/.test(nodes['tailor-advice'].innerHTML));
