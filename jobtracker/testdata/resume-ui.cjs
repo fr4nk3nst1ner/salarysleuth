@@ -41,6 +41,10 @@ function pdf(lines) {
 	same(Object.entries(wordSkills), [...part('var wordSkills', '\n}\n').matchAll(/("[^"]*"): ("[^"]*")/g)].map(found => [JSON.parse(found[1]), JSON.parse(found[2])]), 'copy wordSkills again');
 	for (const [line, names] of JSON.parse(fs.readFileSync('testdata/skill-lines.json', 'utf8'))) same(skillsIn(line), names, line);
 
+	// Other kinds of work, with what is held apart from what was done.
+	const nurse = await readResume({ text: 'Jamie Example, RN\nEXPERIENCE\nRegistered Nurse, Example Hospital, March 2020 - Present\n• Gave wound care and recorded vital signs for 20 patients a day\nCREDENTIALS\nBLS, ACLS\nSKILLS\nPhlebotomy, Spanish' });
+	same(nurse.mentions.map(m => [m.name, m.used]), [['RN license', true], ['Wound care', true], ['Vital signs', true], ['BLS', false], ['ACLS', false], ['Phlebotomy', false], ['Spanish', false]]);
+
 	// Years of work.
 	const now = new Date(2026, 11, 31);
 	const years = text => { const found = yearsOf(text, now); return found.from ? [found.years, found.from] : []; };

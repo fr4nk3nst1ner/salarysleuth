@@ -25,7 +25,7 @@ function tailorGroups(wants, kind) {
 }
 
 // Held, not used, so nobody is asked to show one at work.
-var certificates = /^(?:OSCP|CISSP|PMP|Six Sigma)$/;
+var certificates = /^(?:OSCP|CISSP|PMP|Six Sigma|CPA|CFA|SHRM|PHR|BLS|ACLS|PALS|CPR|First aid|CNA|EMT|ServSafe|CDL|OSHA [13]0|EPA 608|Bar admission|Paralegal certificate|Medical assistant certification|(?:RN|LPN|Teaching|Electrician) license)$/;
 
 function tailoring(jobs, mentions, p) {
 	var asked = {}, inResume = {}, claimed = {};
@@ -47,9 +47,10 @@ function tailoring(jobs, mentions, p) {
 	}).filter(function(m) { return !m.unsure; }).sort(byDemand);
 	var wanted = found.filter(function(m) { return m.count >= often; });
 	// "LLM" and "LLMs" are as good as each other, and "k8s" and "Kubernetes" are not.
+	// Nobody searches for "RN license", which is only our name for it.
 	var plain = function(text) { return text.toLowerCase().replace(/[^\p{L}\p{N}+#]/gu, ''); };
 	var otherName = function(m) {
-		return m.written.length && !m.written.some(function(text) {
+		return m.written.length && !/ license$/.test(m.name) && !m.written.some(function(text) {
 			var a = plain(text), b = plain(m.name);
 			return a.indexOf(b) !== -1 || b.indexOf(a) !== -1 && a.length > 2;
 		});
@@ -81,7 +82,7 @@ function tailorParts(advice) {
 	var quoted = {};
 	return [
 		part('Put these first', 'What these jobs ask for most, out of what your resume shows. Name them near the top, and move the lines that show them up within their job.', advice.lead, function(m) {
-			if (certificates.test(m.name)) return { note: 'A certificate. Put it in your summary or next to your name.' };
+			if (certificates.test(m.name)) return { note: 'A certificate or license. Put it in your summary or next to your name.' };
 			var late = m.at > 0.5 ? 'First named in the lower half of your resume.' : '', first = m.line && quoted['=' + m.line];
 			if (first) return { note: ['In the same line as ' + first + '.', late].filter(Boolean).join(' ') };
 			quoted['=' + m.line] = m.name;

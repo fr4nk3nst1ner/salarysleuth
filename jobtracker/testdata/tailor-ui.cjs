@@ -34,6 +34,8 @@ same(names(context.tailoring(jobs, [mention('Kubernetes', { written: ['k8s', 'Ku
 const held = context.tailoring([0, 1].map(() => ({ kinds: [], skills: ['OSCP'] })), [mention('OSCP', { used: false, line: '' })], null);
 same([names(held.lead), names(held.listed)], [['OSCP'], []], 'a certificate is not used in a job');
 assert.match(context.tailorParts(held)[0].points[0].note, /^A certificate/);
+const nurse = context.tailoring([0, 1].map(() => ({ kinds: [], skills: ['RN license', 'BLS', 'Wound care'] })), [mention('RN license', { written: ['RN'] }), mention('BLS', { used: false, line: '' }), mention('Wound care', { used: false, line: '' })], null);
+same([names(nurse.lead), names(nurse.listed), names(nurse.words)], [['RN license', 'BLS'], ['Wound care'], []], 'a license is held too, and "RN" is its usual name');
 
 const maybe = context.tailoring(jobs, [mention('Java', { used: null, unsure: true })], context.readyProfile({ skills: ['Java'] }));
 same([names(maybe.lead), names(maybe.mine), names(maybe.missing)], [[], [], ['Python', 'Kubernetes', 'Go']], 'a word that may be Java: neither there nor missing');

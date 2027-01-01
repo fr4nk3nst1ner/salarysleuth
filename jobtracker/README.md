@@ -81,10 +81,12 @@ anyone who can get an export authorization is shown as such, and doesn't count a
 closed to visa holders. Company boards send descriptions with
 their listings; LinkedIn's are read from each job's page, together with pay.
 
-Skills come from a fixed list in `internal/utils/skills.go`, matched mainly in
+Skills come from a fixed list of about 500 in `internal/utils/skills.go`, for technical work and
+for fields such as accounting, sales, law, teaching, health care and the trades, matched mainly in
 the parts that say what is required or helps, up to 12 a job with the required
 ones first. Names that are also ordinary words, such as Go, R, C or Rust, count
-only next to another skill or a word like "programming". The skill filter needs
+only next to another skill or a word like "programming". Teams to work with, as in
+"partner with Procurement", and fields of study aren't taken for skills. The skill filter needs
 every skill you add, and **Typical pay** shows which skills the jobs ask for most.
 
 Scans keep the text of each description in `postings/` in the data folder, for

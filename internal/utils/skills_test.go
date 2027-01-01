@@ -30,7 +30,7 @@ func TestSkillsIn(t *testing.T) {
 		"Red-team work and pen testing":                             "Red teaming Penetration testing",
 		"Knowledge of MITRE ATT&CK, SOC 2 and ISO 27001":            "MITRE ATT&CK SOC 2 ISO 27001",
 		"Spring, Boot camp graduates":                               "",
-		"Microsoft Office tools, including Word, Excel, PowerPoint": "",
+		"Microsoft Office tools, including Word, Excel, PowerPoint": "Microsoft Office Microsoft Excel PowerPoint",
 		"SQL and Excel":                                             "SQL Microsoft Excel",
 		"Apache Spark or PySpark":                                   "Apache Spark Apache Spark",
 	} {
@@ -112,5 +112,62 @@ func TestKeepDescriptions(t *testing.T) {
 	DescriptionFolder = path
 	if details := ReadDetails(text); details == nil || details.Years != 5 || details.Text != "" {
 		t.Errorf("%+v", details)
+	}
+}
+
+// Words that other work uses too.
+func TestSkillsInOtherWork(t *testing.T) {
+	for line, want := range map[string]string{
+		"Registered Nurse (RN) with BLS, ACLS":                "RN license RN license BLS ACLS",
+		"GPU Operator, DCGM, MIG, time-slicing":               "",
+		"MIG welding (GMAW) and stick welding":                "MIG welding MIG welding Stick welding",
+		"Cisco NX-OS and Junos":                               "",
+		"CAD tools (NX, CATIA)":                               "CAD Siemens NX CATIA",
+		"Firewalls, ACLs and DNS":                             "DNS",
+		"Data Loss Prevention (DLP), SIEM":                    "Data loss prevention Data loss prevention SIEM",
+		"CMMs and CNC machines":                               "CNC",
+		"CMMS and Excel":                                      "CMMS Microsoft Excel",
+		"Software supply chain security, SLSA":                "Supply chain security",
+		"Supply chain and inventory control":                  "Supply chain management Inventory management",
+		"Apple MDM (ABM/ASM)":                                 "",
+		"Account-based marketing and SEO":                     "Account-based marketing SEO",
+		"Optical microscopes, SEM, ellipsometers":             "",
+		"Students on CPT or OPT":                              "",
+		"We concur, and the outlook is good":                  "",
+		"ICD-10 and CPT codes":                                "ICD-10 CPT codes",
+		"Class A CDL and a forklift certification":            "CDL Forklift",
+		"Journeyman Electrician; OSHA 30; reads blueprints":   "Electrician license OSHA 30 Blueprint reading",
+		"Month-end close, GAAP and accounts payable":          "Month-end close GAAP Accounts payable",
+		"Lesson plans, IEPs and classroom management":         "Lesson planning Special education Classroom management",
+		"Adobe Creative Suite (Photoshop, Illustrator)":       "Adobe Creative Suite Photoshop Adobe Illustrator",
+		"ServSafe; cash handling; point-of-sale":              "ServSafe Cash handling POS systems",
+		"Member of a state bar, with litigation and M&A work": "Bar admission Litigation M&A",
+	} {
+		if got := strings.Join(skillsIn(line), " "); got != want {
+			t.Errorf("%q: %q, want %q", line, got, want)
+		}
+	}
+}
+
+// Naming a team to work with, a field of study or the small print about
+// applying isn't asking for a skill.
+func TestSkillsNamedInPassing(t *testing.T) {
+	for line, want := range map[string][]string{
+		"Experience with SQL": {"SQL"},
+		"Partner closely with Product Marketing, Procurement and Customer Support": nil,
+		"Cross-functional work, including business development":                    nil,
+		"5+ years of product marketing experience":                                 {"Product marketing"},
+		"Knowledge of procurement and contract negotiation":                        {"Procurement", "Contract negotiation"},
+		"Bachelor's degree in supply chain management or graphic design":           nil,
+		"Data Privacy & Arbitration: By submitting your application, you agree":    nil,
+		"Knowledge of data privacy laws":                                           {"Data privacy"},
+	} {
+		var got []string
+		if details := ReadDetails("Requirements:\n- " + line); details != nil {
+			got = details.Skills
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %q, want %q", line, got, want)
+		}
 	}
 }
