@@ -1,7 +1,7 @@
 // Reads a resume in the visitor's browser, in a worker of its own. The server
 // sends it with rules that allow no network access beyond loading these scripts,
-// and a worker has no page or cookies, so a harmful file has nothing to reach. Only skills from our own list
-// and a number of years come back, never the text.
+// and a worker has no page or cookies, so a harmful file has nothing to reach.
+// Skills from our own list, a number of years and plain text come back.
 import { skillNames, wordSkills } from './skills.mjs';
 
 const maxText = 300000, maxUnpacked = 20 << 20, maxPages = 30;
@@ -253,10 +253,22 @@ export function yearsOf(text, now = new Date()) {
 	return from ? { years, from } : {};
 }
 
+// The text for feedback, if someone asks for it, without what says how to reach
+// them. resume_feedback.go does the same again.
+export function withoutContacts(text) {
+	return text.slice(0, 20000).replace(/[‐-―−]/g, '-')
+		.replace(/[^\s@|,;<>()]{1,64}@[^\s@|,;<>()]{1,190}\.[^\s@|,;<>()]{1,63}/g, '')
+		.replace(/\b(?:https?:\/\/|www\.)\S+/gi, '')
+		.replace(/\b[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,4}\.[a-z]{2,10}\/\S*/gi, '')
+		.replace(/(?:\+?1[ .-]?)?(?:\(\d{3}\)|\b\d{3})[ ./-]{0,3}\d{3}[ ./-]{0,3}\d{4}\b/g, '')
+		.replace(/\+\d[\d ().-]{7,18}\d/g, '')
+		.replace(/[^\S\n]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 12000);
+}
+
 export async function readResume({ file, text }) {
 	text = (file ? await textOf(file) : String(text)).normalize('NFKC').replace(/\r\n?/g, '\n').slice(0, maxText).replace(/[^\S\n]{4,}/g, '   ');
 	const { years, from } = yearsOf(text);
-	return { skills: skillsOf(text), years, from };
+	return { skills: skillsOf(text), years, from, text: withoutContacts(text) };
 }
 
 if (typeof WorkerGlobalScope !== 'undefined') {

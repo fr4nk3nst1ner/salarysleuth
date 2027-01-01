@@ -21,6 +21,7 @@ func startWebServer() {
 	startPayHistory()
 	startUsageCounts()
 	startClaude()
+	startOllama()
 	startPublicPages()
 	go readPayInBackground(payPause())
 
@@ -58,6 +59,7 @@ func startWebServer() {
 	http.HandleFunc("/api/account", requireAuth(limitWrites(handleAccount)))
 	http.HandleFunc("/api/saved", requireAuth(limitWrites(handleSavedJobs)))
 	http.HandleFunc("/api/profile", requireAuth(limitWrites(handleProfile)))
+	http.HandleFunc("/api/resume/feedback", requireAuth(handleResumeFeedback))
 	http.HandleFunc("/api/saved/position", requireAuth(handleOfferPosition))
 	http.HandleFunc("/api/saved/message", requireAuth(handleOfferMessage))
 	http.HandleFunc("/api/alerts/email", requireAuth(limitWrites(handleEmailAlerts)))

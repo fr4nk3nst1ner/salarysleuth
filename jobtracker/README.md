@@ -219,10 +219,25 @@ profile stays in the browser; with an account it is stored in `profiles/`, only 
 owner can read it, and it is deleted with the account.
 
 A resume (PDF, Word or pasted text) can fill in the skills and years. It is read in the
-visitor's browser and never sent to the server, so there is no upload to attack. The
+visitor's browser and the file is never sent, so there is no upload to attack. The
 reader (`resume/reader.mjs`) runs in a worker whose Content-Security-Policy allows no
-network access, and it is stopped after 30 seconds. Only skill names and a number of
-years come back, for the visitor to check before saving.
+network access, and it is stopped after 30 seconds. Skill names, a number of years and
+plain text come back. The skills and years are for the visitor to check before saving;
+the text stays in the page's memory until it is left.
+
+*Get AI feedback* compares a resume with up to eight jobs from the list that fit best,
+and says what is strong, what is missing and what to change. It is for signed-in people,
+and only when they press the button: the resume's text, without email addresses, phone
+numbers and links, and what those jobs ask for go to a model on
+[Ollama's cloud](https://docs.ollama.com/cloud), which says it keeps neither. Nothing is
+stored or logged here either, and LinkedIn's jobs are never sent. It needs an
+`OLLAMA_API_KEY` in `.env` and is hidden without one. To keep anyone from using up the
+account: 3 requests a day for each account (20 for an admin), 6 for each address, 15 for
+the site, one at a time for each person and two for everyone, and at most
+`OLLAMA_MONTHLY_REQUESTS` a month (300 unless set). The site's counts are kept
+in `ollama_use.json`, are added to before each request, and the month's is shown on the
+admin page; the limits for an account and an address start again with the tracker.
+`OLLAMA_MODEL` picks another model.
 
 `resume/pdf.min.mjs` and `pdf.worker.min.mjs` are Mozilla's
 [PDF.js](https://github.com/mozilla/pdf.js) 6.5.438 (Apache 2.0), copied unchanged from
