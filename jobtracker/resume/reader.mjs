@@ -146,6 +146,8 @@ function hitsIn(line) {
 // other work ("CAD" is a heart disease too), so they need technical company.
 const doubtful = /^(?:SOAR|dbt|DBT|Workday|Rails|ROS|ROS2|CAD|PCI|ELT|Wiz|Hive|Looker|Envoy|RAG|JAX|Amplitude|Burp|Agile|Git)$/;
 const anyCase = new RegExp(doubtful.source, 'i');
+// These are employers too, and a line with a year on it is probably a job's.
+const employers = /^(?:Salesforce|Snowflake|Databricks|CrowdStrike|Splunk|Okta|Datadog|Cloudflare|ServiceNow|Oracle|SAP|MongoDB|Elastic|GitHub|GitLab|HashiCorp|Workday|Wiz|Tableau|Palantir)$/i;
 const denied = /\b(?:no|without|limited|little)\s+(?:[\w-]+\s+){0,2}(?:experience|knowledge|exposure|background)\b[^.;\n]*/gi;
 
 function skillsOf(text) {
@@ -157,7 +159,8 @@ function skillsOf(text) {
 		else if (doubtful.test(hit.text) && !found.has(hit.name)) found.set(hit.name, false);
 	};
 	lines.forEach((line, i) => {
-		hitsIn(line).forEach(add);
+		const job = /\b(?:19|20)\d\d\b/.test(line);
+		hitsIn(line).filter(hit => !job || !employers.test(hit.text)).forEach(add);
 		// A name of several words can start on one line and end on the next.
 		const end = line.split(' ').slice(-longestSkill).join(' '), next = (lines[i + 1] || '').split(' ').slice(0, longestSkill).join(' ');
 		if (next) hitsIn(end + ' ' + next).filter(hit => hit.from < end.length && hit.from + hit.text.length > end.length && !ordinary.has(hit.name)).forEach(add);
@@ -175,7 +178,7 @@ const dates = new RegExp('(?<![\\d/.-])' + month + year + until + '(?:' + month 
 // Writes every date the way "dates" reads them: a month and four numbers.
 function plainDates(text) {
 	const monthOnly = '(0?[1-9]|1[0-2])', short = '[\'’](\\d\\d)(?!\\d)', century = two => (Number(two) > 50 ? '19' : '20') + two;
-	return text.replace(/[‐‑‒–—―−]/g, '-')
+	return text.replace(/[‐‑‒–—―−-]+/g, '-')
 		.replace(new RegExp('(?<!\\d)' + year + '-(0[1-9]|1[0-2])(' + until + ')(?:' + year + '-(0[1-9]|1[0-2])(?!\\d)|' + still + ')', 'gi'), (all, y1, m1, to, y2, m2, now) => m1 + '/' + y1 + to + (now || m2 + '/' + y2))
 		.replace(new RegExp('(?<!\\d)' + monthOnly + '/\\d{1,2}/' + year, 'g'), '$1/$2')
 		.replace(new RegExp('(?<!\\d)\\d{1,2}/' + monthOnly + '/' + year, 'g'), '$1/$2')
@@ -204,6 +207,7 @@ function headingOf(line) {
 
 const school = /\b(?:b\.?\s?[as]|b\.?sc|bsn|b\.?eng|m\.?\s?[as]|m\.?sc|mba|ph\.?\s?d|bachelor\S*|master'?s|associate'?s|degree|diploma|ged|gpa|university|college|school|institute of technology|U)\b(?!\+)/i;
 const elsewhere = /\b(?:teams?|combined|collective|collectively|coached|mentored|hired|trained|recruited|supervised|firm|company|agency|whose|clients?|customers?)\b/i;
+const statedIn = /\bwith\s+(?:over\s+|more than\s+|nearly\s+|almost\s+)?(\d{1,2})\s*\+?\s*(?:years?|yrs?)\s+in\b()/gi; // "Leader with 13+ years in security".
 const stated = /\b(\d{1,2})\s*\+?\s*(?:years?|yrs?)['’]?\s+(?:of\s+)?((?:[\w/&,-]+\s+){0,5}?)experience\b/gi;
 
 export function yearsOf(text, now = new Date()) {
@@ -241,7 +245,7 @@ export function yearsOf(text, now = new Date()) {
 	// People sum up their own years at the top. Further down, it is often someone else's.
 	const top = parts.filter(part => part.kind === 'top' || part.kind === 'summary').map(part => part.lines.slice(0, 15).join(' ')).join('. ');
 	for (const sentence of top.split(/[.!?;•]\s/)) {
-		for (const found of sentence.matchAll(stated)) {
+		for (const found of [...sentence.matchAll(stated), ...sentence.matchAll(statedIn)]) {
 			const others = elsewhere.test(sentence.slice(0, found.index) + ' ' + found[2]) || /^\s+(?:across|among|between)\b/i.test(sentence.slice(found.index + found[0].length));
 			if (!others && Number(found[1]) > years && Number(found[1]) <= 60) { years = Number(found[1]); from = 'words'; }
 		}

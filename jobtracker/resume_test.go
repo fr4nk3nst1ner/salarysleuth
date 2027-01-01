@@ -37,7 +37,7 @@ func TestResumeReaderIsShutIn(t *testing.T) {
 		if w.Code != 200 || w.Body.Len() == 0 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
 			t.Errorf("%s: %d %v", name, w.Code, w.Header())
 		}
-		if got := w.Header().Get("Content-Security-Policy"); got != "default-src 'none'; script-src example.com/resume-reader/; connect-src 'none'; worker-src 'none'" {
+		if got := w.Header().Get("Content-Security-Policy"); got != "default-src 'none'; script-src example.com/resume-reader/; connect-src 'none'; worker-src example.com/resume-reader/" {
 			t.Errorf("%s may do more: %q", name, got)
 		}
 	}

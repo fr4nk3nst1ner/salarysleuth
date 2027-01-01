@@ -76,10 +76,16 @@ function pdf(lines) {
 	// Other ways to write dates.
 	for (const range of ['2018-03 - 2022-02', '03/01/2018 - 02/28/2022', '28/03/2018 - 27/02/2022', "Mar '18 - Feb '22", 'Mar 2018 \u2011 Feb 2022', '03/18 - 02/22', 'March, 2018 through February, 2022']) same(years('Experience\nAcme, ' + range), [4, 'dates'], range);
 
+	for (const range of ['May 2018 -- Apr 2022', 'May 2018 --- Apr 2022', 'May 2018 \u2013\u2013 Apr 2022']) same(years('Experience\nAcme (' + range + ')'), [4, 'dates'], range);
+	same(years('Security leader with 13+ years in red teaming.\n' + job), [13, 'words']);
+	same(years('Consultant at a firm with 75 years in insurance.\n' + job), [3, 'dates']);
+
 	// Words from other work that only look like skills.
 	const skills = async text => (await readResume({ text })).skills;
 	same(await skills('Cared for patients after PCI and with CAD on 12-hour workday shifts\nRecorded ROS. Trained in CBT and DBT\nInstalled hand rails\nHelped sales soar\nELT Teacher'), []);
 	same(await skills('Python, Kubernetes, Rails, ROS and dbt'), ['Python', 'Kubernetes', 'Ruby on Rails', 'ROS', 'dbt']);
+	same(await skills('Senior Manager: Salesforce - Austin, TX (Jan 2022 -- Mar 2023)\nUsed Python'), ['Python'], 'an employer');
+	same(await skills('Skills: Salesforce, Python'), ['Salesforce', 'Python']);
 	same(await skills('Learning Python; no experience with Java'), ['Python']);
 	for (let length = 40; length < 80; length++) same(await skills('Notes\n' + 'x'.repeat(length) + ' scalable JavaScript cadence wizard\nGitHub Reactive'), ['JavaScript'], 'words cut in half');
 
