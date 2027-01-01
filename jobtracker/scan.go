@@ -73,6 +73,7 @@ type scanScope struct {
 	boardsAlso    string   // One more search for company job boards only.
 	sources       []string // Only these; nil for all.
 	days          int      // LinkedIn jobs posted in the last days; 0 for any time.
+	recentDays    int      // Most LinkedIn searches go back only this far; 0 for all of days.
 }
 
 type scanScopeKey struct{}
@@ -115,6 +116,9 @@ func scanSource(ctx context.Context, query string, pages int, source string) (re
 	}
 	if scope.days > 0 {
 		args = append(args, "-days", fmt.Sprint(scope.days))
+	}
+	if scope.recentDays > 0 {
+		args = append(args, "-recent-days", fmt.Sprint(scope.recentDays))
 	}
 	command := exec.CommandContext(ctx, executable, args...)
 	command.Env = traceEnvironment(ctx)
@@ -192,6 +196,7 @@ const (
 	sourceTimeout  = 6 * time.Minute
 	refreshTimeout = 25 * time.Minute // Several searches, one page at a time.
 	refreshDays    = 30
+	refreshRecent  = 3 // Each LinkedIn search goes back refreshDays every fourth day only.
 	// LinkedIn never lists everything in one scan, so a job stays this long
 	// after it was last seen.
 	keepUnseenLinkedIn = 14 * 24 * time.Hour
@@ -377,7 +382,7 @@ func refreshJobs(ctx context.Context) ([]Job, JobStore, error) {
 	ctx, span := trace.Start(ctx, trace.Internal, "refresh jobs")
 	defer span.End("")
 	// The list holds international jobs too; the page hides them until asked.
-	newJobs, store, err := refreshWith(withScope(ctx, scanScope{international: true, refresh: true, days: refreshDays, boardsAlso: "security"}), scanAll, 1, 0)
+	newJobs, store, err := refreshWith(withScope(ctx, scanScope{international: true, refresh: true, days: refreshDays, recentDays: refreshRecent, boardsAlso: "security"}), scanAll, 1, 0)
 	newJobs, store = addPostedPay(ctx, store, newJobs)
 	span.Set("jobs.new", len(newJobs))
 	span.Set("jobs.saved", len(store.Jobs))

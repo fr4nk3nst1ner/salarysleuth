@@ -144,7 +144,8 @@ It also reads every security job from about 75 companies on Greenhouse, 22 on
 Lever and 103 on Ashby; the lists are in `internal/scraper`.
 The main list keeps every security job except business and guard roles, by the
 `exclude` rules in `config.yaml`; add words there for a narrower list.
-It reads LinkedIn jobs from the last 30 days, up to `SCRAPE_PAGES` pages of 10
+Every day it reads LinkedIn jobs from the last 3 days for every search, and then
+jobs from the last 30 days for a quarter of the searches, in turn. It reads up to `SCRAPE_PAGES` pages of 10
 for each search in the United States and a quarter as many worldwide. LinkedIn never lists everything in one scan, so its
 jobs stay for 14 days after they were last seen.
 
@@ -307,7 +308,7 @@ alert.
 
 The Admin panel's Job Sources list shows how the last scan of each job site went.
 With `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` set, the tracker also messages that
-chat when a source fails, finds less than half its usual jobs, or no scan finishes
+chat when a source fails, finds less than half its usual jobs (a quarter for LinkedIn), or no scan finishes
 for 26 hours (`SCAN_LATE_HOURS`), and again when it recovers.
 Only admins can see it.
 

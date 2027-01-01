@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	rotateTries     = 4 // Addresses tried for one request that is refused.
-	refusedRest     = 2 * time.Minute
+	rotateTries     = 4               // Addresses tried for one request that is refused.
+	refusedRest     = 2 * time.Minute // Doubled each time an address is refused again.
+	refusedRestMost = 16 * time.Minute
 	unreachableRest = 10 * time.Minute
 	brokenRest      = time.Minute // It connected, but the request failed.
 	directDelay     = time.Second // The server's own address needs a slower pace.
@@ -63,12 +64,13 @@ type rotator struct {
 	direct     http.RoundTripper
 	proxied    *http.Transport
 
-	mu     sync.Mutex
-	addrs  []string
-	next   int
-	rested map[string]time.Time
-	down   map[string]bool // Resting because it didn't accept a connection.
-	warned bool
+	mu       sync.Mutex
+	addrs    []string
+	next     int
+	rested   map[string]time.Time
+	refusals map[string]int  // In a row.
+	down     map[string]bool // Resting because it didn't accept a connection.
+	warned   bool
 }
 
 type usedAddress struct{ addr string }
@@ -79,7 +81,7 @@ func newRotator(direct *http.Transport) (*rotator, error) {
 	if err != nil || host == "" || port == "" {
 		return nil, errors.New("invalid SOCKS_PROXY_HOST: use host:port")
 	}
-	r := &rotator{host: host, port: port, direct: direct, rested: make(map[string]time.Time), down: make(map[string]bool)}
+	r := &rotator{host: host, port: port, direct: direct, rested: make(map[string]time.Time), refusals: make(map[string]int), down: make(map[string]bool)}
 	if user := os.Getenv("SOCKS_PROXY_USERNAME"); user != "" {
 		r.auth = &proxy.Auth{User: user, Password: os.Getenv("SOCKS_PROXY_PASSWORD")}
 	}
@@ -112,13 +114,29 @@ func (r *rotator) RoundTrip(req *http.Request) (*http.Response, error) {
 			continue
 		}
 		if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != 999 {
+			r.accepted(used.addr)
 			return resp, nil
 		}
-		if more := r.rest(used.addr, refusedRest); tries <= 0 || !more {
+		if more := r.rest(used.addr, r.refused(used.addr)); tries <= 0 || !more {
 			return resp, nil // Asking again from a refused address prolongs the refusal.
 		}
 		resp.Body.Close()
 	}
+}
+
+func (r *rotator) accepted(addr string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.refusals, addr)
+}
+
+// refused counts a refusal and returns how long the address should rest.
+func (r *rotator) refused(addr string) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	long := min(refusedRest<<min(r.refusals[addr], 10), refusedRestMost)
+	r.refusals[addr]++
+	return long
 }
 
 // rest sets an address aside and reports whether another is ready.

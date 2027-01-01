@@ -47,10 +47,10 @@ func TestScanWatchTellsOnceAndAgainWhenFixed(t *testing.T) {
 		t.Error(got)
 	}
 	for want, change := range map[string]func(*SourceHealth){
-		"LinkedIn could not be read":         func(h *SourceHealth) { h.Status = "failed" },
-		"only partly read":                   func(h *SourceHealth) { h.Status, h.LastSuccess = "partial", now.Add(-72*time.Hour) },
-		"less than half":                     func(h *SourceHealth) { h.Found = 49 },
-		"no longer has a job board for Acme": func(h *SourceHealth) { h.Warnings = []sourceWarning{{Code: "board_not_found", Company: "Acme"}} },
+		"LinkedIn could not be read":               func(h *SourceHealth) { h.Status = "failed" },
+		"only partly read":                         func(h *SourceHealth) { h.Status, h.LastSuccess = "partial", now.Add(-72*time.Hour) },
+		"LinkedIn returned less than a quarter of": func(h *SourceHealth) { h.Found = 24 },
+		"no longer has a job board for Acme":       func(h *SourceHealth) { h.Warnings = []sourceWarning{{Code: "board_not_found", Company: "Acme"}} },
 	} {
 		health := good
 		change(&health)
@@ -69,12 +69,23 @@ func TestScanWatchTellsOnceAndAgainWhenFixed(t *testing.T) {
 	}
 	for _, quiet := range []SourceHealth{
 		{Status: "partial", LastAttempt: now, LastSuccess: now.Add(-24 * time.Hour), Found: 90, Usual: 100},
+		{Status: "success", LastAttempt: now, LastSuccess: now, Found: 25, Usual: 100}, // A light day in turn.
 		{Status: "success", LastAttempt: now, LastSuccess: now, Found: 3, Usual: 10},
 		{Status: "success", LastAttempt: now, LastSuccess: now, Found: 90, Usual: 100, Warnings: []sourceWarning{{Code: "board_removed", Company: "Old"}}},
 	} {
 		set(quiet)
 		if got := watch(now); got != "" {
 			t.Error(got)
+		}
+	}
+}
+
+func TestBoardsAreExpectedToFindHalf(t *testing.T) {
+	now := time.Now()
+	for found, want := range map[int]int{49: 1, 50: 0} {
+		got := scanProblems(JobStore{Sources: map[string]SourceHealth{"lever": {Status: "success", LastAttempt: now, LastSuccess: now, Found: found, Usual: 100}}}, now)
+		if len(got) != want || want == 1 && !strings.Contains(got[0], "Lever returned less than half") {
+			t.Error(found, got)
 		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -235,5 +236,23 @@ func TestExplicitProxyWins(t *testing.T) {
 	t.Setenv("SOCKS_PROXY_HOST", "no-port")
 	if _, err := CreateRotatingHTTPClient(); err == nil {
 		t.Fatal("a bad setting was accepted")
+	}
+}
+
+func TestRefusedAddressRestsLongerEachTime(t *testing.T) {
+	r := &rotator{refusals: make(map[string]int)}
+	var got []time.Duration
+	for range 5 {
+		got = append(got, r.refused("a")/time.Minute)
+	}
+	r.accepted("a")
+	got = append(got, r.refused("a")/time.Minute, r.refused("b")/time.Minute)
+	if want := []time.Duration{2, 4, 8, 16, 16, 2, 2}; !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+	for range 100 {
+		if long := r.refused("a"); long <= 0 || long > refusedRestMost {
+			t.Fatal(long)
+		}
 	}
 }

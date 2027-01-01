@@ -74,7 +74,8 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 	var results []models.SalaryInfo
 	seen := make(map[string]bool)
 	completed, failed := 0, 0
-	for _, search := range linkedInSearches(description, city, remoteOnly, options) {
+	searches, short := linkedInSearches(description, city, remoteOnly, options)
+	for i, search := range searches {
 		failures, repeats, limit := 0, 0, pages
 		if city == "" && search.Get("location") == worldwide {
 			limit = (pages + 3) / 4 // The United States comes first.
@@ -169,7 +170,8 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 			})
 
 			// A worldwide search repeats jobs from the United States at first.
-			if len(results) == before && search.Get("location") != worldwide {
+			// A full search after the short ones starts with the jobs they found.
+			if len(results) == before && search.Get("location") != worldwide && (short == 0 || i < short) {
 				repeats++ // Other searches already found this page.
 			} else {
 				repeats = 0
@@ -195,18 +197,33 @@ func ScrapeLinkedIn(description, city, titleKeyword string, remoteOnly, internsh
 type LinkedInOptions struct {
 	International bool // Search worldwide as well.
 	Days          int  // Only jobs posted in the last days; 0 for any time.
+	// Recent, when set, reads every term for this many days only, and then a
+	// quarter of the terms for Days. Turn picks the quarter. LinkedIn refuses too
+	// many requests to read everything daily, and this way new jobs come first.
+	Recent, Turn int
 }
 
-// linkedInSearches returns one query for each term and place.
-func linkedInSearches(description, city string, remoteOnly bool, options LinkedInOptions) []url.Values {
+const linkedInTurns = 4
+
+// linkedInSearches returns one query for each term and place, and how many of
+// them are the short ones of options.Recent.
+func linkedInSearches(description, city string, remoteOnly bool, options LinkedInOptions) (searches []url.Values, short int) {
+	if options.Recent > 0 {
+		recent := options
+		recent.Recent, recent.Days = 0, options.Recent
+		searches, _ = linkedInSearches(description, city, remoteOnly, recent)
+		short = len(searches)
+	}
 	places := []string{"United States"}
 	if city != "" {
 		places = []string{city}
 	} else if options.International {
 		places = append(places, worldwide)
 	}
-	var searches []url.Values
-	for _, term := range utils.SearchTerms(description) {
+	for i, term := range utils.SearchTerms(description) {
+		if options.Recent > 0 && i%linkedInTurns != options.Turn%linkedInTurns {
+			continue
+		}
 		for _, place := range places {
 			search := url.Values{"keywords": {term}, "location": {place}, "position": {"1"}, "pageNum": {"0"}}
 			if remoteOnly {
@@ -221,7 +238,7 @@ func linkedInSearches(description, city string, remoteOnly bool, options LinkedI
 			searches = append(searches, search)
 		}
 	}
-	return searches
+	return searches, short
 }
 
 func linkedInPause(proxyURL string) time.Duration {
